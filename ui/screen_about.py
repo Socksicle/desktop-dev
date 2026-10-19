@@ -448,8 +448,9 @@ class ScreenAbout(QWidget):
 
         lbl_issues_sub2 = QLabel(tr("about.issues_sub2"))
         lbl_issues_sub2.setObjectName("communitySub")
-        lbl_issues_sub2.setStyleSheet("font-size: 13.5px; margin-bottom: 6px;")
+        lbl_issues_sub2.setStyleSheet("font-size: 13.5px;")
         cl_layout.addWidget(lbl_issues_sub2)
+        cl_layout.addSpacing(6)
 
         social_row = QHBoxLayout()
         social_row.setSpacing(20)

@@ -241,3 +241,46 @@ def test_taskbar_view_theme_switch(qapp, theme):
     assert tb.capsule.theme == dark_theme
     assert tb.search_btn.theme == dark_theme
     assert tb.fab.theme == dark_theme
+
+
+def test_taskbar_buttons_progress_synchronization(qapp, theme):
+    """Test that buttons_progress animates width, opacity, and layout spacing in sync."""
+    tb = TaskbarView(theme=theme)
+    assert tb.get_buttons_progress() == 1.0
+    assert tb.lay.spacing() == 10
+
+    # Halfway progress
+    tb.set_buttons_progress(0.5)
+    assert abs(tb.search_btn.get_anim_width() - 28.0) < 0.1
+    assert abs(tb.fab.get_anim_width() - 32.0) < 0.1
+    assert tb.lay.spacing() == 5
+    assert not tb.search_btn.isHidden()
+    assert not tb.fab.isHidden()
+
+    # Fully collapsed progress
+    tb.set_buttons_progress(0.0)
+    assert tb.search_btn.get_anim_width() == 0.0
+    assert tb.fab.get_anim_width() == 0.0
+    assert tb.lay.spacing() == 0
+    assert tb.search_btn.isHidden()
+    assert tb.fab.isHidden()
+
+
+def test_taskbar_smooth_tab_transition_no_staircase(qapp, theme):
+    """Verify that transition to Settings reduces spacing to 0 and avoids staircase hitch."""
+    tb = TaskbarView(theme=theme)
+    tb.select_tab(1, animated=False)
+    assert tb._selected_tab == 1
+    assert tb.get_buttons_progress() == 0.0
+    assert tb.lay.spacing() == 0
+    assert tb.search_btn.isHidden()
+    assert tb.fab.isHidden()
+
+    tb.select_tab(0, animated=False)
+    assert tb._selected_tab == 0
+    assert tb.get_buttons_progress() == 1.0
+    assert tb.lay.spacing() == 10
+    assert not tb.search_btn.isHidden()
+    assert not tb.fab.isHidden()
+
+
