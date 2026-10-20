@@ -615,6 +615,19 @@ class M3Theme:
         c_sec = getattr(self, "secondary", "#CCC2DC")
         c_ter = getattr(self, "tertiary", "#EFB8C8")
         c_con = getattr(self, "primary_container", getattr(self, "secondary_container", "#4A4458"))
+
+        def _rgb_dist(c1: str, c2: str) -> float:
+            q1, q2 = QColor(c1), QColor(c2)
+            if not q1.isValid() or not q2.isValid():
+                return 999.0
+            return math.hypot(q1.red() - q2.red(), q1.green() - q2.green(), q1.blue() - q2.blue())
+
+        # If primary, secondary, and tertiary are nearly identical (e.g. scheme-neutral / monochrome),
+        # distribute across distinct tonal roles so all 4 quadrants are clearly visually distinguishable.
+        if _rgb_dist(c_pri, c_sec) < 20.0 and _rgb_dist(c_pri, c_ter) < 20.0:
+            c_sec = getattr(self, "outline", getattr(self, "on_surface_variant", "#93908c"))
+            c_ter = getattr(self, "surface_container_highest", getattr(self, "surface_bright", "#363532"))
+
         return [c_sec, c_pri, c_ter, c_con]
 
     def _get_linux_portal_accent_color(self, bus=None) -> QColor | None:

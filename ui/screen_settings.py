@@ -31,6 +31,10 @@ from utils import icons
 from utils.window_utils import compositing_available
 
 
+# Persistent cache of dynamic theme quadrant colors across screen transitions
+_CACHED_DYNAMIC_SWATCH_COLORS: list[str] = []
+
+
 class ThemeSwatchButton(QWidget):
     """Circular/squircle color swatch button for Material 3 theme palette selection."""
     clicked = Signal(str)
@@ -41,15 +45,17 @@ class ThemeSwatchButton(QWidget):
         self.name = name
         self.color_hex = color_hex
         self.is_dynamic = is_dynamic
-        self.dynamic_colors = list(dynamic_colors) if dynamic_colors else []
+        self.dynamic_colors = list(dynamic_colors) if dynamic_colors else list(_CACHED_DYNAMIC_SWATCH_COLORS)
         self._selected = False
         self.setFixedSize(38, 38)
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip(name)
 
     def set_dynamic_colors(self, colors: list[str]):
-        if self.dynamic_colors != colors:
+        if colors and self.dynamic_colors != colors:
             self.dynamic_colors = list(colors)
+            global _CACHED_DYNAMIC_SWATCH_COLORS
+            _CACHED_DYNAMIC_SWATCH_COLORS = list(colors)
             self.update()
 
     def set_selected(self, selected: bool):
@@ -83,8 +89,10 @@ class ThemeSwatchButton(QWidget):
             p.setPen(Qt.NoPen)
             if self.dynamic_colors and len(self.dynamic_colors) >= 4:
                 colors = [QColor(c) for c in self.dynamic_colors[:4]]
+            elif _CACHED_DYNAMIC_SWATCH_COLORS and len(_CACHED_DYNAMIC_SWATCH_COLORS) >= 4:
+                colors = [QColor(c) for c in _CACHED_DYNAMIC_SWATCH_COLORS[:4]]
             else:
-                colors = [QColor("#4BA3E3"), QColor("#D0BCFF"), QColor("#4CAF50"), QColor("#E2703C")]
+                colors = [QColor("#CCC2DC"), QColor("#D0BCFF"), QColor("#EFB8C8"), QColor("#4A4458")]
             for i, c in enumerate(colors):
                 p.setBrush(QBrush(c))
                 p.drawPie(int(cx - r), int(cy - r), int(r * 2), int(r * 2), i * 90 * 16, 90 * 16)
@@ -624,15 +632,25 @@ class SettingsScreen(QWidget):
         self.apply_theme(self.theme)
 
     def _get_dynamic_swatch_colors(self, theme=None) -> list[str]:
+        global _CACHED_DYNAMIC_SWATCH_COLORS
         t = theme if (theme is not None and getattr(theme, "preset_key", "") == "dynamic") else getattr(self, "theme", None)
         if t is not None and getattr(t, "preset_key", "") == "dynamic" and hasattr(t, "get_swatch_quadrant_colors"):
-            return t.get_swatch_quadrant_colors()
+            cols = t.get_swatch_quadrant_colors()
+            if cols and len(cols) >= 4:
+                _CACHED_DYNAMIC_SWATCH_COLORS = list(cols)
+                return cols
+        if _CACHED_DYNAMIC_SWATCH_COLORS and len(_CACHED_DYNAMIC_SWATCH_COLORS) >= 4:
+            return list(_CACHED_DYNAMIC_SWATCH_COLORS)
         try:
             from utils.theme import M3Theme
             dyn = M3Theme("dynamic")
-            return dyn.get_swatch_quadrant_colors()
+            cols = dyn.get_swatch_quadrant_colors()
+            if cols and len(cols) >= 4:
+                _CACHED_DYNAMIC_SWATCH_COLORS = list(cols)
+                return cols
         except Exception:
-            return ["#4BA3E3", "#D0BCFF", "#4CAF50", "#E2703C"]
+            pass
+        return ["#CCC2DC", "#D0BCFF", "#EFB8C8", "#4A4458"]
 
     def _build_appearance(self):
         app_layout = QVBoxLayout(self.card_appearance)
