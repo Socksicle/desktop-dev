@@ -79,6 +79,7 @@ class RoundedWindow(QWidget):
         self.theme = M3Theme(
             preset_key=self.settings.get("theme_preset", "dynamic"),
             seed=self._custom_theme_seed(),
+            spec=self.settings.get("theme_spec", "2021"),
         )
         self._filter_mode = 0
         self._selected_server_key = None
@@ -260,10 +261,15 @@ class RoundedWindow(QWidget):
         self.settings["theme_preset"] = key
         self.server_manager.save_settings()
         start = theme_tokens(self.theme)
-        probe = M3Theme(preset_key=key, seed=self._custom_theme_seed())
+        probe = M3Theme(
+            preset_key=key,
+            seed=self._custom_theme_seed(),
+            spec=self.settings.get("theme_spec", "2021"),
+        )
         end = theme_tokens(probe)
         self.theme.preset_key = probe.preset_key
         self.theme.is_amoled = probe.is_amoled
+        self.theme.spec = probe.spec
         if start == end:
             apply_theme_tokens(self.theme, end)
             self._clear_icon_cache()

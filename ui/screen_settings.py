@@ -23,6 +23,7 @@ from .settings_options import (
     PING_TIMEOUT_MAX,
     PING_TIMEOUT_MIN,
     RENDER_OPTIONS,
+    THEME_SPEC_OPTIONS,
     THEME_SWATCHES,
     USER_AGENT_OPTIONS,
 )
@@ -461,6 +462,7 @@ class SettingsScreen(QWidget):
         # hundreds of widgets. Builders fill these in; until then they stay
         # None and apply_theme() skips them.
         self._built_sections = set()
+        self.theme_spec_combo = None
         self.sw_amoled = None
         self.sw_invert_scroll = None
         self.sw_show_server_card = None
@@ -707,6 +709,14 @@ class SettingsScreen(QWidget):
 
         swatch_layout.addStretch()
         app_layout.addLayout(swatch_layout)
+
+        self.theme_spec_combo = self._add_combo_row(
+            app_layout,
+            tr("set.theme_spec"),
+            [(val, tr(label_key)) for val, label_key in THEME_SPEC_OPTIONS],
+            self.settings.get("theme_spec", "2021"),
+        )
+        self.theme_spec_combo.currentIndexChanged.connect(self._on_theme_spec_changed)
 
         self.sw_amoled = self._add_toggle_row(
             app_layout,
@@ -1357,6 +1367,13 @@ class SettingsScreen(QWidget):
             for btn in self._swatches:
                 btn.set_selected(btn.key == prev)
             self.themeChanged.emit(prev)
+
+    def _on_theme_spec_changed(self, idx: int):
+        spec = self.theme_spec_combo.itemData(idx)
+        if not spec:
+            return
+        self.settings["theme_spec"] = spec
+        self.themeChanged.emit(self.settings.get("theme_preset", "dynamic"))
 
     def _on_invert_scroll_toggled(self, checked: bool):
         self.scroll_area.set_invert_scroll(checked)

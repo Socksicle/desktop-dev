@@ -1,14 +1,13 @@
-"""Material You (Material Design 3 / SPEC_2025) Theme Engine for Socksicle.
+"""Material You (Material Design 3) Theme Engine for Socksicle.
 
 Provides dynamic tonal color generation, native system accent color
 extraction (Windows DWM, Linux XDG Desktop Portal), and curated
 Material 3 preset palettes.
 
-The tonal engine follows the M3 SPEC_2025 recipe with tonal-spot palettes:
-seed -> palettes faithful to the seed hue -> dark-scheme tone mapping.
-No playful hue rotations: every role stays in the seed's own hue family.
-Tones are CIELAB L* (which is exactly what an M3 "tone" is); hue/chroma
-live in CIELAB LCH as a close, dependency-free stand-in for CAM16-UCS.
+Supports the classic M3 SPEC_2021 and the M3 Expressive SPEC_2025
+tonal-spot recipes. Tones are CIELAB L* (which is exactly what an M3
+"tone" is); hue/chroma live in CIELAB LCH as a close, dependency-free
+stand-in for CAM16-UCS.
 """
 import json
 import logging
@@ -150,6 +149,29 @@ def _harmonize_hue(hue: float, target_hue: float, max_shift: float) -> float:
     """Rotate ``hue`` toward ``target_hue`` by at most ``max_shift`` degrees."""
     delta = _sanitize_degrees(target_hue - hue + 180.0) - 180.0
     return _sanitize_degrees(hue + max(-max_shift, min(max_shift, delta)))
+
+
+SPEC_2021 = "2021"
+SPEC_2025 = "2025"
+_THEME_SPECS = (SPEC_2021, SPEC_2025)
+
+
+def _normalize_spec(spec) -> str:
+    """Return a supported Material color spec, defaulting to SPEC_2021."""
+    return spec if spec in _THEME_SPECS else SPEC_2021
+
+
+def _piecewise_value(value: float, breakpoints: list[float], values: list[float]) -> float:
+    """Return the entry whose breakpoint interval contains ``value``."""
+    for lo, hi, mapped in zip(breakpoints, breakpoints[1:], values):
+        if lo <= value < hi:
+            return mapped
+    return value
+
+
+def _rotated_hue(value: float, breakpoints: list[float], rotations: list[float]) -> float:
+    """Apply a Material piecewise hue rotation to ``value``."""
+    return _sanitize_degrees(value + _piecewise_value(value, breakpoints, rotations))
 
 
 def _coerce_seed(seed) -> QColor | None:
@@ -480,11 +502,12 @@ def _detect_linux_wallpaper_path() -> str | None:
 _WALLPAPER_ACCENT_CACHE: dict[str, object] = {
     "path": None,
     "mtime": 0.0,
+    "spec": None,
     "result": None,
 }
 
 
-def get_linux_wallpaper_accent_color() -> tuple[QColor | None, str, dict | None]:
+def get_linux_wallpaper_accent_color(spec: str = SPEC_2021) -> tuple[QColor | None, str, dict | None]:
     """Extract vibrant accent color and scheme variant from active desktop wallpaper on Linux.
 
     Returns:
@@ -502,15 +525,17 @@ def get_linux_wallpaper_accent_color() -> tuple[QColor | None, str, dict | None]
     if (
         _WALLPAPER_ACCENT_CACHE["path"] == wp_path
         and _WALLPAPER_ACCENT_CACHE["mtime"] == mtime
+        and _WALLPAPER_ACCENT_CACHE["spec"] == spec
         and _WALLPAPER_ACCENT_CACHE["result"] is not None
     ):
         return _WALLPAPER_ACCENT_CACHE["result"]  # type: ignore[return-value]
 
     result: tuple[QColor | None, str, dict | None] = (None, "tonal-spot", None)
 
-    # Check if matugen CLI is available for native system palette alignment
+    # Check if matugen CLI is available for native system palette alignment.
+    # matugen 4.x cannot emit the 2025 spec, so 2025 uses the in-app engine.
     matugen_bin = shutil.which("matugen") or ("/usr/sbin/matugen" if os.path.isfile("/usr/sbin/matugen") else None)
-    if matugen_bin:
+    if matugen_bin and spec != SPEC_2025:
         try:
             preferred = _get_preferred_scheme_type()
             cmd = [matugen_bin, "image", wp_path, "--dry-run", "-j", "hex", "--source-color-index", "0", "--mode", "dark"]
@@ -552,6 +577,7 @@ def get_linux_wallpaper_accent_color() -> tuple[QColor | None, str, dict | None]
 
     _WALLPAPER_ACCENT_CACHE["path"] = wp_path
     _WALLPAPER_ACCENT_CACHE["mtime"] = mtime
+    _WALLPAPER_ACCENT_CACHE["spec"] = spec
     _WALLPAPER_ACCENT_CACHE["result"] = result
     return result
 
@@ -559,9 +585,10 @@ def get_linux_wallpaper_accent_color() -> tuple[QColor | None, str, dict | None]
 class M3Theme:
     """Material 3 (Material You) Theme Manager."""
 
-    def __init__(self, preset_key: str = "dynamic", seed=None):
+    def __init__(self, preset_key: str = "dynamic", seed=None, spec: str = SPEC_2021):
         self.preset_key = preset_key
         self.is_amoled = preset_key == "amoled"
+        self.spec = _normalize_spec(spec)
         self._init_defaults()
         self.apply_theme(preset_key, seed=seed)
 
@@ -638,9 +665,9 @@ class M3Theme:
         """Read native Linux Color Scheme preference from XDG Desktop Portal."""
         return get_portal_color_scheme(bus=bus)
 
-    def _get_linux_wallpaper_accent_color(self) -> QColor | None:
-        """Read native Linux Wallpaper Accent Color from desktop/tiling environment."""
-        return get_linux_wallpaper_accent_color()
+    def _get_linux_wallpaper_accent_color(self) -> tuple[QColor | None, str, dict | None]:
+        """Read native Linux wallpaper accent color and variant from the desktop."""
+        return get_linux_wallpaper_accent_color(spec=self.spec)
 
     def apply_theme(self, preset_key: str = "dynamic", seed=None):
         """Apply a preset or derive a seed from the system accent color."""
@@ -686,6 +713,12 @@ class M3Theme:
                     return
 
                 if accent and hasattr(accent, "isValid") and accent.isValid():
+                    # The low-colorfulness neutral fallback is a 2025 behavior;
+                    # SPEC_2021 keeps the seed hue vivid unless the desktop
+                    # explicitly asks for the neutral scheme.
+                    if (self.spec == SPEC_2021 and scheme_type == "neutral"
+                            and _get_preferred_scheme_type() != "scheme-neutral"):
+                        scheme_type = "tonal-spot"
                     log.info("Applying dynamic theme from Linux wallpaper: %s (scheme: %s)", accent.name(), scheme_type)
                     self.generate_palette(accent, scheme_type=scheme_type)
                     return
@@ -732,24 +765,67 @@ class M3Theme:
         return None
 
     def generate_palette(self, seed: QColor, scheme_type: str = "tonal-spot"):
-        """Generate a Material 3 (SPEC_2025) dark palette.
+        """Generate a dark Material 3 palette for the selected spec.
 
-        Accent palettes keep the seed hue, so the theme stays in one hue
-        family; status colors stay recognizable but lean toward that hue.
+        SPEC_2021 keeps the seed hue more saturated; SPEC_2025 uses the
+        M3 Expressive palette recipe with rotated tertiary/error hues.
         """
         _, seed_chroma, seed_hue = _rgb_to_lch(seed)
+        is_2025 = self.spec == SPEC_2025
+        is_blue = 250.0 <= seed_hue < 270.0
+
         if scheme_type == "neutral":
-            primary_chroma = 12.0
-            secondary_chroma = 8.0
-            tertiary_chroma = 16.0
-            neutral_chroma = 2.0
-            neutral_variant_chroma = 2.0
+            if is_2025:
+                primary_chroma = 12.0 if is_blue else 8.0
+                secondary_chroma = 6.0 if is_blue else 4.0
+                tertiary_hue = _rotated_hue(
+                    seed_hue,
+                    [0.0, 38.0, 105.0, 161.0, 204.0, 278.0, 333.0, 360.0],
+                    [-32.0, 26.0, 10.0, -39.0, 24.0, -15.0, -32.0],
+                )
+                tertiary_chroma = 20.0
+                neutral_chroma = 1.4
+                neutral_variant_chroma = 3.1
+                error_chroma = 50.0
+            else:
+                primary_chroma = 12.0
+                secondary_chroma = 8.0
+                tertiary_hue = _sanitize_degrees(seed_hue + _TONAL_SPOT_TERTIARY_HUE_SHIFT)
+                tertiary_chroma = 16.0
+                neutral_chroma = 2.0
+                neutral_variant_chroma = 2.0
+                error_chroma = _TONAL_SPOT_ERROR_CHROMA
         else:
-            primary_chroma = _TONAL_SPOT_PRIMARY_CHROMA
-            secondary_chroma = _TONAL_SPOT_SECONDARY_CHROMA
-            tertiary_chroma = _TONAL_SPOT_TERTIARY_CHROMA
-            neutral_chroma = _TONAL_SPOT_NEUTRAL_CHROMA
-            neutral_variant_chroma = _TONAL_SPOT_NEUTRAL_VARIANT_CHROMA
+            if is_2025:
+                primary_chroma = 26.0
+                secondary_chroma = 16.0
+                tertiary_hue = _rotated_hue(
+                    seed_hue,
+                    [0.0, 20.0, 71.0, 161.0, 333.0, 360.0],
+                    [-40.0, 48.0, -32.0, 40.0, -32.0],
+                )
+                tertiary_chroma = 28.0
+                neutral_chroma = 5.0
+                neutral_variant_chroma = 8.5
+                error_chroma = 60.0
+            else:
+                primary_chroma = _TONAL_SPOT_PRIMARY_CHROMA
+                secondary_chroma = _TONAL_SPOT_SECONDARY_CHROMA
+                tertiary_hue = _sanitize_degrees(seed_hue + _TONAL_SPOT_TERTIARY_HUE_SHIFT)
+                tertiary_chroma = _TONAL_SPOT_TERTIARY_CHROMA
+                neutral_chroma = _TONAL_SPOT_NEUTRAL_CHROMA
+                neutral_variant_chroma = _TONAL_SPOT_NEUTRAL_VARIANT_CHROMA
+                error_chroma = _TONAL_SPOT_ERROR_CHROMA
+
+        error_hue = (
+            _piecewise_value(
+                seed_hue,
+                [0.0, 3.0, 13.0, 23.0, 33.0, 43.0, 153.0, 273.0, 360.0],
+                [12.0, 22.0, 32.0, 12.0, 22.0, 32.0, 22.0, 12.0],
+            )
+            if is_2025
+            else _TONAL_SPOT_ERROR_HUE
+        )
 
         # For yellow/olive/green hues (40-140 deg in CIELAB), dark neutral tones
         # with chroma > 3 look like murky swamp mud. Clamp neutral chroma so
@@ -765,13 +841,10 @@ class M3Theme:
 
         primary = (seed_hue, primary_chroma)
         secondary = (seed_hue, secondary_chroma)
-        tertiary = (
-            _sanitize_degrees(seed_hue + _TONAL_SPOT_TERTIARY_HUE_SHIFT),
-            tertiary_chroma,
-        )
+        tertiary = (tertiary_hue, tertiary_chroma)
         neutral = (seed_hue, neutral_chroma)
         neutral_variant = (seed_hue, neutral_variant_chroma)
-        error = (_TONAL_SPOT_ERROR_HUE, _TONAL_SPOT_ERROR_CHROMA)
+        error = (error_hue, error_chroma)
         success = (150.0, 60.0)
         # Keep warning readable as a warm signal color, but pull its hue
         # toward the seed so it belongs to the active palette (M3 custom
@@ -812,15 +885,31 @@ class M3Theme:
             self.surface_container_highest = "#262626"
             self.surface_variant = "#1E1E1E"
         else:
-            self.surface = tone(neutral, 6)
-            self.surface_dim = tone(neutral, 6)
-            self.surface_bright = tone(neutral, 24)
-            self.surface_container_lowest = tone(neutral, 4)
-            self.surface_container_low = tone(neutral, 10)
-            self.surface_container = tone(neutral, 12)
-            self.surface_container_high = tone(neutral, 17)
-            self.surface_container_highest = tone(neutral, 22)
-            self.surface_variant = tone(neutral_variant, 30)
+            if is_2025:
+                surface_tones = {
+                    "surface": 4,
+                    "surface_dim": 4,
+                    "surface_bright": 18,
+                    "surface_container_lowest": 0,
+                    "surface_container_low": 6,
+                    "surface_container": 9,
+                    "surface_container_high": 12,
+                    "surface_container_highest": 15,
+                }
+            else:
+                surface_tones = {
+                    "surface": 6,
+                    "surface_dim": 6,
+                    "surface_bright": 24,
+                    "surface_container_lowest": 4,
+                    "surface_container_low": 10,
+                    "surface_container": 12,
+                    "surface_container_high": 17,
+                    "surface_container_highest": 22,
+                }
+            for attr, level in surface_tones.items():
+                setattr(self, attr, tone(neutral, level))
+            self.surface_variant = tone(neutral_variant, 15 if is_2025 else 30)
 
         self.on_surface = tone(neutral, 90)
         self.on_surface_variant = tone(neutral_variant, 80)

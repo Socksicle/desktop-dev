@@ -20,6 +20,11 @@ THEME_SWATCHES: list[tuple[str, str, str, bool]] = [
     ("custom", "opt.theme.custom", "#B388FF", False),
 ]
 
+THEME_SPEC_OPTIONS: list[tuple[str, str]] = [
+    ("2021", "opt.theme_spec.2021"),
+    ("2025", "opt.theme_spec.2025"),
+]
+
 RENDER_OPTIONS: list[tuple[str, str]] = [
     ("auto", "opt.render.auto"),
     ("software", "opt.render.software"),

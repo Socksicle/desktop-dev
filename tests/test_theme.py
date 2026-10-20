@@ -39,6 +39,39 @@ class M3ThemeTest(unittest.TestCase):
         self.assertTrue(theme.on_primary.startswith("#"))
         self.assertTrue(theme.primary_container.startswith("#"))
 
+    def test_spec_defaults_to_2021(self):
+        self.assertEqual(M3Theme(preset_key="ocean").spec, "2021")
+
+    def test_spec_2025_uses_expressive_chroma_and_tones(self):
+        classic = M3Theme(preset_key="ocean")
+        expressive = M3Theme(preset_key="ocean", spec="2025")
+        self.assertGreater(
+            _rgb_to_lch(QColor(classic.primary))[1],
+            _rgb_to_lch(QColor(expressive.primary))[1],
+        )
+        self.assertNotEqual(classic.tertiary, expressive.tertiary)
+        self.assertNotEqual(classic.surface_container, expressive.surface_container)
+
+    def test_unknown_spec_falls_back_to_2021(self):
+        theme = M3Theme(preset_key="ocean", spec="1999")
+        self.assertEqual(theme.spec, "2021")
+        self.assertEqual(theme.primary, M3Theme(preset_key="ocean").primary)
+
+    @patch("sys.platform", "linux")
+    @patch("utils.theme._get_preferred_scheme_type", return_value=None)
+    @patch("utils.theme.M3Theme._get_linux_wallpaper_accent_color")
+    def test_spec_2021_restores_vivid_palette(self, mock_wallpaper, _mock_pref):
+        mock_wallpaper.return_value = (QColor("#5E798B"), "neutral", None)
+        theme = M3Theme(preset_key="dynamic", spec="2021")
+        self.assertGreater(_rgb_to_lch(QColor(theme.primary))[1], 20.0)
+
+    @patch("sys.platform", "linux")
+    @patch("utils.theme.M3Theme._get_linux_wallpaper_accent_color")
+    def test_spec_2025_keeps_adaptive_neutral(self, mock_wallpaper):
+        mock_wallpaper.return_value = (QColor("#5E798B"), "neutral", None)
+        theme = M3Theme(preset_key="dynamic", spec="2025")
+        self.assertLess(_rgb_to_lch(QColor(theme.primary))[1], 16.0)
+
     def test_warning_hue_tracks_seed_but_stays_amber(self):
         hues = {
             key: _rgb_to_lch(QColor(M3Theme(preset_key=key).warning))[2]
@@ -340,6 +373,21 @@ def test_theme_switch_to_custom_uses_stored_color(qapp, monkeypatch, tmp_path):
     win._theme_transition.finish_now()
     QApplication.processEvents()
     assert win.theme.primary == M3Theme(preset_key="ocean").primary
+
+
+def test_theme_switch_uses_selected_spec(qapp, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QApplication
+    from utils.theme import M3Theme
+
+    win = _make_window(monkeypatch, tmp_path)
+    QApplication.processEvents()
+
+    win.settings["theme_spec"] = "2025"
+    win._on_settings_theme_changed("ocean")
+    expected = M3Theme(preset_key="ocean", spec="2025")
+    win._theme_transition.finish_now()
+    QApplication.processEvents()
+    assert win.theme.primary == expected.primary
 
 
 def test_extract_dominant_color_hue_binning(tmp_path):

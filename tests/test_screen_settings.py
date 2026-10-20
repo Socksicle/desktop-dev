@@ -262,6 +262,24 @@ def test_language_lives_in_appearance_section():
     assert screen.lang_combo.count() == len(SUPPORTED_LANGUAGES)
 
 
+def test_theme_spec_combo_switches_spec_and_emits_theme_changed():
+    theme = M3Theme(preset_key="lavender")
+    settings = {"theme_preset": "lavender"}
+    screen = SettingsScreen(settings, theme)
+    screen.show()
+    screen.open_section("appearance", "Appearance")
+
+    assert screen.theme_spec_combo is not None
+    assert screen.theme_spec_combo.currentData() == "2021"
+
+    emitted = []
+    screen.themeChanged.connect(emitted.append)
+    screen.theme_spec_combo.setCurrentIndex(screen.theme_spec_combo.findData("2025"))
+
+    assert settings["theme_spec"] == "2025"
+    assert emitted == ["lavender"]
+
+
 def test_hy2_insecure_toggle_in_connection_section():
     theme = M3Theme(preset_key="lavender")
     settings = {"theme_preset": "lavender"}
