@@ -16,6 +16,7 @@ from .settings_options import (
     ENGINE_IDS,
     ENGINE_OPTIONS,
     LANGUAGE_OPTIONS,
+    MUX_OPTIONS,
     PING_DISPLAY_OPTIONS,
     PING_METHOD_OPTIONS,
     PING_TIMEOUT_DEFAULT,
@@ -24,6 +25,11 @@ from .settings_options import (
     RENDER_OPTIONS,
     THEME_SWATCHES,
     USER_AGENT_OPTIONS,
+)
+from utils.engines.singbox_config import (
+    MUX_DEFAULT_PROTOCOL,
+    MUX_MAX_CONNECTIONS_DEFAULT,
+    MUX_MAX_CONNECTIONS_LIMIT,
 )
 from utils.i18n import tr
 from utils.startup_utils import is_autostart_enabled, set_autostart
@@ -467,6 +473,11 @@ class SettingsScreen(QWidget):
         self.sw_killswitch = None
         self.sw_hy2_insecure = None
         self.sw_block_udp = None
+        self.sw_tls_fragment = None
+        self.sw_mux = None
+        self.mux_settings = None
+        self.mux_protocol_combo = None
+        self.mux_max_conn_spin = None
         self.dns_combo = None
         self.edit_custom_dns = None
         self.ua_combo = None
@@ -544,6 +555,15 @@ class SettingsScreen(QWidget):
         self.hub_row_connection.clicked.connect(lambda: self.open_section("connection", tr("set.hub_connection")))
         net_layout.addWidget(self.hub_row_connection)
 
+        self.hub_row_tunnel = HubRow(
+            "hub_tunnel", tr("set.hub_tunnel"),
+            tr("set.hub_tunnel_sub"),
+            self.theme, self.group_network,
+            position="middle", role="primary"
+        )
+        self.hub_row_tunnel.clicked.connect(lambda: self.open_section("tunnel", tr("set.hub_tunnel")))
+        net_layout.addWidget(self.hub_row_tunnel)
+
         self.hub_row_ping = HubRow(
             "hub_ping", tr("set.hub_ping"),
             tr("set.hub_ping_sub"),
@@ -603,6 +623,9 @@ class SettingsScreen(QWidget):
 
         self.card_connection = self._create_card(tr("set.hub_connection"))
         self.content_layout.addWidget(self.card_connection)
+
+        self.card_tunnel = self._create_card(tr("set.hub_tunnel"))
+        self.content_layout.addWidget(self.card_tunnel)
 
         self.card_ping = self._create_card(tr("set.hub_ping"))
         self.content_layout.addWidget(self.card_ping)
@@ -816,14 +839,6 @@ class SettingsScreen(QWidget):
         )
         self.sw_hy2_insecure.toggled.connect(lambda s: self._emit_setting("hy2_insecure", bool(s)))
 
-        self.sw_block_udp = self._add_toggle_row(
-            conn_layout,
-            tr("set.blockudp"),
-            tr("set.blockudp_sub"),
-            bool(self.settings.get("block_udp", False))
-        )
-        self.sw_block_udp.toggled.connect(lambda s: self._emit_setting("block_udp", bool(s)))
-
         current_provider = self.settings.get("dns_provider", "system")
 
         self.dns_combo = self._add_combo_row(
@@ -842,6 +857,97 @@ class SettingsScreen(QWidget):
         self.edit_custom_dns.textChanged.connect(self._on_custom_dns_changed)
         self.edit_custom_dns.setVisible(current_provider == "custom")
         conn_layout.addWidget(self.edit_custom_dns)
+
+    def _build_tunnel(self):
+        tunnel_layout = QVBoxLayout(self.card_tunnel)
+        tunnel_layout.setContentsMargins(16, 16, 16, 16)
+        tunnel_layout.setSpacing(14)
+
+        self.sw_block_udp = self._add_toggle_row(
+            tunnel_layout,
+            tr("set.blockudp"),
+            tr("set.blockudp_sub"),
+            bool(self.settings.get("block_udp", False))
+        )
+        self.sw_block_udp.toggled.connect(lambda s: self._emit_setting("block_udp", bool(s)))
+
+        self.sw_tls_fragment = self._add_toggle_row(
+            tunnel_layout,
+            tr("set.fragmentation"),
+            tr("set.fragmentation_sub"),
+            bool(self.settings.get("tls_fragment", False))
+        )
+        self.sw_tls_fragment.toggled.connect(
+            lambda s: self._emit_setting("tls_fragment", bool(s)))
+
+        self.sw_mux = self._add_toggle_row(
+            tunnel_layout,
+            tr("set.mux"),
+            tr("set.mux_sub"),
+            bool(self.settings.get("mux_enabled", False))
+        )
+        self.sw_mux.toggled.connect(self._on_mux_toggled)
+
+        self.mux_settings = QWidget()
+        self.mux_settings.setStyleSheet("background: transparent; border: none;")
+        mux_layout = QVBoxLayout(self.mux_settings)
+        mux_layout.setContentsMargins(0, 0, 0, 0)
+        mux_layout.setSpacing(14)
+
+        self.mux_protocol_combo = self._add_combo_row(
+            mux_layout,
+            tr("set.mux_protocol"),
+            [(val, tr(label_key)) for val, label_key in MUX_OPTIONS],
+            self.settings.get("mux_protocol", MUX_DEFAULT_PROTOCOL)
+        )
+        self.mux_protocol_combo.currentIndexChanged.connect(
+            self._on_mux_protocol_changed)
+
+        mux_max_row = QHBoxLayout()
+        mux_max_row.setSpacing(12)
+        mux_max_labels = QVBoxLayout()
+        mux_max_labels.setSpacing(2)
+        mux_max_title = QLabel(tr("set.mux_max_conn"))
+        mux_max_title.setStyleSheet(
+            "font-size: 13.5px; font-weight: bold; background: transparent;")
+        mux_max_sub = QLabel(tr("set.mux_max_conn_sub"))
+        mux_max_sub.setStyleSheet(
+            "font-size: 11px; color: #938F99; background: transparent;")
+        mux_max_sub.setWordWrap(True)
+        mux_max_labels.addWidget(mux_max_title)
+        mux_max_labels.addWidget(mux_max_sub)
+        mux_max_row.addLayout(mux_max_labels, 1)
+
+        self.mux_max_conn_spin = QSpinBox()
+        self.mux_max_conn_spin.setRange(1, MUX_MAX_CONNECTIONS_LIMIT)
+        self.mux_max_conn_spin.setValue(self._mux_max_connections())
+        self.mux_max_conn_spin.setFixedWidth(90)
+        self.mux_max_conn_spin.setFixedHeight(38)
+        self.mux_max_conn_spin.valueChanged.connect(
+            lambda v: self._emit_setting("mux_max_connections", int(v)))
+        mux_max_row.addWidget(self.mux_max_conn_spin)
+        mux_layout.addLayout(mux_max_row)
+
+        self.mux_settings.setVisible(
+            bool(self.settings.get("mux_enabled", False)))
+        tunnel_layout.addWidget(self.mux_settings)
+
+    def _mux_max_connections(self) -> int:
+        try:
+            value = int(self.settings.get(
+                "mux_max_connections", MUX_MAX_CONNECTIONS_DEFAULT))
+        except (TypeError, ValueError):
+            value = MUX_MAX_CONNECTIONS_DEFAULT
+        return max(1, min(MUX_MAX_CONNECTIONS_LIMIT, value))
+
+    def _on_mux_toggled(self, enabled: bool):
+        self.mux_settings.setVisible(bool(enabled))
+        self._emit_setting("mux_enabled", bool(enabled))
+
+    def _on_mux_protocol_changed(self, idx: int):
+        val = self.mux_protocol_combo.itemData(idx)
+        if val:
+            self._emit_setting("mux_protocol", val)
 
     def _build_subs(self):
         subs_layout = QVBoxLayout(self.card_subs)
@@ -998,6 +1104,7 @@ class SettingsScreen(QWidget):
         self.card_hub.show()
         self.card_appearance.hide()
         self.card_connection.hide()
+        self.card_tunnel.hide()
         self.card_ping.hide()
         self.card_subs.hide()
         self.card_system.hide()
@@ -1013,6 +1120,7 @@ class SettingsScreen(QWidget):
         self.card_hub.hide()
         self.card_appearance.setVisible(section_name == "appearance")
         self.card_connection.setVisible(section_name == "connection")
+        self.card_tunnel.setVisible(section_name == "tunnel")
         self.card_ping.setVisible(section_name == "ping")
         self.card_subs.setVisible(section_name == "subs")
         self.card_system.setVisible(section_name == "system")
@@ -1331,7 +1439,7 @@ class SettingsScreen(QWidget):
         pm_names = {
             "thp": "THP",
             "tcp_connect": "TCP-Connect",
-            "http_head": "TCP-HEAD",
+            "http_head": "HTTP-HEAD",
         }
         method_str = pm_names.get(pm, pm.upper())
         sec = int(self.settings.get("ping_timeout", PING_TIMEOUT_DEFAULT))
@@ -1387,6 +1495,7 @@ class SettingsScreen(QWidget):
         for card in [
             getattr(self, "card_appearance", None),
             getattr(self, "card_connection", None),
+            getattr(self, "card_tunnel", None),
             getattr(self, "card_ping", None),
             getattr(self, "card_subs", None),
             getattr(self, "card_system", None),
@@ -1432,6 +1541,7 @@ class SettingsScreen(QWidget):
         for card in [
             getattr(self, "card_appearance", None),
             getattr(self, "card_connection", None),
+            getattr(self, "card_tunnel", None),
             getattr(self, "card_ping", None),
             getattr(self, "card_subs", None),
             getattr(self, "card_system", None),
@@ -1599,14 +1709,14 @@ class SettingsScreen(QWidget):
 
         self._update_hub_live_values()
 
-        for row in [self.hub_row_appearance, self.hub_row_connection, self.hub_row_ping, self.hub_row_subs, self.hub_row_system]:
+        for row in [self.hub_row_appearance, self.hub_row_connection, self.hub_row_tunnel, self.hub_row_ping, self.hub_row_subs, self.hub_row_system]:
             row.apply_theme(theme)
 
         for group in [self.group_ping_methods, self.group_ping_display]:
             if group is not None:
                 group.apply_theme(theme)
 
-        for sw in [self.sw_amoled, self.sw_invert_scroll, self.sw_show_server_card, self.sw_show_ip_card, self.sw_show_flags, self.sw_tun, self.sw_killswitch, self.sw_hy2_insecure, self.sw_block_udp, self.sw_autostart, self.sw_tray, self.sw_auto_update_subs]:
+        for sw in [self.sw_amoled, self.sw_invert_scroll, self.sw_show_server_card, self.sw_show_ip_card, self.sw_show_flags, self.sw_tun, self.sw_killswitch, self.sw_hy2_insecure, self.sw_block_udp, self.sw_tls_fragment, self.sw_mux, self.sw_autostart, self.sw_tray, self.sw_auto_update_subs]:
             if sw is not None:
                 sw.apply_theme(theme)
 

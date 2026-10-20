@@ -8,6 +8,7 @@ time), except USER_AGENT_OPTIONS whose labels are sent verbatim as the
 HTTP User-Agent header and must never be translated.
 """
 
+from utils.engines.singbox_config import MUX_PROTOCOLS
 from utils.platform_utils import get_socksicle_user_agent
 
 THEME_SWATCHES: list[tuple[str, str, str, bool]] = [
@@ -31,6 +32,10 @@ ENGINE_OPTIONS: list[tuple[str, str]] = [
     ("auto", "opt.engine.auto"),
     ("sing-box", "opt.engine.singbox"),
     ("xray", "opt.engine.xray"),
+]
+
+MUX_OPTIONS: list[tuple[str, str]] = [
+    (protocol, f"opt.mux.{protocol}") for protocol in MUX_PROTOCOLS
 ]
 
 DNS_OPTIONS: list[tuple[str, str]] = [

@@ -711,6 +711,132 @@ class SingBoxBlockUdpTest(unittest.TestCase):
         )
 
 
+class SingBoxTunnelOptionsTest(unittest.TestCase):
+
+    def _ss_server(self):
+        return _FakeServer(
+            protocol=ProxyProtocol.SHADOWSOCKS,
+            host="1.2.3.4", port=8388,
+            method="aes-256-gcm", password="secret",
+        )
+
+    def _vless_server(self, flow=""):
+        return _FakeServer(
+            protocol=ProxyProtocol.VLESS,
+            host="vless.example.com", port=443,
+            uuid="uuid-vless", flow=flow, security="tls",
+            transport="tcp", server_name="vless.example.com",
+            fingerprint="chrome",
+        )
+
+    def _vmess_server(self):
+        return _FakeServer(
+            protocol=ProxyProtocol.VMESS,
+            host="vmess.example.com", port=443,
+            uuid="uuid-vmess", alter_id=0, vmess_security="auto",
+            security="tls", transport="tcp",
+            server_name="vmess.example.com", fingerprint="chrome",
+        )
+
+    def _trojan_server(self):
+        return _FakeServer(
+            protocol=ProxyProtocol.TROJAN,
+            host="trojan.example.com", port=443,
+            password="pass", transport="tcp",
+            server_name="trojan.example.com", fingerprint="chrome",
+        )
+
+    def _hy2_server(self):
+        return _FakeServer(
+            protocol=ProxyProtocol.HYSTERIA2,
+            host="hy2.example.com", port=443,
+            password="pass", server_name="hy2.example.com",
+        )
+
+    def _tuic_server(self):
+        return _FakeServer(
+            protocol=ProxyProtocol.TUIC,
+            host="tuic.example.com", port=8443,
+            uuid="uuid-tuic", password="pass",
+            server_name="tuic.example.com",
+        )
+
+    def test_tunnel_options_off_by_default(self):
+        config = _generate_config(self._vless_server(), 1080)
+        outbound = config["outbounds"][0]
+        self.assertNotIn("fragment", outbound["tls"])
+        self.assertNotIn("record_fragment", outbound["tls"])
+        self.assertNotIn("multiplex", outbound)
+
+    def test_tls_fragment_uses_stock_singbox_tls_fields(self):
+        for server in (self._vless_server(), self._vmess_server(),
+                       self._trojan_server(), self._hy2_server(),
+                       self._tuic_server()):
+            with self.subTest(protocol=server.protocol):
+                config = _generate_config(server, 1080, tls_fragment=True)
+                tls = config["outbounds"][0]["tls"]
+                self.assertIs(tls["fragment"], True)
+                self.assertIs(tls["record_fragment"], True)
+                self.assertEqual(tls["fragment_fallback_delay"], "500ms")
+
+    def test_tls_fragment_needs_a_tls_block(self):
+        config = _generate_config(self._ss_server(), 1080, tls_fragment=True)
+        self.assertNotIn("tls", config["outbounds"][0])
+
+    def test_mux_added_to_supported_outbounds(self):
+        expected = {
+            "enabled": True,
+            "protocol": "yamux",
+            "max_connections": 8,
+            "padding": False,
+        }
+        for server in (self._ss_server(), self._vless_server(),
+                       self._vmess_server(), self._trojan_server()):
+            with self.subTest(protocol=server.protocol):
+                config = _generate_config(
+                    server, 1080, mux_enabled=True,
+                    mux_protocol="yamux", mux_max_connections=8)
+                self.assertEqual(config["outbounds"][0]["multiplex"], expected)
+
+    def test_mux_skips_vless_vision_flow(self):
+        config = _generate_config(
+            self._vless_server(flow="xtls-rprx-vision"), 1080,
+            mux_enabled=True)
+        self.assertNotIn("multiplex", config["outbounds"][0])
+
+    def test_mux_skips_quic_outbounds(self):
+        for server in (self._hy2_server(), self._tuic_server()):
+            with self.subTest(protocol=server.protocol):
+                config = _generate_config(server, 1080, mux_enabled=True)
+                self.assertNotIn("multiplex", config["outbounds"][0])
+
+    def test_invalid_mux_options_raise(self):
+        cases = (
+            {"mux_protocol": "quic"},
+            {"mux_max_connections": 0},
+            {"mux_max_connections": 17},
+            {"mux_max_connections": "abc"},
+            {"mux_max_connections": True},
+        )
+        for kwargs in cases:
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(ValueError):
+                    _generate_config(self._ss_server(), 1080,
+                                     mux_enabled=True, **kwargs)
+
+    def test_engine_build_config_propagates_tunnel_options(self):
+        engine = SingBoxEngine()
+        engine.tls_fragment = True
+        engine.mux_enabled = True
+        engine.mux_protocol = "smux"
+        engine.mux_max_connections = 6
+        config = engine.build_config(self._vless_server())
+        outbound = config["outbounds"][0]
+        self.assertIs(outbound["tls"]["fragment"], True)
+        self.assertEqual(outbound["multiplex"]["protocol"], "smux")
+        self.assertEqual(outbound["multiplex"]["max_connections"], 6)
+
+
 class SingBoxTunConfigTest(unittest.TestCase):
 
     def test_tun_mode_generates_tun_inbound_and_dns(self):
