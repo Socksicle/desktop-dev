@@ -122,6 +122,25 @@ def test_server_list_panel_refresh_updates_enabled():
     assert len(panel._server_items) == 1
 
 
+def test_refresh_stops_stale_ping_and_deletes_row_once():
+    theme = M3Theme()
+    panel = ServerListPanel(theme)
+    keep = Server(name="Keep", host="1.1.1.1", port=443)
+    gone = Server(name="Gone", host="2.2.2.2", port=443)
+    panel.refresh([keep, gone])
+
+    stale = panel._server_items[1]
+    stale.start_ping_animation()
+    delete_calls = []
+    stale.deleteLater = lambda: delete_calls.append(1)
+
+    panel.refresh([keep])
+
+    assert stale.is_ping_animating() is False
+    assert delete_calls == [1]
+    assert all(it is not stale for it in panel._server_items)
+
+
 def test_server_list_panel_empty_state_lifecycle():
     from utils.i18n import tr
     theme = M3Theme()

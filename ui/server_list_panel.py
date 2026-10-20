@@ -248,13 +248,19 @@ class ServerListPanel(QWidget):
                 for srv in self._filter_group(servers, query):
                     self._place_server_item(srv, connected_server_key, flat_index, _take_item)
 
-            for lst in pool_by_key.values():
-                for it in lst:
-                    it.deleteLater()
-            for it in pool_by_addr.values():
+            # Deletion is driven by the detached widgets, not by the match
+            # pools: a row can be indexed under both its key and its address,
+            # so pooling leftovers would delete it twice. Stopping the ping
+            # timer keeps it from ticking until deleteLater() takes effect.
+            placed_items = {id(it) for it in self._server_items}
+            for it in detached_items:
+                if id(it) in placed_items:
+                    continue
+                it.stop_ping_animation()
                 it.deleteLater()
-            for lst in card_pool.values():
-                for card in lst:
+            placed_cards = {id(card) for card in self._group_cards}
+            for card in detached_cards:
+                if id(card) not in placed_cards:
                     card.deleteLater()
 
             if not self._server_items and not self._group_cards:
