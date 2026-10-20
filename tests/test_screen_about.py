@@ -13,7 +13,7 @@ from ui.legal_dialog import LegalDialog, load_legal_text
 
 def test_real_data_retrieval_functions():
     app_ver = get_real_app_version()
-    assert app_ver == "0.1-rc.1"
+    assert app_ver == "0.1-rc.2"
     assert "commit" not in app_ver
 
     dev_name = get_real_device_name()

@@ -38,7 +38,7 @@ def is_linux() -> bool:
 @functools.lru_cache(maxsize=1)
 def get_real_app_version() -> str:
     """Retrieve actual application version from pyproject.toml or package metadata."""
-    base_ver = "0.1-rc.1"
+    base_ver = "0.1-rc.2"
     try:
         toml_path = get_app_dir() / "pyproject.toml"
         if toml_path.is_file():

@@ -10,7 +10,7 @@ Socksicle is built with Python 3.10+ and PySide6 (Qt 6). It acts as an orchestra
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 > [!WARNING]
-> **Socksicle is in active development (`0.1-rc.1`).** It is not production-ready. Expect rough edges, ongoing refactoring, and potential breaking changes between commits. Review the [Known Issues and Limitations](#known-issues-and-limitations) section before using it.
+> **Socksicle is in active development (`0.1-rc.2`).** It is not production-ready. Expect rough edges, ongoing refactoring, and potential breaking changes between commits. Review the [Known Issues and Limitations](#known-issues-and-limitations) section before using it.
 
 <details>
 <summary>📸 <b>Screenshots</b> (click to expand)</summary>

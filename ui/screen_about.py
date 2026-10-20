@@ -277,7 +277,7 @@ class CircularAvatarView(QWidget):
             import urllib.request
             req = urllib.request.Request(
                 self.avatar_url,
-                headers={"User-Agent": "Socksicle/0.1-rc.1"}
+                headers={"User-Agent": "Socksicle/0.1-rc.2"}
             )
             with urllib.request.urlopen(req, timeout=10) as resp:
                 data = resp.read()

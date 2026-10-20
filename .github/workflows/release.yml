@@ -110,7 +110,7 @@ jobs:
             if ($match) {
               $ver = $match.Matches.Groups[1].Value
             } else {
-              $ver = "0.1-rc.1"
+              $ver = "0.1-rc.2"
             }
           }
           Write-Host "Resolved application version: $ver"
@@ -206,7 +206,7 @@ jobs:
             VER="${GITHUB_REF_NAME}"
           else
             VER=$(grep -m1 'version = ' pyproject.toml | cut -d '"' -f 2)
-            [ -z "$VER" ] && VER="0.1-rc.1"
+            [ -z "$VER" ] && VER="0.1-rc.2"
           fi
           echo "Resolved version: $VER"
           echo "VERSION=$VER" >> $GITHUB_ENV
