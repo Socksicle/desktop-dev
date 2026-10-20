@@ -17,6 +17,14 @@ def qapp():
 
 
 @pytest.fixture(autouse=True)
+def _mock_system_tray_and_elevation(monkeypatch):
+    """Prevent tests from spawning desktop tray icons or triggering polkit dialogs."""
+    from PySide6.QtWidgets import QSystemTrayIcon
+    monkeypatch.setattr(QSystemTrayIcon, "show", lambda self: None)
+    monkeypatch.setattr(QSystemTrayIcon, "setVisible", lambda self, v: None)
+
+
+@pytest.fixture(autouse=True)
 def _isolate_app_config_dir(tmp_path_factory, monkeypatch):
     """Ensure all tests run with an isolated config directory in tmp_path."""
     temp_dir = tmp_path_factory.mktemp("socksicle_test_config")
