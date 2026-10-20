@@ -35,16 +35,22 @@ class ThemeSwatchButton(QWidget):
     """Circular/squircle color swatch button for Material 3 theme palette selection."""
     clicked = Signal(str)
 
-    def __init__(self, key: str, name: str, color_hex: str, is_dynamic: bool = False, parent=None):
+    def __init__(self, key: str, name: str, color_hex: str, is_dynamic: bool = False, dynamic_colors: list[str] | None = None, parent=None):
         super().__init__(parent)
         self.key = key
         self.name = name
         self.color_hex = color_hex
         self.is_dynamic = is_dynamic
+        self.dynamic_colors = list(dynamic_colors) if dynamic_colors else []
         self._selected = False
         self.setFixedSize(38, 38)
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip(name)
+
+    def set_dynamic_colors(self, colors: list[str]):
+        if self.dynamic_colors != colors:
+            self.dynamic_colors = list(colors)
+            self.update()
 
     def set_selected(self, selected: bool):
         if self._selected != selected:
@@ -75,7 +81,10 @@ class ThemeSwatchButton(QWidget):
 
         if self.is_dynamic:
             p.setPen(Qt.NoPen)
-            colors = [QColor("#4BA3E3"), QColor("#D0BCFF"), QColor("#4CAF50"), QColor("#E2703C")]
+            if self.dynamic_colors and len(self.dynamic_colors) >= 4:
+                colors = [QColor(c) for c in self.dynamic_colors[:4]]
+            else:
+                colors = [QColor("#4BA3E3"), QColor("#D0BCFF"), QColor("#4CAF50"), QColor("#E2703C")]
             for i, c in enumerate(colors):
                 p.setBrush(QBrush(c))
                 p.drawPie(int(cx - r), int(cy - r), int(r * 2), int(r * 2), i * 90 * 16, 90 * 16)
@@ -614,6 +623,17 @@ class SettingsScreen(QWidget):
         self._built_sections.add(section_name)
         self.apply_theme(self.theme)
 
+    def _get_dynamic_swatch_colors(self, theme=None) -> list[str]:
+        t = theme if (theme is not None and getattr(theme, "preset_key", "") == "dynamic") else getattr(self, "theme", None)
+        if t is not None and getattr(t, "preset_key", "") == "dynamic" and hasattr(t, "get_swatch_quadrant_colors"):
+            return t.get_swatch_quadrant_colors()
+        try:
+            from utils.theme import M3Theme
+            dyn = M3Theme("dynamic")
+            return dyn.get_swatch_quadrant_colors()
+        except Exception:
+            return ["#4BA3E3", "#D0BCFF", "#4CAF50", "#E2703C"]
+
     def _build_appearance(self):
         app_layout = QVBoxLayout(self.card_appearance)
         app_layout.setContentsMargins(16, 16, 16, 16)
@@ -623,10 +643,15 @@ class SettingsScreen(QWidget):
         swatch_layout.setSpacing(10)
 
         current_theme = self.settings.get("theme_preset", "dynamic")
+        dyn_colors = self._get_dynamic_swatch_colors()
         for idx, (key, label_key, color, is_dyn) in enumerate(THEME_SWATCHES):
             if key == "custom":
                 color = self._custom_color_hex(color)
-            btn = ThemeSwatchButton(key, tr(label_key), color, is_dynamic=is_dyn)
+            btn = ThemeSwatchButton(
+                key, tr(label_key), color,
+                is_dynamic=is_dyn,
+                dynamic_colors=dyn_colors if is_dyn else None
+            )
             btn.set_selected(key == current_theme)
             btn.clicked.connect(self._on_swatch_clicked)
             swatch_layout.addWidget(btn)
@@ -1356,6 +1381,12 @@ class SettingsScreen(QWidget):
         if hasattr(self, "btn_back") and self.btn_back:
             self.btn_back.setStyleSheet(f"background-color: {surface_high}; color: {text_hex}; border: none; border-radius: 18px; font-size: 18px; font-weight: bold;")
 
+        if getattr(theme, "preset_key", "") == "dynamic" and hasattr(theme, "get_swatch_quadrant_colors"):
+            fast_dyn_colors = theme.get_swatch_quadrant_colors()
+            for btn in getattr(self, "_swatches", []):
+                if btn.is_dynamic:
+                    btn.set_dynamic_colors(fast_dyn_colors)
+
     def apply_theme(self, theme):
         self.theme = theme
         accent_hex = getattr(theme, "primary", "#D0BCFF")
@@ -1563,3 +1594,8 @@ class SettingsScreen(QWidget):
 
         for cb in self.findChildren(QComboBox):
             self._style_combobox(cb, theme)
+
+        dyn_colors = self._get_dynamic_swatch_colors(theme)
+        for btn in getattr(self, "_swatches", []):
+            if btn.is_dynamic:
+                btn.set_dynamic_colors(dyn_colors)

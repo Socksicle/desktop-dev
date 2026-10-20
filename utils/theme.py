@@ -477,6 +477,13 @@ def _detect_linux_wallpaper_path() -> str | None:
     return None
 
 
+_WALLPAPER_ACCENT_CACHE: dict[str, object] = {
+    "path": None,
+    "mtime": 0.0,
+    "result": None,
+}
+
+
 def get_linux_wallpaper_accent_color() -> tuple[QColor | None, str, dict | None]:
     """Extract vibrant accent color and scheme variant from active desktop wallpaper on Linux.
 
@@ -486,6 +493,20 @@ def get_linux_wallpaper_accent_color() -> tuple[QColor | None, str, dict | None]
     wp_path = _detect_linux_wallpaper_path()
     if not wp_path:
         return None, "tonal-spot", None
+
+    try:
+        mtime = os.path.getmtime(wp_path)
+    except OSError:
+        mtime = 0.0
+
+    if (
+        _WALLPAPER_ACCENT_CACHE["path"] == wp_path
+        and _WALLPAPER_ACCENT_CACHE["mtime"] == mtime
+        and _WALLPAPER_ACCENT_CACHE["result"] is not None
+    ):
+        return _WALLPAPER_ACCENT_CACHE["result"]  # type: ignore[return-value]
+
+    result: tuple[QColor | None, str, dict | None] = (None, "tonal-spot", None)
 
     # Check if matugen CLI is available for native system palette alignment
     matugen_bin = shutil.which("matugen") or ("/usr/sbin/matugen" if os.path.isfile("/usr/sbin/matugen") else None)
@@ -519,15 +540,20 @@ def get_linux_wallpaper_accent_color() -> tuple[QColor | None, str, dict | None]
                     if hex_val and isinstance(hex_val, str) and hex_val.startswith("#"):
                         tokens[k] = hex_val
                 if "primary" in tokens and "surface" in tokens:
-                    return QColor(tokens["primary"]), preferred or "neutral", tokens
+                    result = (QColor(tokens["primary"]), preferred or "neutral", tokens)
         except Exception as e:
             log.debug("Matugen dry-run extraction failed: %s", e)
 
-    # Pure in-app Python extraction (independent of external tools)
-    dom, scheme = _extract_dominant_color_from_image(wp_path)
-    if dom and dom.isValid():
-        return dom, scheme, None
-    return None, "tonal-spot", None
+    if result[0] is None:
+        # Pure in-app Python extraction (independent of external tools)
+        dom, scheme = _extract_dominant_color_from_image(wp_path)
+        if dom and dom.isValid():
+            result = (dom, scheme, None)
+
+    _WALLPAPER_ACCENT_CACHE["path"] = wp_path
+    _WALLPAPER_ACCENT_CACHE["mtime"] = mtime
+    _WALLPAPER_ACCENT_CACHE["result"] = result
+    return result
 
 
 class M3Theme:
@@ -582,6 +608,14 @@ class M3Theme:
         self.warning = "#F1C047"
         self.on_warning = "#422C00"
         self.warning_container = "#5F4100"
+
+    def get_swatch_quadrant_colors(self) -> list[str]:
+        """Return [top_right, top_left, bottom_left, bottom_right] colors for dynamic theme swatch circle."""
+        c_pri = getattr(self, "primary", "#D0BCFF")
+        c_sec = getattr(self, "secondary", "#CCC2DC")
+        c_ter = getattr(self, "tertiary", "#EFB8C8")
+        c_con = getattr(self, "primary_container", getattr(self, "secondary_container", "#4A4458"))
+        return [c_sec, c_pri, c_ter, c_con]
 
     def _get_linux_portal_accent_color(self, bus=None) -> QColor | None:
         """Read native Linux Accent Color from XDG Desktop Portal."""

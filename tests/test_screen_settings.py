@@ -438,6 +438,26 @@ def test_custom_swatch_button_renders_plus_sign(qapp):
     assert btn._selected is True
 
 
+def test_dynamic_swatch_button_uses_wallpaper_derived_colors(qapp):
+    """Verify that ThemeSwatchButton with is_dynamic=True displays 4 dynamic colors."""
+    from ui.screen_settings import ThemeSwatchButton, SettingsScreen
+    sample_colors = ["#cbc7b5", "#ccc7ac", "#cdc7a3", "#4a4733"]
+    btn = ThemeSwatchButton("dynamic", "Dynamic", "#E2703C", is_dynamic=True, dynamic_colors=sample_colors)
+    btn.resize(38, 38)
+    assert btn.dynamic_colors == sample_colors
+    btn.repaint()
+
+    theme = M3Theme(preset_key="dynamic")
+    settings = {"theme_preset": "dynamic"}
+    screen = SettingsScreen(settings, theme)
+    screen._build_appearance()
+    dyn_swatch = screen._swatches[0]
+    assert dyn_swatch.is_dynamic is True
+    assert len(dyn_swatch.dynamic_colors) == 4
+    assert dyn_swatch.dynamic_colors[1] == theme.primary
+
+
+
 def test_dns_combo_preset_updates_custom_dns():
     from ui.settings_options import DNS_PRESET_URLS
     theme = M3Theme(preset_key="lavender")
