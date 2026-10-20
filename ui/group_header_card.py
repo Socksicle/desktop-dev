@@ -8,6 +8,9 @@ from .chevron_view import ChevronView
 from .elided_label import ElidedLabel
 from utils.i18n import tr
 
+_SPIN_FRAME_COUNT = 36
+_SPIN_INTERVAL_MS = 33
+
 
 class GroupHeaderCard(QFrame):
     """Subscription group header card (item_subscription_group.xml).
@@ -34,9 +37,10 @@ class GroupHeaderCard(QFrame):
         self._refreshing = False
         self._refresh_base_subtitle = ""
         self._refresh_pixmap: QPixmap | None = None
-        self._spin_angle = 0.0
+        self._spin_frames: list[QIcon] = []
+        self._spin_frame_index = 0
         self._spin_timer = QTimer(self)
-        self._spin_timer.setInterval(16)
+        self._spin_timer.setInterval(_SPIN_INTERVAL_MS)
         self._spin_timer.timeout.connect(self._spin_tick)
 
         outer = QVBoxLayout(self)
@@ -130,29 +134,53 @@ class GroupHeaderCard(QFrame):
             if not self._refreshing:
                 self._refresh_base_subtitle = self.sub_label.text()
             self._refreshing = True
-            if not self._spin_timer.isActive():
-                self._spin_angle = 0.0
-                self._spin_timer.start()
+            self._update_spin_timer()
             self.set_subtitle(tr("group.refreshing"))
         elif self._refreshing:
             self._refreshing = False
             self._spin_timer.stop()
-            self._spin_angle = 0.0
+            self._spin_frame_index = 0
             if self._refresh_pixmap is not None and not self._refresh_pixmap.isNull():
                 self.btn_refresh.setIcon(QIcon(self._refresh_pixmap))
             self.set_subtitle(self._refresh_base_subtitle)
 
-    def _spin_tick(self):
-        icon = self._rotated_refresh_icon(self._spin_angle)
-        self._spin_angle = (self._spin_angle + 4.0) % 360.0
-        if icon is not None:
-            self.btn_refresh.setIcon(icon)
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._update_spin_timer()
 
-    def _rotated_refresh_icon(self, angle: float) -> QIcon | None:
-        """Render the refresh glyph rotated in place (no bounding-box growth)."""
+    def hideEvent(self, event):
+        self._spin_timer.stop()
+        super().hideEvent(event)
+
+    def _update_spin_timer(self):
+        if self._refreshing and self.isVisible() and self._ensure_spin_frames():
+            if not self._spin_timer.isActive():
+                self._spin_timer.start()
+        else:
+            self._spin_timer.stop()
+
+    def _ensure_spin_frames(self) -> bool:
+        if self._spin_frames:
+            return True
         base = self._refresh_pixmap
         if base is None or base.isNull():
-            return None
+            return False
+        step = 360.0 / _SPIN_FRAME_COUNT
+        self._spin_frames = [
+            QIcon(self._rotated_refresh_pixmap(base, i * step))
+            for i in range(_SPIN_FRAME_COUNT)
+        ]
+        return True
+
+    def _spin_tick(self):
+        if not self.isVisible() or not self._ensure_spin_frames():
+            self._spin_timer.stop()
+            return
+        self._spin_frame_index = (self._spin_frame_index + 1) % len(self._spin_frames)
+        self.btn_refresh.setIcon(self._spin_frames[self._spin_frame_index])
+
+    def _rotated_refresh_pixmap(self, base: QPixmap, angle: float) -> QPixmap:
+        """Render the refresh glyph rotated in place (no bounding-box growth)."""
         pm = QPixmap(base.size())
         pm.setDevicePixelRatio(base.devicePixelRatio())
         pm.fill(Qt.transparent)
@@ -166,7 +194,7 @@ class GroupHeaderCard(QFrame):
             painter.drawPixmap(QPointF(-w / 2.0, -h / 2.0), base)
         finally:
             painter.end()
-        return QIcon(pm)
+        return pm
 
     def set_expanded(self, expanded: bool):
         """Chevron points down when expanded, right when collapsed."""
@@ -246,3 +274,7 @@ class GroupHeaderCard(QFrame):
             set_button_icon(btn, btn.property("iconName"),
                             muted_hex, 18, btn.property("iconFallback") or "")
         self._refresh_pixmap = pixmap("refresh", muted_hex, 18)
+        self._spin_frames = []
+        self._spin_frame_index = 0
+        if self._refreshing:
+            self._update_spin_timer()
