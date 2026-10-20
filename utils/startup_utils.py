@@ -25,6 +25,7 @@ import ctypes
 import logging
 from pathlib import Path
 import signal
+import socket
 import struct
 import traceback
 
@@ -33,6 +34,7 @@ from PySide6.QtCore import (
     QCoreApplication,
     QEvent,
     QObject,
+    QSocketNotifier,
     QTimer,
     SLOT,
     Slot,
@@ -376,16 +378,48 @@ def setup_sigint_handler(app, window=None):
         log.debug("Could not install SIGINT handler: %s", e)
 
     # In Qt, C++ event loop blocks Python signal evaluation when idling.
-    # A short recurring timer yields control to Python bytecode so
-    # SIGINT is handled promptly when Ctrl+C is pressed in terminal.
-    try:
-        if isinstance(app, QObject):
-            timer = QTimer(app)
-            timer.timeout.connect(lambda: None)
-            timer.start(250)
-            app._sigint_timer = timer
-    except Exception as e:
-        log.debug("Could not start sigint wake timer: %s", e)
+    # On POSIX (Linux/macOS), signal.set_wakeup_fd + QSocketNotifier wakes
+    # the Qt event loop via the self-pipe trick with zero latency and zero
+    # periodic CPU wakeups during idle, preserving CPU sleep states (C-states).
+    # On Windows, SetConsoleCtrlHandler handles console events natively,
+    # making wake timers and wakeup sockets unnecessary.
+    if not is_windows() and not hasattr(ctypes, "windll") and isinstance(app, QObject):
+        try:
+            rsock, wsock = socket.socketpair()
+            rsock.setblocking(False)
+            wsock.setblocking(False)
+            old_fd = signal.set_wakeup_fd(wsock.fileno(), warn_on_full_buffer=False)
+
+            def _on_wakeup():
+                try:
+                    rsock.recv(4096)
+                except BlockingIOError:
+                    pass
+
+            notifier = QSocketNotifier(rsock.fileno(), QSocketNotifier.Type.Read, app)
+            notifier.activated.connect(_on_wakeup)
+            app._sigint_notifier = notifier
+            app._sigint_sockets = (rsock, wsock)
+
+            def _cleanup():
+                try:
+                    signal.set_wakeup_fd(old_fd)
+                except Exception:
+                    pass
+                try:
+                    notifier.setEnabled(False)
+                except Exception:
+                    pass
+                for s in (rsock, wsock):
+                    try:
+                        s.close()
+                    except Exception:
+                        pass
+
+            if hasattr(app, "aboutToQuit") and hasattr(app.aboutToQuit, "connect"):
+                app.aboutToQuit.connect(_cleanup)
+        except Exception as e:
+            log.debug("Could not install signal wakeup notifier: %s", e)
 
     # On Windows console, also listen for console control events (Ctrl+C, Ctrl+Break, Close)
     try:

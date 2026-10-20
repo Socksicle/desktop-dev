@@ -15,7 +15,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from utils import startup_utils  # noqa: E402
 from utils.startup_utils import TrayAndPowerFilter  # noqa: E402
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QObject, Qt, Signal  # noqa: E402
 
 _HIGH_DPI_KEYS = ("QT_ENABLE_HIGHDPI_SCALING", "QT_AUTO_SCREEN_SCALE_FACTOR",
                   "QT_SCALE_FACTOR_ROUNDING_POLICY")
@@ -520,6 +520,58 @@ class ExcepthookTest(unittest.TestCase):
         handler, add = calls[0]
         self.assertTrue(add)
         self.assertIs(app._console_ctrl_handler, handler)
+
+    def test_setup_sigint_handler_posix_socket_notifier_and_cleanup(self):
+        """On POSIX, a QSocketNotifier with signal.set_wakeup_fd is installed
+        instead of a polling QTimer, and cleaned up on aboutToQuit."""
+        import signal
+
+        class FakeApp(QObject):
+            aboutToQuit = Signal()
+
+        app = FakeApp()
+        window = mock.Mock()
+
+        with mock.patch("signal.signal"), \
+                mock.patch.object(startup_utils, "is_windows", return_value=False), \
+                mock.patch.object(startup_utils.signal, "set_wakeup_fd", return_value=-1) as mock_wakeup:
+            startup_utils.setup_sigint_handler(app, window)
+
+            self.assertFalse(hasattr(app, "_sigint_timer"))
+            self.assertTrue(hasattr(app, "_sigint_notifier"))
+            self.assertTrue(hasattr(app, "_sigint_sockets"))
+            rsock, wsock = app._sigint_sockets
+            mock_wakeup.assert_called_with(wsock.fileno(), warn_on_full_buffer=False)
+
+            # Cleanup on aboutToQuit
+            app.aboutToQuit.emit()
+            self.assertTrue(rsock._closed)
+            self.assertTrue(wsock._closed)
+            mock_wakeup.assert_called_with(-1)
+
+    def test_setup_sigint_handler_windows_no_timer_or_notifier(self):
+        """On Windows, neither the 250ms polling timer nor the socket notifier
+        is created because console events are handled natively."""
+        app = QObject()
+        window = mock.Mock()
+
+        with mock.patch("signal.signal"), \
+                mock.patch.object(startup_utils, "is_windows", return_value=True):
+            startup_utils.setup_sigint_handler(app, window)
+
+            self.assertFalse(hasattr(app, "_sigint_timer"))
+            self.assertFalse(hasattr(app, "_sigint_notifier"))
+            self.assertFalse(hasattr(app, "_sigint_sockets"))
+
+    def test_setup_sigint_handler_posix_error_handled_gracefully(self):
+        app = QObject()
+        window = mock.Mock()
+
+        with mock.patch("signal.signal"), \
+                mock.patch.object(startup_utils, "is_windows", return_value=False), \
+                mock.patch.object(startup_utils.socket, "socketpair", side_effect=OSError("pipe error")):
+            startup_utils.setup_sigint_handler(app, window)
+            self.assertFalse(hasattr(app, "_sigint_notifier"))
 
 
 class DesktopFileNameTest(unittest.TestCase):
