@@ -284,3 +284,26 @@ def test_taskbar_smooth_tab_transition_no_staircase(qapp, theme):
     assert not tb.fab.isHidden()
 
 
+def test_capsule_search_progress_sliding_and_clipping(qapp, theme):
+    """Verify that search_widget preserves slide-in geometry and opacity masking."""
+    capsule = TaskbarCapsule(theme=theme)
+    # At p = 0.5: width should be ~217, search_widget x should be width - 250 = -33
+    capsule.set_search_progress(0.5)
+    expected_w = int(round(184 + (250 - 184) * 0.5))
+    assert capsule.width() == expected_w
+    assert capsule.search_widget.x() == expected_w - 250
+    assert capsule.search_opacity_effect.opacity() == 0.5
+
+    # At p = 1.0: width is 250, search_widget x is 0
+    capsule.set_search_progress(1.0)
+    assert capsule.width() == 250
+    assert capsule.search_widget.x() == 0
+    assert capsule.search_opacity_effect.opacity() == 1.0
+
+    # At p = 0.0: collapsed and hidden
+    capsule.set_search_progress(0.0)
+    assert capsule.width() == 184
+    assert not capsule.search_widget.isVisible()
+
+
+
