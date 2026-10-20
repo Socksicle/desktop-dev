@@ -354,7 +354,7 @@ def test_extract_dominant_color_hue_binning(tmp_path):
     img.setPixelColor(1, 1, QColor("#0000FF"))
     img.save(img_path)
 
-    dom = _extract_dominant_color_from_image(img_path)
+    dom, scheme = _extract_dominant_color_from_image(img_path)
     assert dom is not None
     assert dom.isValid()
     # Should extract green dominant hue (~120 deg), not the single red/blue outlier
@@ -370,4 +370,5 @@ def test_extract_dominant_color_monochrome_returns_none(tmp_path):
     img.fill(QColor("#000000"))
     img.save(img_path)
 
-    assert _extract_dominant_color_from_image(img_path) is None
+    dom, _ = _extract_dominant_color_from_image(img_path)
+    assert dom is None

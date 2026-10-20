@@ -12,6 +12,7 @@ live in CIELAB LCH as a close, dependency-free stand-in for CAM16-UCS.
 """
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -255,57 +256,106 @@ def _palette_tone(hue: float, chroma: float, tone: float) -> "QColor":
     return _QColor(*gray)
 
 
-def _extract_dominant_color_from_image(image_path: str) -> QColor | None:
-    """Extract dominant vibrant seed color from an image using hue-binning and saturation scoring."""
+def _get_preferred_scheme_type() -> str | None:
+    """Check if desktop configuration specifies a preferred Material 3 scheme variant."""
+    for conf_path in [
+        os.path.expanduser("~/.config/illogical-impulse/config.json"),
+    ]:
+        if os.path.isfile(conf_path):
+            try:
+                with open(conf_path, "r", encoding="utf-8") as f:
+                    d = json.load(f)
+                st = d.get("appearance", {}).get("palette", {}).get("type")
+                if st and isinstance(st, str):
+                    return st
+            except Exception:
+                pass
+    return None
+
+
+def _calculate_image_colorfulness(small: QImage) -> float:
+    """Calculate Hasler & Süsstrunk colorfulness metric on a scaled image."""
+    n = small.width() * small.height()
+    if n == 0:
+        return 0.0
+    rg_list, yb_list = [], []
+    for y in range(small.height()):
+        for x in range(small.width()):
+            c = QColor(small.pixel(x, y))
+            r, g, b = c.red(), c.green(), c.blue()
+            rg_list.append(abs(r - g))
+            yb_list.append(abs(0.5 * (r + g) - b))
+    mean_rg = sum(rg_list) / n
+    mean_yb = sum(yb_list) / n
+    std_rg = math.sqrt(sum((v - mean_rg) ** 2 for v in rg_list) / n)
+    std_yb = math.sqrt(sum((v - mean_yb) ** 2 for v in yb_list) / n)
+    return math.sqrt(std_rg ** 2 + std_yb ** 2) + (0.3 * math.sqrt(mean_rg ** 2 + mean_yb ** 2))
+
+
+def _extract_dominant_color_from_image(image_path: str) -> tuple[QColor | None, str]:
+    """Extract dominant seed color and scheme type using 5-bit quantization and M3 scoring."""
     try:
         img = QImage(image_path)
         if img.isNull():
-            return None
+            return None, "tonal-spot"
         small = img.scaled(64, 64, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-        num_bins = 16
-        bins = [
-            {"count": 0, "sat_sum": 0.0, "val_sum": 0.0, "r_sum": 0, "g_sum": 0, "b_sum": 0}
-            for _ in range(num_bins)
-        ]
 
+        colorfulness = _calculate_image_colorfulness(small)
+
+        # 5-bit RGB quantization (clusters colors in 3D color space)
+        bins = {}
         for y in range(small.height()):
             for x in range(small.width()):
                 c = QColor(small.pixel(x, y))
-                h = c.hsvHueF()
-                s = c.hsvSaturationF()
-                v = c.valueF()
-                # Exclude near-black, near-white, and grayscale noise
-                if h < 0 or v < 0.15 or v > 0.92 or s < 0.15:
-                    continue
-                b = bins[int(h * num_bins) % num_bins]
-                b["count"] += 1
-                b["sat_sum"] += s
-                b["val_sum"] += v
-                b["r_sum"] += c.red()
-                b["g_sum"] += c.green()
-                b["b_sum"] += c.blue()
+                r, g, b = c.red(), c.green(), c.blue()
+                k = (r >> 3, g >> 3, b >> 3)
+                if k not in bins:
+                    bins[k] = [0, 0, 0, 0]
+                entry = bins[k]
+                entry[0] += 1
+                entry[1] += r
+                entry[2] += g
+                entry[3] += b
+
+        candidates, total_count = [], 0
+        for cnt, r_sum, g_sum, b_sum in bins.values():
+            qc = QColor(r_sum // cnt, g_sum // cnt, b_sum // cnt)
+            tone, chroma, hue = _rgb_to_lch(qc)
+            # Filter noise: too dark, too light, or pure gray
+            if tone < 20 or tone > 92 or chroma < 8.0:
+                continue
+            # Google Dislike filter: muddy yellow-green olive
+            if 88.0 <= hue <= 115.0 and chroma > 16.0 and tone < 65.0:
+                continue
+            candidates.append((qc, tone, chroma, hue, cnt))
+            total_count += cnt
+
+        if not candidates:
+            return None, "tonal-spot"
 
         scored = []
-        for b in bins:
-            if b["count"] == 0:
-                continue
-            avg_s = b["sat_sum"] / b["count"]
-            avg_v = b["val_sum"] / b["count"]
-            # Score balances prevalence (pixel count) with vibrancy and ideal M3 luminance (~0.55)
-            score = b["count"] * (avg_s ** 0.5) * (1.0 - abs(avg_v - 0.55) * 0.4)
-            avg_r = int(b["r_sum"] / b["count"])
-            avg_g = int(b["g_sum"] / b["count"])
-            avg_b = int(b["b_sum"] / b["count"])
-            scored.append((score, QColor(avg_r, avg_g, avg_b)))
-
-        if not scored:
-            return None
+        for qc, tone, chroma, hue, cnt in candidates:
+            prop = cnt / total_count if total_count else 0
+            prop_score = prop * 70.0
+            chroma_weight = 0.1 if chroma < 48.0 else 0.3
+            chroma_score = (chroma - 48.0) * chroma_weight
+            score = prop_score + chroma_score
+            scored.append((score, qc, hue))
 
         scored.sort(key=lambda item: item[0], reverse=True)
-        return scored[0][1]
+        best_color = scored[0][1]
+
+        # Scheme type selection matching Material You / Quickshell scheme_for_image
+        preferred_scheme = _get_preferred_scheme_type()
+        if preferred_scheme == "scheme-neutral" or colorfulness < 40.0:
+            scheme_type = "neutral"
+        else:
+            scheme_type = "tonal-spot"
+
+        return best_color, scheme_type
     except Exception as e:
         log.debug("Image dominant color extraction failed: %s", e)
-        return None
+        return None, "tonal-spot"
 
 
 def _detect_linux_wallpaper_path() -> str | None:
@@ -427,14 +477,57 @@ def _detect_linux_wallpaper_path() -> str | None:
     return None
 
 
-def get_linux_wallpaper_accent_color() -> QColor | None:
-    """Extract vibrant accent color from active desktop wallpaper on Linux."""
+def get_linux_wallpaper_accent_color() -> tuple[QColor | None, str, dict | None]:
+    """Extract vibrant accent color and scheme variant from active desktop wallpaper on Linux.
+
+    Returns:
+        tuple (accent_color, scheme_type, precalculated_tokens_or_None)
+    """
     wp_path = _detect_linux_wallpaper_path()
-    if wp_path:
-        dom = _extract_dominant_color_from_image(wp_path)
-        if dom and dom.isValid():
-            return dom
-    return None
+    if not wp_path:
+        return None, "tonal-spot", None
+
+    # Check if matugen CLI is available for native system palette alignment
+    matugen_bin = shutil.which("matugen") or ("/usr/sbin/matugen" if os.path.isfile("/usr/sbin/matugen") else None)
+    if matugen_bin:
+        try:
+            preferred = _get_preferred_scheme_type()
+            cmd = [matugen_bin, "image", wp_path, "--dry-run", "-j", "hex", "--source-color-index", "0", "--mode", "dark"]
+            if preferred:
+                cmd.extend(["--type", preferred])
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=1.0)
+            if res.returncode == 0:
+                d = json.loads(res.stdout)
+                c_dict = d.get("colors", {})
+                tokens = {}
+                for k in [
+                    "primary", "on_primary", "primary_container", "on_primary_container",
+                    "secondary", "on_secondary", "secondary_container", "on_secondary_container",
+                    "tertiary", "on_tertiary", "tertiary_container", "on_tertiary_container",
+                    "surface", "surface_dim", "surface_bright", "surface_container_lowest",
+                    "surface_container_low", "surface_container", "surface_container_high",
+                    "surface_container_highest", "surface_variant", "on_surface", "on_surface_variant",
+                    "outline", "outline_variant", "error", "on_error", "error_container", "on_error_container"
+                ]:
+                    role_info = c_dict.get(k, {})
+                    if isinstance(role_info, dict):
+                        hex_val = role_info.get("dark", {}).get("color") or role_info.get("default", {}).get("color")
+                    elif isinstance(role_info, str):
+                        hex_val = role_info
+                    else:
+                        hex_val = None
+                    if hex_val and isinstance(hex_val, str) and hex_val.startswith("#"):
+                        tokens[k] = hex_val
+                if "primary" in tokens and "surface" in tokens:
+                    return QColor(tokens["primary"]), preferred or "neutral", tokens
+        except Exception as e:
+            log.debug("Matugen dry-run extraction failed: %s", e)
+
+    # Pure in-app Python extraction (independent of external tools)
+    dom, scheme = _extract_dominant_color_from_image(wp_path)
+    if dom and dom.isValid():
+        return dom, scheme, None
+    return None, "tonal-spot", None
 
 
 class M3Theme:
@@ -525,11 +618,30 @@ class M3Theme:
                 return
 
         if sys.platform.startswith("linux"):
-            accent = self._get_linux_wallpaper_accent_color()
-            if accent:
-                log.info("Applying dynamic theme from Linux wallpaper: %s", accent.name())
-                self.generate_palette(accent)
-                return
+            accent_res = self._get_linux_wallpaper_accent_color()
+            if accent_res:
+                tokens = None
+                scheme_type = "tonal-spot"
+                if isinstance(accent_res, tuple):
+                    if len(accent_res) == 3:
+                        accent, scheme_type, tokens = accent_res
+                    elif len(accent_res) == 2:
+                        accent, scheme_type = accent_res
+                    else:
+                        accent = accent_res[0]
+                else:
+                    accent = accent_res
+
+                if tokens:
+                    log.info("Applying dynamic theme from Linux desktop tokens")
+                    for k, v in tokens.items():
+                        setattr(self, k, v)
+                    return
+
+                if accent and hasattr(accent, "isValid") and accent.isValid():
+                    log.info("Applying dynamic theme from Linux wallpaper: %s (scheme: %s)", accent.name(), scheme_type)
+                    self.generate_palette(accent, scheme_type=scheme_type)
+                    return
 
             portal_accent = self._get_linux_portal_accent_color()
             if portal_accent:
@@ -572,28 +684,44 @@ class M3Theme:
                 log.debug("Windows ColorizationColor read failed: %s", e2)
         return None
 
-    def generate_palette(self, seed: QColor):
-        """Generate a Material 3 (SPEC_2025, tonal-spot) dark palette.
+    def generate_palette(self, seed: QColor, scheme_type: str = "tonal-spot"):
+        """Generate a Material 3 (SPEC_2025) dark palette.
 
         Accent palettes keep the seed hue, so the theme stays in one hue
         family; status colors stay recognizable but lean toward that hue.
         """
         _, seed_chroma, seed_hue = _rgb_to_lch(seed)
-        primary = (seed_hue, _TONAL_SPOT_PRIMARY_CHROMA)
-        secondary = (seed_hue, _TONAL_SPOT_SECONDARY_CHROMA)
-        tertiary = (
-            _sanitize_degrees(seed_hue + _TONAL_SPOT_TERTIARY_HUE_SHIFT),
-            _TONAL_SPOT_TERTIARY_CHROMA,
-        )
+        if scheme_type == "neutral":
+            primary_chroma = 12.0
+            secondary_chroma = 8.0
+            tertiary_chroma = 16.0
+            neutral_chroma = 2.0
+            neutral_variant_chroma = 2.0
+        else:
+            primary_chroma = _TONAL_SPOT_PRIMARY_CHROMA
+            secondary_chroma = _TONAL_SPOT_SECONDARY_CHROMA
+            tertiary_chroma = _TONAL_SPOT_TERTIARY_CHROMA
+            neutral_chroma = _TONAL_SPOT_NEUTRAL_CHROMA
+            neutral_variant_chroma = _TONAL_SPOT_NEUTRAL_VARIANT_CHROMA
+
         # For yellow/olive/green hues (40-140 deg in CIELAB), dark neutral tones
         # with chroma > 3 look like murky swamp mud. Clamp neutral chroma so
         # dark surfaces remain clean, elegant charcoal with a gentle warm tint.
         if 40.0 <= seed_hue <= 140.0:
-            neutral_chroma = min(_TONAL_SPOT_NEUTRAL_CHROMA, 2.0)
-            neutral_variant_chroma = min(_TONAL_SPOT_NEUTRAL_VARIANT_CHROMA, 3.5)
-        else:
-            neutral_chroma = _TONAL_SPOT_NEUTRAL_CHROMA
-            neutral_variant_chroma = _TONAL_SPOT_NEUTRAL_VARIANT_CHROMA
+            neutral_chroma = min(neutral_chroma, 2.0)
+            neutral_variant_chroma = min(neutral_variant_chroma, 3.5)
+
+        # Google Material Dislike rule: yellow-green / olive hues (88 to 115 deg)
+        # look sickly when oversaturated, so clamp primary chroma to avoid mustard:
+        if 88.0 <= seed_hue <= 115.0:
+            primary_chroma = min(primary_chroma, 16.0)
+
+        primary = (seed_hue, primary_chroma)
+        secondary = (seed_hue, secondary_chroma)
+        tertiary = (
+            _sanitize_degrees(seed_hue + _TONAL_SPOT_TERTIARY_HUE_SHIFT),
+            tertiary_chroma,
+        )
         neutral = (seed_hue, neutral_chroma)
         neutral_variant = (seed_hue, neutral_variant_chroma)
         error = (_TONAL_SPOT_ERROR_HUE, _TONAL_SPOT_ERROR_CHROMA)
