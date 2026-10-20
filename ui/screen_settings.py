@@ -1337,6 +1337,10 @@ class SettingsScreen(QWidget):
         surface_hex = getattr(theme, "surface_container", getattr(theme, "surface", "#1A1624"))
         surface_high = getattr(theme, "surface_container_high", "#241F32")
 
+        fast_card_style = (
+            f"QFrame#settingsCard {{ background-color: {surface_hex}; "
+            f"border-radius: 20px; border: 1px solid rgba(255, 255, 255, 0.08); }}"
+        )
         for card in [
             getattr(self, "card_appearance", None),
             getattr(self, "card_connection", None),
@@ -1345,7 +1349,7 @@ class SettingsScreen(QWidget):
             getattr(self, "card_system", None),
         ]:
             if card is not None and card.isVisible():
-                card.setStyleSheet(f"QFrame#settingsCard {{ background-color: {surface_hex}; }}")
+                card.setStyleSheet(fast_card_style)
 
         if hasattr(self, "title_label") and self.title_label:
             self.title_label.setStyleSheet(f"color: {text_hex}; font-size: 20px; font-weight: bold; background: transparent; border: none;")
@@ -1361,6 +1365,21 @@ class SettingsScreen(QWidget):
         text_hex = getattr(theme, "on_surface", "#E6E0E9")
         muted_hex = getattr(theme, "outline", "#938F99")
 
+        card_style = f"""
+            QFrame#settingsCard {{
+                background-color: {surface_hex};
+                border-radius: 20px;
+                border: 1px solid rgba(255, 255, 255, 0.08);
+            }}
+            QLabel {{
+                color: {text_hex};
+                border: none;
+                background: transparent;
+            }}
+            QWidget {{
+                border: none;
+            }}
+        """
         for card in [
             getattr(self, "card_appearance", None),
             getattr(self, "card_connection", None),
@@ -1369,7 +1388,7 @@ class SettingsScreen(QWidget):
             getattr(self, "card_system", None),
         ]:
             if card is not None:
-                card.setStyleSheet("")
+                card.setStyleSheet(card_style)
 
         card_qss = f"""
             QWidget {{

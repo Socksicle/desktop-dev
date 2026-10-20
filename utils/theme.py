@@ -256,26 +256,53 @@ def _palette_tone(hue: float, chroma: float, tone: float) -> "QColor":
 
 
 def _extract_dominant_color_from_image(image_path: str) -> QColor | None:
-    """Extract dominant saturated color from an image using downscaled pixel scoring."""
+    """Extract dominant vibrant seed color from an image using hue-binning and saturation scoring."""
     try:
         img = QImage(image_path)
         if img.isNull():
             return None
-        small = img.scaled(48, 48, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-        best_color = None
-        best_score = -1.0
+        small = img.scaled(64, 64, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        num_bins = 16
+        bins = [
+            {"count": 0, "sat_sum": 0.0, "val_sum": 0.0, "r_sum": 0, "g_sum": 0, "b_sum": 0}
+            for _ in range(num_bins)
+        ]
+
         for y in range(small.height()):
             for x in range(small.width()):
                 c = QColor(small.pixel(x, y))
+                h = c.hsvHueF()
                 s = c.hsvSaturationF()
                 v = c.valueF()
-                if v < 0.20 or v > 0.95 or s < 0.15:
+                # Exclude near-black, near-white, and grayscale noise
+                if h < 0 or v < 0.15 or v > 0.92 or s < 0.15:
                     continue
-                score = (s * 1.6) + (1.0 - abs(v - 0.65))
-                if score > best_score:
-                    best_score = score
-                    best_color = c
-        return best_color
+                b = bins[int(h * num_bins) % num_bins]
+                b["count"] += 1
+                b["sat_sum"] += s
+                b["val_sum"] += v
+                b["r_sum"] += c.red()
+                b["g_sum"] += c.green()
+                b["b_sum"] += c.blue()
+
+        scored = []
+        for b in bins:
+            if b["count"] == 0:
+                continue
+            avg_s = b["sat_sum"] / b["count"]
+            avg_v = b["val_sum"] / b["count"]
+            # Score balances prevalence (pixel count) with vibrancy and ideal M3 luminance (~0.55)
+            score = b["count"] * (avg_s ** 0.5) * (1.0 - abs(avg_v - 0.55) * 0.4)
+            avg_r = int(b["r_sum"] / b["count"])
+            avg_g = int(b["g_sum"] / b["count"])
+            avg_b = int(b["b_sum"] / b["count"])
+            scored.append((score, QColor(avg_r, avg_g, avg_b)))
+
+        if not scored:
+            return None
+
+        scored.sort(key=lambda item: item[0], reverse=True)
+        return scored[0][1]
     except Exception as e:
         log.debug("Image dominant color extraction failed: %s", e)
         return None
@@ -283,34 +310,84 @@ def _extract_dominant_color_from_image(image_path: str) -> QColor | None:
 
 def _detect_linux_wallpaper_path() -> str | None:
     """Detect active desktop wallpaper image path across Hyprland, Sway, tiling WMs and DEs."""
-    try:
-        # 1. Quickshell generated wallpaper path
-        qs_path = os.path.expanduser("~/.local/state/quickshell/user/generated/wallpaper/path.txt")
-        if os.path.isfile(qs_path):
-            with open(qs_path, "r", encoding="utf-8") as f:
-                p = f.read().strip()
+    # 1. Hyprpaper CLI
+    if shutil.which("hyprctl"):
+        try:
+            res = subprocess.run(["hyprctl", "hyprpaper", "listactive"], capture_output=True, text=True, timeout=0.3)
+            if res.returncode == 0:
+                for line in res.stdout.splitlines():
+                    if "=" in line:
+                        p = line.split("=", 1)[1].strip()
+                        if p and os.path.isfile(p):
+                            return p
+        except Exception:
+            pass
+
+    # 2. SWWW CLI
+    if shutil.which("swww"):
+        try:
+            res = subprocess.run(["swww", "query"], capture_output=True, text=True, timeout=0.3)
+            if res.returncode == 0:
+                m = re.search(r"image:\s*([^\r\n]+)", res.stdout)
+                if m:
+                    p = m.group(1).strip()
+                    if p and os.path.isfile(p):
+                        return p
+        except Exception:
+            pass
+
+    # 3. GNOME / Cinnamon / MATE / XFCE desktop settings
+    if shutil.which("gsettings"):
+        for schema, key in [
+            ("org.gnome.desktop.background", "picture-uri-dark"),
+            ("org.gnome.desktop.background", "picture-uri"),
+            ("org.cinnamon.desktop.background", "picture-uri"),
+            ("org.mate.background", "picture-filename"),
+        ]:
+            try:
+                res = subprocess.run(["gsettings", "get", schema, key], capture_output=True, text=True, timeout=0.3)
+                if res.returncode == 0 and res.stdout.strip():
+                    raw = res.stdout.strip().strip("'\"")
+                    if raw.startswith("file://"):
+                        raw = raw[7:]
+                    if raw and os.path.isfile(raw):
+                        return raw
+            except Exception:
+                pass
+
+    if shutil.which("xfconf-query"):
+        try:
+            res = subprocess.run(
+                ["xfconf-query", "-c", "xfce4-desktop", "-p", "/backdrop/screen0/monitor0/workspace0/last-image"],
+                capture_output=True, text=True, timeout=0.3
+            )
+            if res.returncode == 0 and res.stdout.strip():
+                p = res.stdout.strip()
                 if p and os.path.isfile(p):
                     return p
-    except Exception:
-        pass
+        except Exception:
+            pass
 
-    try:
-        # 2. Hyprlock / Hyprpaper / dots configs
-        for conf in [
-            os.path.expanduser("~/.config/hypr/hyprlock/colors.conf"),
-            os.path.expanduser("~/.config/hypr/hyprlock.conf"),
-            os.path.expanduser("~/.config/hypr/hyprpaper.conf"),
-            os.path.expanduser("~/.config/illogical-impulse/config.json"),
-        ]:
-            if not os.path.isfile(conf):
-                continue
+    # 4. Standard tiling and desktop configs (Hyprland, Waypaper, Feh, Pywal, Nitrogen, Sway, KDE)
+    config_candidates = [
+        os.path.expanduser("~/.config/hypr/hyprlock/colors.conf"),
+        os.path.expanduser("~/.config/hypr/hyprlock.conf"),
+        os.path.expanduser("~/.config/hypr/hyprpaper.conf"),
+        os.path.expanduser("~/.config/illogical-impulse/config.json"),
+        os.path.expanduser("~/.config/waypaper/config.ini"),
+        os.path.expanduser("~/.cache/wal/wal"),
+        os.path.expanduser("~/.fehbg"),
+        os.path.expanduser("~/.config/nitrogen/bg-saved.cfg"),
+        os.path.expanduser("~/.config/sway/config"),
+        os.path.expanduser("~/.config/plasma-org.kde.plasma.desktop-appletsrc"),
+    ]
+    for conf in config_candidates:
+        if not os.path.isfile(conf):
+            continue
+        try:
             with open(conf, "r", encoding="utf-8", errors="ignore") as f:
                 content = f.read()
-            m = re.search(r'(?:\$background_image|path|wallpaper)\s*=\s*(?:[a-zA-Z0-9_\-]+,\s*)?([^\s"\'#;]+)', content)
-            if m:
-                path = os.path.expanduser(m.group(1).strip())
-                if os.path.isfile(path):
-                    return path
+
             if conf.endswith(".json"):
                 try:
                     jd = json.loads(content)
@@ -319,153 +396,44 @@ def _detect_linux_wallpaper_path() -> str | None:
                         return os.path.expanduser(wp)
                 except Exception:
                     pass
-    except Exception:
-        pass
 
-    try:
-        # 3. CLI wallpaper managers
-        if shutil.which("hyprctl"):
-            res = subprocess.run(["hyprctl", "hyprpaper", "listactive"], capture_output=True, text=True, timeout=0.5)
-            if res.returncode == 0:
-                for line in res.stdout.splitlines():
-                    if "=" in line:
-                        p = line.split("=", 1)[1].strip()
-                        if p and os.path.isfile(p):
-                            return p
-        if shutil.which("swww"):
-            res = subprocess.run(["swww", "query"], capture_output=True, text=True, timeout=0.5)
-            if res.returncode == 0:
-                m = re.search(r'image:\s*([^\s]+)', res.stdout)
-                if m and os.path.isfile(m.group(1)):
-                    return m.group(1)
-        fehbg = os.path.expanduser("~/.fehbg")
-        if os.path.isfile(fehbg):
-            with open(fehbg, "r", encoding="utf-8", errors="ignore") as f:
-                feh_content = f.read()
-            m = re.search(r"'(.*?)'|\"(.*?)\"", feh_content)
+            # Check single path file (e.g. ~/.cache/wal/wal)
+            first_line = content.splitlines()[0].strip() if content.splitlines() else ""
+            if first_line and not first_line.startswith(("#", "[", "$")) and os.path.isfile(os.path.expanduser(first_line)):
+                return os.path.expanduser(first_line)
+
+            # Feh execution script
+            if conf.endswith(".fehbg"):
+                m_feh = re.search(r"'(.*?)'|\"(.*?)\"", content)
+                if m_feh:
+                    p = os.path.expanduser((m_feh.group(1) or m_feh.group(2) or "").strip())
+                    if p and os.path.isfile(p):
+                        return p
+
+            # Key-value match (supports spaces in file paths!)
+            m = re.search(
+                r'(?:\$background_image|path|wallpaper|file|Image)\s*=\s*(?:[a-zA-Z0-9_\-]+,\s*)?([^\r\n"\'#;]+)',
+                content
+            )
             if m:
-                p = os.path.expanduser((m.group(1) or m.group(2) or "").strip())
+                p = os.path.expanduser(m.group(1).strip())
+                if p.startswith("file://"):
+                    p = p[7:]
                 if p and os.path.isfile(p):
                     return p
-    except Exception:
-        pass
+        except Exception:
+            pass
 
     return None
 
 
 def get_linux_wallpaper_accent_color() -> QColor | None:
-    """Extract accent color from desktop wallpaper or environment tools on Linux.
-
-    Supports:
-    - Hyprland / Quickshell / Matugen state files (color.txt, colors.json)
-    - Pywal / Wpgtk (~/.cache/wal/colors.json)
-    - Matugen extraction from active wallpaper image
-    - Pure QImage dominant color analysis
-    """
-    # 1. Quickshell generated hex
-    qs_txt = os.path.expanduser("~/.local/state/quickshell/user/generated/color.txt")
-    if os.path.isfile(qs_txt):
-        try:
-            with open(qs_txt, "r", encoding="utf-8") as f:
-                c = f.read().strip()
-                if c.startswith("#") and len(c) in (4, 7):
-                    qc = QColor(c)
-                    if qc.isValid():
-                        return qc
-        except Exception:
-            pass
-
-    # 2. Quickshell generated colors.json
-    qs_json = os.path.expanduser("~/.local/state/quickshell/user/generated/colors.json")
-    if os.path.isfile(qs_json):
-        try:
-            with open(qs_json, "r", encoding="utf-8") as f:
-                d = json.load(f)
-                c = d.get("primary") or d.get("primary_container")
-                if c and isinstance(c, str):
-                    qc = QColor(c)
-                    if qc.isValid():
-                        return qc
-        except Exception:
-            pass
-
-    # 3. Pywal cache
-    wal_json = os.path.expanduser("~/.cache/wal/colors.json")
-    if os.path.isfile(wal_json):
-        try:
-            with open(wal_json, "r", encoding="utf-8") as f:
-                d = json.load(f)
-                c = d.get("colors", {}).get("color1")
-                if c and isinstance(c, str):
-                    qc = QColor(c)
-                    if qc.isValid():
-                        return qc
-        except Exception:
-            pass
-
-    # 4. Wallpaper image detection
+    """Extract vibrant accent color from active desktop wallpaper on Linux."""
     wp_path = _detect_linux_wallpaper_path()
     if wp_path:
-        # 4a. Matugen CLI if available
-        matugen_bin = shutil.which("matugen") or ("/usr/sbin/matugen" if os.path.isfile("/usr/sbin/matugen") else None)
-        if matugen_bin:
-            try:
-                res = subprocess.run(
-                    [matugen_bin, "image", wp_path, "--dry-run", "-j", "hex", "--source-color-index", "0"],
-                    capture_output=True, text=True, timeout=1.5
-                )
-                if res.returncode == 0:
-                    d = json.loads(res.stdout)
-                    colors = d.get("colors", {})
-                    p_info = colors.get("primary", {})
-                    c_hex = None
-                    if isinstance(p_info, dict):
-                        c_hex = p_info.get("dark", {}).get("color") or p_info.get("default", {}).get("color")
-                    elif isinstance(p_info, str):
-                        c_hex = p_info
-                    if c_hex and isinstance(c_hex, str):
-                        qc = QColor(c_hex)
-                        if qc.isValid():
-                            return qc
-            except Exception as e:
-                log.debug("Matugen extraction failed: %s", e)
-
-        # 4b. Pure QImage dominant color
         dom = _extract_dominant_color_from_image(wp_path)
         if dom and dom.isValid():
             return dom
-
-    return None
-
-
-def get_linux_desktop_tokens() -> dict | None:
-    """Read pre-generated Material 3 tokens directly from desktop environment files.
-
-    Used by Hyprland/Quickshell/Matugen where exact dark tokens are generated
-    with balanced contrast and neutral surfaces matching the system shell.
-    """
-    qs_json = os.path.expanduser("~/.local/state/quickshell/user/generated/colors.json")
-    if os.path.isfile(qs_json):
-        try:
-            with open(qs_json, "r", encoding="utf-8") as f:
-                d = json.load(f)
-            tokens = {}
-            for k in [
-                "primary", "on_primary", "primary_container", "on_primary_container",
-                "secondary", "on_secondary", "secondary_container", "on_secondary_container",
-                "tertiary", "on_tertiary", "tertiary_container", "on_tertiary_container",
-                "surface", "surface_dim", "surface_bright", "surface_container_lowest",
-                "surface_container_low", "surface_container", "surface_container_high",
-                "surface_container_highest", "surface_variant", "on_surface", "on_surface_variant",
-                "outline", "outline_variant", "error", "on_error", "error_container", "on_error_container"
-            ]:
-                val = d.get(k)
-                if val and isinstance(val, str) and val.startswith("#"):
-                    tokens[k] = val
-            if "primary" in tokens and "surface" in tokens:
-                return tokens
-        except Exception:
-            pass
     return None
 
 
@@ -534,10 +502,6 @@ class M3Theme:
         """Read native Linux Wallpaper Accent Color from desktop/tiling environment."""
         return get_linux_wallpaper_accent_color()
 
-    def _get_linux_desktop_tokens(self) -> dict | None:
-        """Read native Linux Desktop generated tokens."""
-        return get_linux_desktop_tokens()
-
     def apply_theme(self, preset_key: str = "dynamic", seed=None):
         """Apply a preset or derive a seed from the system accent color."""
         self.preset_key = preset_key
@@ -561,23 +525,16 @@ class M3Theme:
                 return
 
         if sys.platform.startswith("linux"):
+            accent = self._get_linux_wallpaper_accent_color()
+            if accent:
+                log.info("Applying dynamic theme from Linux wallpaper: %s", accent.name())
+                self.generate_palette(accent)
+                return
+
             portal_accent = self._get_linux_portal_accent_color()
             if portal_accent:
                 log.info("Applying dynamic theme from Linux XDG portal accent color: %s", portal_accent.name())
                 self.generate_palette(portal_accent)
-                return
-
-            desktop_tokens = self._get_linux_desktop_tokens()
-            if desktop_tokens:
-                log.info("Applying dynamic theme from Linux desktop generated tokens")
-                for k, v in desktop_tokens.items():
-                    setattr(self, k, v)
-                return
-
-            accent = self._get_linux_wallpaper_accent_color()
-            if accent:
-                log.info("Applying dynamic theme from Linux wallpaper accent color: %s", accent.name())
-                self.generate_palette(accent)
                 return
 
         self.generate_palette(PRESET_SEEDS["lavender"])

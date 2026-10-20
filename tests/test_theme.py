@@ -168,8 +168,9 @@ class XDGPortalThemeTest(unittest.TestCase):
         self.assertIsNone(val)
 
     @patch("sys.platform", "linux")
+    @patch("utils.theme.M3Theme._get_linux_wallpaper_accent_color", return_value=None)
     @patch("utils.theme.M3Theme._get_linux_portal_accent_color")
-    def test_linux_dynamic_applies_portal_accent(self, mock_portal_accent):
+    def test_linux_dynamic_applies_portal_accent(self, mock_portal_accent, mock_wallpaper):
         mock_portal_accent.return_value = QColor("#E91E63")
         theme = M3Theme(preset_key="dynamic")
         self.assertEqual(theme.preset_key, "dynamic")
@@ -177,10 +178,8 @@ class XDGPortalThemeTest(unittest.TestCase):
         mock_portal_accent.assert_called()
 
     @patch("sys.platform", "linux")
-    @patch("utils.theme.M3Theme._get_linux_portal_accent_color", return_value=None)
-    @patch("utils.theme.M3Theme._get_linux_desktop_tokens", return_value=None)
     @patch("utils.theme.M3Theme._get_linux_wallpaper_accent_color")
-    def test_linux_dynamic_applies_wallpaper_accent(self, mock_wallpaper, mock_tokens, mock_portal):
+    def test_linux_dynamic_applies_wallpaper_accent(self, mock_wallpaper):
         mock_wallpaper.return_value = QColor("#C4BB8A")
         theme = M3Theme(preset_key="dynamic")
         self.assertEqual(theme.preset_key, "dynamic")
@@ -189,9 +188,8 @@ class XDGPortalThemeTest(unittest.TestCase):
 
     @patch("sys.platform", "linux")
     @patch("utils.theme.M3Theme._get_linux_portal_accent_color", return_value=None)
-    @patch("utils.theme.M3Theme._get_linux_desktop_tokens", return_value=None)
     @patch("utils.theme.M3Theme._get_linux_wallpaper_accent_color", return_value=None)
-    def test_linux_dynamic_fallback_to_lavender(self, mock_wallpaper, mock_tokens, mock_portal):
+    def test_linux_dynamic_fallback_to_lavender(self, mock_wallpaper, mock_portal):
         theme = M3Theme(preset_key="dynamic")
         self.assertEqual(theme.preset_key, "dynamic")
         self.assertEqual(theme.primary, M3Theme(preset_key="lavender").primary)
@@ -342,3 +340,34 @@ def test_theme_switch_to_custom_uses_stored_color(qapp, monkeypatch, tmp_path):
     win._theme_transition.finish_now()
     QApplication.processEvents()
     assert win.theme.primary == M3Theme(preset_key="ocean").primary
+
+
+def test_extract_dominant_color_hue_binning(tmp_path):
+    from PySide6.QtGui import QImage, QColor
+    from utils.theme import _extract_dominant_color_from_image
+
+    img_path = str(tmp_path / "test_wp.png")
+    img = QImage(64, 64, QImage.Format_RGB32)
+    img.fill(QColor("#2E7D32"))  # Rich forest green
+    # Add a few noisy outlier pixels
+    img.setPixelColor(0, 0, QColor("#FF0000"))
+    img.setPixelColor(1, 1, QColor("#0000FF"))
+    img.save(img_path)
+
+    dom = _extract_dominant_color_from_image(img_path)
+    assert dom is not None
+    assert dom.isValid()
+    # Should extract green dominant hue (~120 deg), not the single red/blue outlier
+    assert 100 <= dom.hsvHue() <= 140
+
+
+def test_extract_dominant_color_monochrome_returns_none(tmp_path):
+    from PySide6.QtGui import QImage, QColor
+    from utils.theme import _extract_dominant_color_from_image
+
+    img_path = str(tmp_path / "black_wp.png")
+    img = QImage(32, 32, QImage.Format_RGB32)
+    img.fill(QColor("#000000"))
+    img.save(img_path)
+
+    assert _extract_dominant_color_from_image(img_path) is None
