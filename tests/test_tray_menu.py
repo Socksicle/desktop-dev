@@ -100,6 +100,18 @@ def test_tray_disconnect_action_requests_disconnect(main_win, monkeypatch):
     assert calls == [False]
 
 
+def test_tray_restore_re_adds_icon(main_win, monkeypatch):
+    calls = []
+    monkeypatch.setattr(main_win.tray_manager.tray_icon, "hide",
+                        lambda: calls.append("hide"))
+    monkeypatch.setattr(main_win.tray_manager.tray_icon, "show",
+                        lambda: calls.append("show"))
+
+    main_win.tray_manager.restore()
+
+    assert calls == ["hide", "show"]
+
+
 def test_tray_connect_to_unknown_server_is_noop(main_win, monkeypatch):
     """A stale tray server (gone from the list) must not touch selection or connect."""
     win = main_win

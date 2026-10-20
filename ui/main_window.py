@@ -925,13 +925,6 @@ class RoundedWindow(QWidget):
         self.tray_manager.hide()
         QApplication.quit()
 
-    @property
-    def tray_icon(self):
-        """Compatibility property for native taskbar integration and test mocks."""
-        if hasattr(self, "tray_manager") and self.tray_manager:
-            return getattr(self.tray_manager, "tray_icon", None)
-        return None
-
     def closeEvent(self, event):
         if self.settings.get("minimize_to_tray", True) and self.tray_manager.tray_available:
             event.ignore()

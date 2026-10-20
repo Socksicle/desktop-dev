@@ -49,11 +49,26 @@ from utils.engines.engine_manager import (
 
 log = logging.getLogger(__name__)
 
-WM_TASKBARCREATED = 0x0219
 WM_POWERBROADCAST = 0x0218
 PBT_APMRESUMESUSPEND = 0x0012
 
 _MIN_VALID_MSG_ADDRESS = 0x10000
+
+
+def _register_taskbar_created_message() -> int:
+    """Return the TaskbarCreated broadcast id for the current Windows session.
+
+    TaskbarCreated is registered at runtime with RegisterWindowMessageW; its
+    numeric value is session-specific and must not be hard-coded.
+    """
+    if not is_windows():
+        return 0
+    try:
+        return int(ctypes.windll.user32.RegisterWindowMessageW("TaskbarCreated"))
+    except (AttributeError, OSError) as e:
+        log.warning("Could not register TaskbarCreated message: %s", e)
+        return 0
+
 
 NM_STATE_UNKNOWN = 0
 NM_STATE_ASLEEP = 10
@@ -250,6 +265,7 @@ class TrayAndPowerFilter(QAbstractNativeEventFilter):
         self.on_taskbar_created = on_taskbar_created
         self.on_resume = on_resume
         self.on_interrupt = on_interrupt
+        self.taskbar_created_msg = _register_taskbar_created_message()
 
     def nativeEventFilter(self, eventType, message):
         try:
@@ -259,7 +275,7 @@ class TrayAndPowerFilter(QAbstractNativeEventFilter):
                     return False, 0
                 data = (ctypes.c_char * 32).from_address(addr)
                 _, msg, wparam, _ = struct.unpack_from("<QI4xQq", bytes(data))
-                if msg == WM_TASKBARCREATED:
+                if self.taskbar_created_msg and msg == self.taskbar_created_msg:
                     self.on_taskbar_created()
                 elif msg == WM_POWERBROADCAST and wparam == PBT_APMRESUMESUSPEND:
                     self.on_resume()
@@ -571,12 +587,8 @@ def install_native_handlers(app, window):
         on_interrupt = window.quit_app if (window and hasattr(window, "quit_app")) else None
 
         def _restore_tray():
-            if window is None:
-                return
-            if hasattr(window, "tray_manager") and window.tray_manager:
-                window.tray_manager.show()
-            elif hasattr(window, "tray_icon") and window.tray_icon:
-                window.tray_icon.show()
+            if window is not None:
+                window.tray_manager.restore()
 
         filter_ = TrayAndPowerFilter(
             on_taskbar_created=_restore_tray,

@@ -49,10 +49,52 @@ class ImportTimeEnvironmentTest(unittest.TestCase):
                 self.assertIsNone(values[key])
 
 
+class TaskbarCreatedRegistrationTest(unittest.TestCase):
+    """TaskbarCreated has to be registered with Windows, not hard-coded."""
+
+    def test_registers_message_with_user32(self):
+        from types import SimpleNamespace
+
+        user32 = mock.Mock()
+        user32.RegisterWindowMessageW.return_value = 0xC123
+        fake_ctypes = SimpleNamespace(windll=SimpleNamespace(user32=user32))
+        with mock.patch.object(startup_utils, "is_windows", return_value=True), \
+             mock.patch.object(startup_utils, "ctypes", fake_ctypes):
+            result = startup_utils._register_taskbar_created_message()
+
+        self.assertEqual(result, 0xC123)
+        user32.RegisterWindowMessageW.assert_called_once_with("TaskbarCreated")
+
+    def test_registration_failure_disables_handler(self):
+        from types import SimpleNamespace
+
+        user32 = mock.Mock()
+        user32.RegisterWindowMessageW.side_effect = OSError("user32 unavailable")
+        fake_ctypes = SimpleNamespace(windll=SimpleNamespace(user32=user32))
+        with mock.patch.object(startup_utils, "is_windows", return_value=True), \
+             mock.patch.object(startup_utils, "ctypes", fake_ctypes), \
+             mock.patch.object(startup_utils.log, "warning") as warning:
+            result = startup_utils._register_taskbar_created_message()
+
+        self.assertEqual(result, 0)
+        warning.assert_called_once()
+
+    def test_non_windows_does_not_register(self):
+        with mock.patch.object(startup_utils, "is_windows", return_value=False):
+            self.assertEqual(startup_utils._register_taskbar_created_message(), 0)
+
+
 class TrayAndPowerFilterTest(unittest.TestCase):
     """Native message parsing: taskbar-create and power-resume events."""
 
     def setUp(self):
+        self.taskbar_msg = 0xC123
+        self._register_patch = mock.patch.object(
+            startup_utils, "_register_taskbar_created_message",
+            return_value=self.taskbar_msg)
+        self._register_patch.start()
+        self.addCleanup(self._register_patch.stop)
+
         self.taskbar = mock.Mock()
         self.resume = mock.Mock()
         self.filter_ = TrayAndPowerFilter(
@@ -74,10 +116,21 @@ class TrayAndPowerFilterTest(unittest.TestCase):
         return _MsgAddr(ctypes.addressof(buf))
 
     def test_taskbar_created_event_reregisters_tray(self):
-        buf = self._make_msg(msg=startup_utils.WM_TASKBARCREATED)
+        buf = self._make_msg(msg=self.taskbar_msg)
         self.filter_.nativeEventFilter(b"windows_generic_MSG", buf)
         self.taskbar.assert_called_once_with()
         self.resume.assert_not_called()
+
+    def test_taskbar_handler_is_disabled_when_registration_fails(self):
+        taskbar = mock.Mock()
+        with mock.patch.object(startup_utils,
+                               "_register_taskbar_created_message",
+                               return_value=0):
+            filter_ = TrayAndPowerFilter(
+                on_taskbar_created=taskbar, on_resume=self.resume)
+        buf = self._make_msg()
+        filter_.nativeEventFilter(b"windows_generic_MSG", buf)
+        taskbar.assert_not_called()
 
     def test_power_resume_event_reconnects(self):
         buf = self._make_msg(
@@ -94,7 +147,7 @@ class TrayAndPowerFilterTest(unittest.TestCase):
         self.taskbar.assert_not_called()
 
     def test_non_windows_event_type_is_ignored(self):
-        buf = self._make_msg(msg=startup_utils.WM_TASKBARCREATED)
+        buf = self._make_msg(msg=self.taskbar_msg)
         self.filter_.nativeEventFilter(b"generic", buf)
         self.taskbar.assert_not_called()
         self.resume.assert_not_called()
@@ -108,7 +161,7 @@ class TrayAndPowerFilterTest(unittest.TestCase):
         self.resume.assert_not_called()
 
     def test_returns_false_to_forward_event_to_qt(self):
-        buf = self._make_msg(msg=startup_utils.WM_TASKBARCREATED)
+        buf = self._make_msg(msg=self.taskbar_msg)
         result = self.filter_.nativeEventFilter(
             b"windows_generic_MSG", buf)
         self.assertEqual(result, (False, 0))
@@ -121,7 +174,7 @@ class TrayAndPowerFilterTest(unittest.TestCase):
             on_resume=self.resume,
             on_interrupt=interrupt_mock,
         )
-        buf = self._make_msg(msg=startup_utils.WM_TASKBARCREATED)
+        buf = self._make_msg(msg=self.taskbar_msg)
         result = filter_.nativeEventFilter(b"windows_generic_MSG", buf)
         self.assertEqual(result, (True, 0))
         interrupt_mock.assert_called_once_with()
@@ -151,27 +204,25 @@ class InstallNativeHandlersTest(unittest.TestCase):
 
     def test_windows_installs_tray_and_power_filter(self):
         app = mock.Mock()
-        window = mock.Mock()
+        # No tray_icon attribute: the handler must use the real tray manager.
+        window = mock.NonCallableMock(
+            spec=["tray_manager", "reconnect_after_resume", "quit_app"])
+        window.tray_manager = mock.Mock()
         with mock.patch.object(startup_utils, "is_windows",
                                return_value=True), \
              mock.patch.object(startup_utils, "is_linux",
-                               return_value=False):
+                               return_value=False), \
+             mock.patch.object(startup_utils,
+                               "_register_taskbar_created_message",
+                               return_value=0xC123):
             filter_ = startup_utils.install_native_handlers(app, window)
         self.assertIsInstance(filter_, TrayAndPowerFilter)
         app.installNativeEventFilter.assert_called_once_with(filter_)
         self.assertIs(app.native_filter, filter_)
         filter_.on_taskbar_created()
-        window.tray_manager.show.assert_called_once_with()
+        window.tray_manager.restore.assert_called_once_with()
         filter_.on_resume()
         window.reconnect_after_resume.assert_called_once_with()
-
-        # Legacy fallback if window only has tray_icon
-        legacy_window = mock.NonCallableMock(spec=["tray_icon", "reconnect_after_resume", "quit_app"])
-        legacy_window.tray_icon = mock.Mock()
-        with mock.patch.object(startup_utils, "is_windows", return_value=True):
-            legacy_filter = startup_utils.install_native_handlers(app, legacy_window)
-        legacy_filter.on_taskbar_created()
-        legacy_window.tray_icon.show.assert_called_once_with()
 
     def test_linux_installs_dbus_power_network_filter(self):
         app = mock.Mock()

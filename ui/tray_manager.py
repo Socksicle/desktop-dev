@@ -105,6 +105,11 @@ class TrayManager(QObject):
     def show(self):
         self.tray_icon.show()
 
+    def restore(self):
+        """Re-add the icon after Explorer recreated the notification area."""
+        self.tray_icon.hide()
+        self.tray_icon.show()
+
     def hide(self):
         self.tray_icon.hide()
 
