@@ -98,6 +98,8 @@ class TaskbarCapsule(QWidget):
 
     indicator_x = Property(float, get_indicator_x, set_indicator_x)
 
+    _FADE_SPLIT = 0.35
+
     def get_search_progress(self) -> float:
         return self._search_progress
 
@@ -111,9 +113,19 @@ class TaskbarCapsule(QWidget):
         # Keep the content's right edge on the capsule's right edge so it slides
         # out from the search button slot and is smoothly revealed while the capsule grows.
         self.search_widget.setGeometry(width - self._SEARCH_WIDTH, 0, self._SEARCH_WIDTH, 64)
+
+        # Staggered cross-fade: icons fade out completely by _FADE_SPLIT (0.35)
+        # and search content fades in only after _FADE_SPLIT. They NEVER overlap.
+        if p <= self._FADE_SPLIT:
+            search_op = 0.0
+            show_search = False
+        else:
+            search_op = (p - self._FADE_SPLIT) / (1.0 - self._FADE_SPLIT)
+            show_search = True
+
         if hasattr(self, "search_opacity_effect"):
-            self.search_opacity_effect.setOpacity(p)
-        if p > 0.001:
+            self.search_opacity_effect.setOpacity(search_op)
+        if show_search:
             self.search_widget.show()
         else:
             self.search_widget.hide()
@@ -144,6 +156,10 @@ class TaskbarCapsule(QWidget):
         self._search_open = bool(open_)
         target = 1.0 if self._search_open else 0.0
 
+        if not self._search_open:
+            self.search_input.clearFocus()
+            self.search_input.clear()
+
         if animated:
             self._search_anim.stop()
             self._search_anim.setStartValue(self._search_progress)
@@ -154,8 +170,6 @@ class TaskbarCapsule(QWidget):
             self.set_search_progress(target)
             if self._search_open:
                 self.search_input.setFocus()
-            else:
-                self.search_input.clear()
 
     def _on_search_anim_finished(self):
         if self._search_open:
@@ -205,7 +219,9 @@ class TaskbarCapsule(QWidget):
         painter.setBrush(QBrush(QColor(bg_hex)))
         painter.drawRoundedRect(QRectF(0.5, 0.5, w - 1.0, h - 1.0), radius - 0.5, radius - 0.5)
 
-        icons_alpha = 1.0 - self._search_progress
+        if self._search_progress >= self._FADE_SPLIT:
+            return
+        icons_alpha = max(0.0, 1.0 - (self._search_progress / self._FADE_SPLIT))
         if icons_alpha <= 0.01:
             return
         if icons_alpha < 0.999:
