@@ -14,7 +14,7 @@ from PySide6.QtCore import (
     Qt, Signal, Property, QPropertyAnimation, QEasingCurve, QRectF, QPointF
 )
 from PySide6.QtGui import (
-    QPainter, QColor, QBrush, QIcon, QPen
+    QPainter, QColor, QBrush, QIcon, QPen, QPainterPath, QRegion
 )
 
 from utils import icons as _icons
@@ -110,9 +110,17 @@ class TaskbarCapsule(QWidget):
         self._search_progress = p
         width = int(round(self._NORMAL_WIDTH + (self._SEARCH_WIDTH - self._NORMAL_WIDTH) * p))
         self.setFixedWidth(width)
-        self.search_widget.setGeometry(0, 0, width, 64)
+        # Keep the content's right edge on the capsule's right edge so it slides
+        # out from the search button slot and is clipped while the capsule grows.
+        self.search_widget.setGeometry(width - self._SEARCH_WIDTH, 0, self._SEARCH_WIDTH, 64)
         if hasattr(self, "search_opacity_effect"):
             self.search_opacity_effect.setOpacity(p)
+        if p >= 0.999:
+            self.search_widget.clearMask()
+        elif p > 0.001:
+            path = QPainterPath()
+            path.addRoundedRect(float(self._SEARCH_WIDTH - width), 0.0, float(width), 64.0, 32.0, 32.0)
+            self.search_widget.setMask(QRegion(path.toFillPolygon().toPolygon()))
         if p > 0.001:
             self.search_widget.show()
         else:
