@@ -41,7 +41,7 @@ class TaskbarView(QWidget):
             (tr("nav.about"), "tab_about"),
         ]
 
-        self.setFixedHeight(64)
+        self.setFixedSize(324, 64)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setStyleSheet("background: transparent; border: none;")
 
@@ -89,6 +89,7 @@ class TaskbarView(QWidget):
         self.fab.set_anim_width(self.fab._default_width * p)
         self.fab.set_anim_opacity(p)
         self.lay.setSpacing(int(round(self._BASE_SPACING * p)))
+        self.setFixedWidth(int(round(self.capsule._NORMAL_WIDTH + (324 - self.capsule._NORMAL_WIDTH) * p)))
         if p <= 0.001:
             self.search_btn.setVisible(False)
             self.fab.setVisible(False)
@@ -103,10 +104,12 @@ class TaskbarView(QWidget):
             self.search_btn.setVisible(False)
             self.fab.setVisible(False)
             self.lay.setSpacing(0)
+            self.setFixedWidth(self.capsule._NORMAL_WIDTH)
         elif self._buttons_progress >= 0.999:
             self.search_btn.setVisible(True)
             self.fab.setVisible(True)
             self.lay.setSpacing(int(self._BASE_SPACING))
+            self.setFixedWidth(324)
 
     def _on_capsule_tab_selected(self, screen_idx: int):
         self.select_tab(screen_idx, animated=True)
@@ -157,10 +160,12 @@ class TaskbarView(QWidget):
             # size first so the progress signal drives it from 56px to 0.
             self._buttons_anim.stop()
             self._buttons_progress = 1.0
+            self.setFixedWidth(324)
             self.search_btn.setVisible(True)
             self.search_btn.set_anim_width(self._SEARCH_BTN_WIDTH)
             self.search_btn.set_anim_opacity(1.0)
         else:
+            self.setFixedWidth(324)
             self.search_btn.setVisible(True)
         self.capsule.set_search_mode(open_, animated=animated)
         self.fab.set_close_mode(open_)

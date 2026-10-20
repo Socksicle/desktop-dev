@@ -19,6 +19,7 @@ from PySide6.QtGui import (
 
 from utils import icons as _icons
 from utils.i18n import tr
+from .anim_utils import fluid_easing
 
 
 class TaskbarCapsule(QWidget):
@@ -51,8 +52,8 @@ class TaskbarCapsule(QWidget):
         self._indicator_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
 
         self._search_anim = QPropertyAnimation(self, b"search_progress")
-        self._search_anim.setDuration(220)
-        self._search_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._search_anim.setDuration(240)
+        self._search_anim.setEasingCurve(fluid_easing())
         self._search_anim.finished.connect(self._on_search_anim_finished)
 
         # Embedded search UI (shown when search is open)
@@ -112,12 +113,14 @@ class TaskbarCapsule(QWidget):
         self.setFixedWidth(width)
         self.search_widget.setGeometry(0, 0, width, 64)
 
-        # Staggered cross-fade: icons fade out completely by _FADE_SPLIT (0.35)
-        # and search content fades in only after _FADE_SPLIT. They NEVER overlap.
+        # Staggered smoothstep cross-fade: icons fade out completely by _FADE_SPLIT (0.35)
+        # and search content fades in only after _FADE_SPLIT. Both curves arrive at
+        # _FADE_SPLIT with derivative 0, eliminating any speed bump or stumble.
         if p <= self._FADE_SPLIT:
             search_op = 0.0
         else:
-            search_op = (p - self._FADE_SPLIT) / (1.0 - self._FADE_SPLIT)
+            t = (p - self._FADE_SPLIT) / (1.0 - self._FADE_SPLIT)
+            search_op = t * t * (3.0 - 2.0 * t)
 
         if hasattr(self, "search_opacity_effect"):
             self.search_opacity_effect.setOpacity(search_op)
@@ -227,7 +230,8 @@ class TaskbarCapsule(QWidget):
 
         if self._search_progress >= self._FADE_SPLIT:
             return
-        icons_alpha = max(0.0, 1.0 - (self._search_progress / self._FADE_SPLIT))
+        t_icon = self._search_progress / self._FADE_SPLIT
+        icons_alpha = max(0.0, 1.0 - t_icon * t_icon * (3.0 - 2.0 * t_icon))
         if icons_alpha <= 0.01:
             return
         if icons_alpha < 0.999:

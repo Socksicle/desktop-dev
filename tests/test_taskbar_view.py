@@ -7,6 +7,7 @@ from PySide6.QtGui import QMouseEvent, QKeyEvent
 from ui.floating_button import FloatingButton, FloatingAddButton, FloatingSearchButton
 from ui.taskbar_capsule import TaskbarCapsule
 from ui.taskbar_view import TaskbarView
+from ui.anim_utils import fluid_easing
 from utils.theme import M3Theme
 
 
@@ -292,14 +293,15 @@ def test_capsule_search_progress_sliding_and_clipping(qapp, theme):
     assert not capsule.search_widget.isVisible()
     assert capsule.search_opacity_effect.opacity() == 0.0
 
-    # At p = 0.5: width is 217, search_widget anchored at 0, search fades in
+    # At p = 0.5: width is 217, search_widget anchored at 0, search fades in with smoothstep
     capsule.set_search_progress(0.5)
     expected_w = int(round(184 + (250 - 184) * 0.5))
     assert capsule.width() == expected_w
     assert capsule.search_widget.x() == 0
     assert capsule.search_widget.width() == expected_w
     assert not capsule.search_widget.isHidden()
-    assert capsule.search_opacity_effect.opacity() == pytest.approx((0.5 - 0.35) / 0.65)
+    t = (0.5 - 0.35) / 0.65
+    assert capsule.search_opacity_effect.opacity() == pytest.approx(t * t * (3.0 - 2.0 * t))
 
     # At p = 1.0: width is 250, search_widget x is 0
     capsule.set_search_progress(1.0)
@@ -326,10 +328,10 @@ def test_taskbar_search_and_icons_never_overlap(qapp, theme):
 
 
 def test_capsule_search_anim_smooth_properties(qapp, theme, monkeypatch):
-    """Verify that search animation uses smooth monotonic OutCubic easing and 220ms duration."""
+    """Verify that search animation uses smooth monotonic fluid_easing and 240ms duration."""
     capsule = TaskbarCapsule(theme=theme)
-    assert capsule._search_anim.duration() == 220
-    assert capsule._search_anim.easingCurve().type() == QEasingCurve.Type.OutCubic
+    assert capsule._search_anim.duration() == 240
+    assert capsule._search_anim.easingCurve() == fluid_easing()
 
     focused = False
     def _mock_focus():
@@ -358,6 +360,23 @@ def test_taskbar_search_progress_preserves_spacing(qapp, theme):
     tb._on_search_progress(1.0)
     assert tb.lay.spacing() == 10
     assert tb.search_btn.isHidden()
+
+
+def test_taskbar_search_progress_maintains_constant_width(qapp, theme):
+    """Verify that throughout the entire search transition, toolbar width remains exactly 324px."""
+    tb = TaskbarView(theme=theme)
+    assert tb.width() == 324
+
+    for step in range(21):
+        p = step / 20.0
+        tb.capsule.set_search_progress(p)
+        tb._on_search_progress(p)
+        tb.lay.activate()
+        assert tb.width() == 324
+        assert tb.capsule.x() == 0
+        assert tb.fab.x() == 260
+        assert tb.fab.width() == 64
+
 
 
 
