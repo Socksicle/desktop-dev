@@ -13,7 +13,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-    QFrame, QPushButton, QLineEdit
+    QFrame, QPushButton, QLineEdit, QGraphicsBlurEffect
 )
 from PySide6.QtCore import Qt, QSize, QTimer, Signal, QRectF
 from PySide6.QtGui import QFont, QPainter, QPixmap, QColor, QPainterPath, QGuiApplication
@@ -320,6 +320,36 @@ class CircularAvatarView(QWidget):
             painter.drawText(QRectF(0, 0, 52, 52), Qt.AlignCenter, self.initial_letter)
 
 
+class _HwidField(QLineEdit):
+    """Read-only TwinSock key field that blurs and reveals itself on click."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setReadOnly(True)
+        self._blur = None
+        self.set_blurred(True)
+
+    def is_blurred(self) -> bool:
+        return self._blur is not None
+
+    def set_blurred(self, blurred: bool):
+        if blurred == self.is_blurred():
+            return
+        if blurred:
+            self._blur = QGraphicsBlurEffect(self)
+            self._blur.setBlurRadius(8)
+            self.setGraphicsEffect(self._blur)
+            self.setCursor(Qt.PointingHandCursor)
+        else:
+            self.setGraphicsEffect(None)
+            self._blur = None
+            self.setCursor(Qt.IBeamCursor)
+
+    def mousePressEvent(self, event):
+        self.set_blurred(not self.is_blurred())
+        super().mousePressEvent(event)
+
+
 class ScreenAbout(QWidget):
     """Full-page Material 3 About view matching mobile MainAboutDelegate.kt and activity_main.xml."""
 
@@ -411,12 +441,18 @@ class ScreenAbout(QWidget):
         hwid_row = QHBoxLayout()
         hwid_row.setSpacing(10)
 
-        self.edit_hwid = QLineEdit()
+        self.hwid_field = QFrame()
+        self.hwid_field.setObjectName("hwidField")
+        self.hwid_field.setFixedHeight(42)
+        hwid_field_layout = QHBoxLayout(self.hwid_field)
+        hwid_field_layout.setContentsMargins(14, 0, 14, 0)
+        hwid_field_layout.setSpacing(0)
+
+        self.edit_hwid = _HwidField()
         self.edit_hwid.setObjectName("editHwid")
-        self.edit_hwid.setReadOnly(True)
-        self.edit_hwid.setFixedHeight(42)
         self.edit_hwid.setFont(QFont("Segoe UI", 11, QFont.Bold))
-        hwid_row.addWidget(self.edit_hwid, 1)
+        hwid_field_layout.addWidget(self.edit_hwid)
+        hwid_row.addWidget(self.hwid_field, 1)
 
         self.btn_copy_hwid = QPushButton(tr("about.copy"))
         self.btn_copy_hwid.setObjectName("btnCopyHwid")
@@ -565,6 +601,10 @@ class ScreenAbout(QWidget):
         for av in self._contrib_avatars:
             av.reload()
 
+    def hideEvent(self, event):
+        self.edit_hwid.set_blurred(True)
+        super().hideEvent(event)
+
     def _add_info_row(self, layout: QVBoxLayout, label: str, val: str) -> QLabel:
         row = QHBoxLayout()
         row.setContentsMargins(0, 10, 0, 10)
@@ -612,12 +652,6 @@ class ScreenAbout(QWidget):
         if self._hwid_tap_count >= 5:
             self._hwid_tap_count = 0
             self.devUnlocked.emit()
-            self.edit_hwid.setText("⚡ DEV UNLOCKED")
-            if not hasattr(self, "_dev_timer"):
-                self._dev_timer = QTimer(self)
-                self._dev_timer.setSingleShot(True)
-                self._dev_timer.timeout.connect(lambda: self.edit_hwid.setText(self.hwid_value))
-            self._dev_timer.start(2000)
 
     def apply_theme(self, theme):
         self.theme = theme
@@ -648,11 +682,15 @@ class ScreenAbout(QWidget):
                 color: {accent_hex};
             }}
             QLineEdit#editHwid {{
-                background-color: {surface_high};
+                background: transparent;
                 color: {text_hex};
+                border: none;
+                padding: 0;
+            }}
+            QFrame#hwidField {{
+                background-color: {surface_high};
                 border: 1px solid rgba(147, 143, 153, 0.2);
                 border-radius: 12px;
-                padding: 0 14px;
             }}
             QPushButton#btnSocial {{
                 background-color: {surface_high};
