@@ -6,7 +6,9 @@ It imports links and HTTPS subscriptions, tests latency, and connects through SO
 
 Version 0.1 is a release candidate. Expect bugs and breaking changes.
 
-<img src="assets/readme/main.png" width="320" alt="Main window with the connect button and the server list">
+| Main | Settings | About |
+|:---:|:---:|:---:|
+| <img src="assets/readme/main.png" width="260" alt="Main window with the connect button and the server list"> | <img src="assets/readme/settings.png" width="260" alt="Settings screen with grouped options"> | <img src="assets/readme/about.png" width="260" alt="About screen with version and device information"> |
 
 ## Install
 
