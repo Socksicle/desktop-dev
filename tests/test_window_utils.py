@@ -23,7 +23,8 @@ def test_override_env():
 
 def test_floating_desktops():
     for de in ("KDE", "GNOME", "xfce", "cinnamon", "ubuntu:GNOME"):
-        with mock.patch("utils.window_utils.platform_name", return_value="x11"), \
+        with mock.patch("sys.platform", "linux"), \
+                mock.patch("utils.window_utils.platform_name", return_value="x11"), \
                 mock.patch.dict(
                     os.environ,
                     {
@@ -40,7 +41,8 @@ def test_floating_desktops():
 
 def test_tiling_desktops():
     for wm in ("Hyprland", "sway", "i3", "bspwm", "river"):
-        with mock.patch("utils.window_utils.platform_name", return_value="x11"), \
+        with mock.patch("sys.platform", "linux"), \
+                mock.patch("utils.window_utils.platform_name", return_value="x11"), \
                 mock.patch.dict(
                     os.environ,
                     {
