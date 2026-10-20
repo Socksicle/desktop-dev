@@ -7,7 +7,7 @@ from PySide6.QtCore import Qt, QPropertyAnimation, QEasingCurve, Property, QRect
 from PySide6.QtGui import QColor, QPainter, QBrush, QFont, QPixmap, QPen
 
 from utils.icons import set_button_icon as _set_btn_icon
-from utils.window_utils import configure_window, compositing_available
+from utils.window_utils import configure_window, compositing_available, find_overlay_target
 from utils.i18n import tr
 from .signal_bars_view import SignalBarsView
 from .config_tag_badge import ConfigTagBadge, build_badge_texts
@@ -451,16 +451,44 @@ class ServerItem(QFrame):
         import qrcode
         qr_img = qrcode.make(self.server.key)
         img = qr_img.toqimage()
-        d = QDialog(self)
-        d.setWindowFlags(Qt.Dialog)
-        configure_window(d)
+        target = find_overlay_target(self)
+        is_overlay = target is not None
+
+        class _QrOverlayDialog(QDialog):
+            def paintEvent(self, event):
+                if is_overlay:
+                    painter = QPainter(self)
+                    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+                    painter.setBrush(QColor(0, 0, 0, 140))
+                    painter.setPen(Qt.NoPen)
+                    painter.drawRoundedRect(self.rect(), 32, 32)
+                else:
+                    super().paintEvent(event)
+
+            def mousePressEvent(self, event):
+                if is_overlay and event.button() == Qt.LeftButton:
+                    if hasattr(self, "_card") and not self._card.geometry().contains(event.position().toPoint()):
+                        self.reject()
+                        event.accept()
+                        return
+                super().mousePressEvent(event)
+
+        d = _QrOverlayDialog(target if is_overlay else self)
+        if is_overlay:
+            d.setWindowFlags(Qt.Widget)
+            d.setAttribute(Qt.WA_TranslucentBackground, True)
+            d.setGeometry(target.rect())
+        else:
+            d.setWindowFlags(Qt.Dialog)
+            configure_window(d)
 
         container = QFrame(d)
+        d._card = container
         container.setStyleSheet(f"""
             QFrame {{
                 background-color: {self.theme.surface_container_high};
                 border-radius: 28px;
-                border: none;
+                border: 1px solid rgba(255, 255, 255, 0.12);
                 outline: none;
             }}
         """)
@@ -484,7 +512,11 @@ class ServerItem(QFrame):
         lay.addWidget(close_btn)
 
         d_lay = QVBoxLayout(d)
-        d_lay.setContentsMargins(12, 12, 12, 12)
+        if is_overlay:
+            d_lay.setAlignment(Qt.AlignCenter)
+            d_lay.setContentsMargins(16, 16, 16, 16)
+        else:
+            d_lay.setContentsMargins(12, 12, 12, 12)
         d_lay.addWidget(container)
         d.exec()
 

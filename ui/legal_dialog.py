@@ -41,9 +41,13 @@ class LegalDialog(MessageBox):
 
 
 
-        self.setMinimumSize(420, 380)
-        self.setMaximumSize(750, 850)
-        self.resize(520, 580)
+        if self._is_overlay:
+            parent_h = self._target_parent.height() if self._target_parent else 600
+            self.card.setFixedHeight(max(320, min(560, parent_h - 64)))
+        else:
+            self.setMinimumSize(420, 380)
+            self.setMaximumSize(750, 850)
+            self.resize(520, 580)
 
         # Allow text view to expand to fill dialog height and scroll smoothly
         self.txt_informative.setMaximumHeight(16777215)

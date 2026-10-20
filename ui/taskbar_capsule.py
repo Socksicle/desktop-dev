@@ -8,7 +8,7 @@ In search mode, capsule displays an embedded search input and clear button.
 """
 
 from PySide6.QtWidgets import (
-    QWidget, QHBoxLayout, QLineEdit, QPushButton, QLabel
+    QWidget, QHBoxLayout, QLineEdit, QPushButton, QLabel, QGraphicsOpacityEffect
 )
 from PySide6.QtCore import (
     Qt, Signal, Property, QPropertyAnimation, QEasingCurve, QRectF, QPointF
@@ -85,6 +85,9 @@ class TaskbarCapsule(QWidget):
         sw_lay.addWidget(self.search_clear_btn, 0, Qt.AlignVCenter)
 
         self.search_widget.hide()
+        self.search_opacity_effect = QGraphicsOpacityEffect(self.search_widget)
+        self.search_widget.setGraphicsEffect(self.search_opacity_effect)
+        self.search_opacity_effect.setOpacity(0.0)
         if theme:
             self.apply_theme(theme)
 
@@ -107,10 +110,10 @@ class TaskbarCapsule(QWidget):
         self._search_progress = p
         width = int(round(self._NORMAL_WIDTH + (self._SEARCH_WIDTH - self._NORMAL_WIDTH) * p))
         self.setFixedWidth(width)
-        # Keep the content's right edge on the capsule's right edge so it slides
-        # out from the search button slot and is clipped while the capsule grows.
-        self.search_widget.setGeometry(width - self._SEARCH_WIDTH, 0, self._SEARCH_WIDTH, 64)
-        if p > 0.0:
+        self.search_widget.setGeometry(0, 0, width, 64)
+        if hasattr(self, "search_opacity_effect"):
+            self.search_opacity_effect.setOpacity(p)
+        if p > 0.001:
             self.search_widget.show()
         else:
             self.search_widget.hide()
