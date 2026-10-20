@@ -12,7 +12,14 @@ from urllib.parse import urlsplit
 
 import socks
 from PySide6.QtCore import QRunnable
-from .thp import Thp, ProbeQuality, ThpResult
+from .thp import (
+    Thp,
+    ProbeQuality,
+    ThpResult,
+    _configure_tcp_socket,
+    _configure_udp_socket,
+    parse_target_endpoint,
+)
 
 log = logging.getLogger(__name__)
 
@@ -34,26 +41,6 @@ PING_TIMEOUTS = {"thp": 2.5, "tcp_connect": 2.0, "http_head": 3.0, "http_get": 3
 # a TLS session + an HTTP exchange, so 20 (instead of 50) halves the peak
 # socket/TLS/memory pressure; the full-list sweep just takes ~2x longer.
 DEFAULT_PING_CONCURRENCY = 20
-
-
-def _configure_tcp_socket(sock: socket.socket) -> None:
-    """Apply low-latency socket optimizations (TCP_NODELAY, SO_REUSEADDR)."""
-    try:
-        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-    except (OSError, AttributeError):
-        pass
-    try:
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    except (OSError, AttributeError):
-        pass
-
-
-def _configure_udp_socket(sock: socket.socket) -> None:
-    """Apply socket optimizations for UDP/QUIC datagrams."""
-    try:
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    except (OSError, AttributeError):
-        pass
 
 
 def _build_socks5_connect_request(host: str, port: int) -> bytes:
@@ -302,27 +289,14 @@ async def async_direct_quic_ping(host: str, port: int, timeout: float = 2.0) -> 
 
 async def async_direct_tcp_ping(host: str, port: int, timeout: float = 2.0) -> float | None:
     """Direct non-blocking TCP ping to server IP/Port asynchronously."""
-    start = time.monotonic()
-    writer = None
     try:
-        reader, writer = await asyncio.wait_for(
-            asyncio.open_connection(host, int(port)),
-            timeout=timeout
-        )
-        sock = writer.get_extra_info("socket")
-        if sock:
-            _configure_tcp_socket(sock)
-        return (time.monotonic() - start) * 1000
+        res = await Thp.async_probe(host, int(port), timeout_sec=timeout, attempts=1)
+        if res.quality != ProbeQuality.FAILED and res.transport_rtt_ms >= 0:
+            return res.transport_rtt_ms
+        return None
     except Exception as e:
         log.debug("Async direct TCP ping to %s:%s failed: %s", host, port, e)
         return None
-    finally:
-        if writer:
-            writer.close()
-            try:
-                await writer.wait_closed()
-            except (OSError, RuntimeError):
-                pass
 
 
 async def async_direct_http_ping(
@@ -628,27 +602,7 @@ async def async_ping_server_job(
 
 def _extract_server_info(srv: Any) -> tuple[str, int, Any]:
     """Extract (host, port, protocol) from Server object, dict, or tuple."""
-    if hasattr(srv, "host"):
-        host = getattr(srv, "host", "") or ""
-        port = getattr(srv, "port", 80)
-        protocol = getattr(srv, "protocol", None)
-    elif isinstance(srv, dict):
-        host = srv.get("host", "")
-        port = srv.get("port", 80)
-        protocol = srv.get("protocol", None)
-    elif isinstance(srv, (list, tuple)):
-        host = srv[0] if len(srv) > 0 else ""
-        port = srv[1] if len(srv) > 1 else 80
-        protocol = srv[2] if len(srv) > 2 else None
-    else:
-        host = str(srv)
-        port = 80
-        protocol = None
-    try:
-        port = int(port)
-    except (ValueError, TypeError):
-        port = 80
-    return str(host), port, protocol
+    return parse_target_endpoint(srv, default_port=80)
 
 
 async def async_ping_all(

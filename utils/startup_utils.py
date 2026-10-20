@@ -569,9 +569,18 @@ def install_native_handlers(app, window):
 
     if is_windows():
         on_interrupt = window.quit_app if (window and hasattr(window, "quit_app")) else None
+
+        def _restore_tray():
+            if window is None:
+                return
+            if hasattr(window, "tray_manager") and window.tray_manager:
+                window.tray_manager.show()
+            elif hasattr(window, "tray_icon") and window.tray_icon:
+                window.tray_icon.show()
+
         filter_ = TrayAndPowerFilter(
-            on_taskbar_created=lambda: window.tray_icon.show(),
-            on_resume=window.reconnect_after_resume,
+            on_taskbar_created=_restore_tray,
+            on_resume=window.reconnect_after_resume if (window and hasattr(window, "reconnect_after_resume")) else None,
             on_interrupt=on_interrupt,
         )
         app.installNativeEventFilter(filter_)

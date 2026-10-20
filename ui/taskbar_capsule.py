@@ -14,12 +14,11 @@ from PySide6.QtCore import (
     Qt, Signal, Property, QPropertyAnimation, QEasingCurve, QRectF, QPointF
 )
 from PySide6.QtGui import (
-    QPainter, QColor, QBrush, QIcon, QPen, QPainterPath, QRegion
+    QPainter, QColor, QBrush, QIcon, QPen
 )
 
 from utils import icons as _icons
 from utils.i18n import tr
-from .anim_utils import fluid_easing
 
 
 class TaskbarCapsule(QWidget):
@@ -51,11 +50,10 @@ class TaskbarCapsule(QWidget):
         self._indicator_anim.setDuration(220)
         self._indicator_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
 
-        # Same morph as the config badges: width interpolates with fluid_easing()
-        # while the search content slides in and the nav icons fade out.
         self._search_anim = QPropertyAnimation(self, b"search_progress")
-        self._search_anim.setDuration(240)
-        self._search_anim.setEasingCurve(fluid_easing())
+        self._search_anim.setDuration(220)
+        self._search_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._search_anim.finished.connect(self._on_search_anim_finished)
 
         # Embedded search UI (shown when search is open)
         self.search_widget = QWidget(self)
@@ -111,16 +109,10 @@ class TaskbarCapsule(QWidget):
         width = int(round(self._NORMAL_WIDTH + (self._SEARCH_WIDTH - self._NORMAL_WIDTH) * p))
         self.setFixedWidth(width)
         # Keep the content's right edge on the capsule's right edge so it slides
-        # out from the search button slot and is clipped while the capsule grows.
+        # out from the search button slot and is smoothly revealed while the capsule grows.
         self.search_widget.setGeometry(width - self._SEARCH_WIDTH, 0, self._SEARCH_WIDTH, 64)
         if hasattr(self, "search_opacity_effect"):
             self.search_opacity_effect.setOpacity(p)
-        if p >= 0.999:
-            self.search_widget.clearMask()
-        elif p > 0.001:
-            path = QPainterPath()
-            path.addRoundedRect(float(self._SEARCH_WIDTH - width), 0.0, float(width), 64.0, 32.0, 32.0)
-            self.search_widget.setMask(QRegion(path.toFillPolygon().toPolygon()))
         if p > 0.001:
             self.search_widget.show()
         else:
@@ -160,7 +152,12 @@ class TaskbarCapsule(QWidget):
         else:
             self._search_anim.stop()
             self.set_search_progress(target)
+            if self._search_open:
+                self.search_input.setFocus()
+            else:
+                self.search_input.clear()
 
+    def _on_search_anim_finished(self):
         if self._search_open:
             self.search_input.setFocus()
         else:

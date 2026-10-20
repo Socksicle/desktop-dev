@@ -169,16 +169,10 @@ class TaskbarView(QWidget):
             self.searchClicked.emit()
 
     def _on_search_progress(self, progress: float):
-        """Morph the search button and the toolbar gap alongside the capsule.
-
-        The capsule grows by (search button width + one layout gap) while the
-        button collapses and the two gaps shrink into one, so the centered
-        toolbar keeps a constant total width instead of jumping sideways.
-        """
+        """Morph the search button alongside the capsule."""
         self.search_btn.set_anim_width(self._SEARCH_BTN_WIDTH * (1.0 - progress))
         self.search_btn.set_anim_opacity(1.0 - progress)
-        self.lay.setSpacing(int(round(self._BASE_SPACING * (1.0 - 0.5 * progress))))
-        if progress >= 1.0:
+        if progress >= 0.999:
             self.search_btn.setVisible(False)
         else:
             self.search_btn.setVisible(True)

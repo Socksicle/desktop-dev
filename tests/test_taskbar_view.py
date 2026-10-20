@@ -1,7 +1,7 @@
 """Tests for the Material 3 Expressive 2026 Floating Navigation Toolbar, Search, and FAB."""
 
 import pytest
-from PySide6.QtCore import Qt, QPointF
+from PySide6.QtCore import Qt, QPointF, QEasingCurve
 from PySide6.QtGui import QMouseEvent, QKeyEvent
 
 from ui.floating_button import FloatingButton, FloatingAddButton, FloatingSearchButton
@@ -304,6 +304,42 @@ def test_capsule_search_progress_sliding_and_clipping(qapp, theme):
     capsule.set_search_progress(0.0)
     assert capsule.width() == 184
     assert not capsule.search_widget.isVisible()
+
+
+def test_capsule_search_anim_smooth_properties(qapp, theme, monkeypatch):
+    """Verify that search animation uses smooth monotonic OutCubic easing and 220ms duration."""
+    capsule = TaskbarCapsule(theme=theme)
+    assert capsule._search_anim.duration() == 220
+    assert capsule._search_anim.easingCurve().type() == QEasingCurve.Type.OutCubic
+
+    focused = False
+    def _mock_focus():
+        nonlocal focused
+        focused = True
+
+    monkeypatch.setattr(capsule.search_input, "setFocus", _mock_focus)
+
+    # When opening without animation, focus is set immediately
+    capsule.set_search_mode(True, animated=False)
+    assert focused
+    assert capsule._search_open
+
+    # When closing without animation, search is closed
+    capsule.set_search_mode(False, animated=False)
+    assert not capsule._search_open
+
+
+def test_taskbar_search_progress_preserves_spacing(qapp, theme):
+    """Verify that morphing the search button keeps spacing stable at 10px."""
+    tb = TaskbarView(theme=theme)
+    assert tb.lay.spacing() == 10
+    tb._on_search_progress(0.5)
+    assert tb.lay.spacing() == 10
+    assert not tb.search_btn.isHidden()
+    tb._on_search_progress(1.0)
+    assert tb.lay.spacing() == 10
+    assert tb.search_btn.isHidden()
+
 
 
 

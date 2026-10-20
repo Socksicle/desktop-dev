@@ -161,9 +161,17 @@ class InstallNativeHandlersTest(unittest.TestCase):
         app.installNativeEventFilter.assert_called_once_with(filter_)
         self.assertIs(app.native_filter, filter_)
         filter_.on_taskbar_created()
-        window.tray_icon.show.assert_called_once_with()
+        window.tray_manager.show.assert_called_once_with()
         filter_.on_resume()
         window.reconnect_after_resume.assert_called_once_with()
+
+        # Legacy fallback if window only has tray_icon
+        legacy_window = mock.NonCallableMock(spec=["tray_icon", "reconnect_after_resume", "quit_app"])
+        legacy_window.tray_icon = mock.Mock()
+        with mock.patch.object(startup_utils, "is_windows", return_value=True):
+            legacy_filter = startup_utils.install_native_handlers(app, legacy_window)
+        legacy_filter.on_taskbar_created()
+        legacy_window.tray_icon.show.assert_called_once_with()
 
     def test_linux_installs_dbus_power_network_filter(self):
         app = mock.Mock()

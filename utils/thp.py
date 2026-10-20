@@ -15,6 +15,62 @@ log = logging.getLogger(__name__)
 TargetType = Union[str, tuple[str, int], Any]
 
 
+def _configure_tcp_socket(sock: socket.socket) -> None:
+    """Apply low-latency socket optimizations (TCP_NODELAY, SO_REUSEADDR)."""
+    try:
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    except (OSError, AttributeError):
+        pass
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    except (OSError, AttributeError):
+        pass
+
+
+def _configure_udp_socket(sock: socket.socket) -> None:
+    """Apply socket optimizations for UDP/QUIC datagrams."""
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    except (OSError, AttributeError):
+        pass
+
+
+def parse_target_endpoint(target: TargetType, default_port: int = 80) -> tuple[str, int, Optional[str]]:
+    """Extract (host, port, protocol) from Server object, dict, tuple, or string."""
+    protocol = None
+    if hasattr(target, "host"):
+        host = getattr(target, "host", "") or ""
+        port = getattr(target, "port", default_port)
+        protocol = getattr(target, "protocol", None)
+    elif isinstance(target, dict):
+        host = target.get("host", "")
+        port = target.get("port", default_port)
+        protocol = target.get("protocol", None)
+    elif isinstance(target, (list, tuple)):
+        host = target[0] if len(target) > 0 else ""
+        port = target[1] if len(target) > 1 else default_port
+        protocol = target[2] if len(target) > 2 else None
+    else:
+        s = str(target).strip()
+        if s.startswith("[") and "]:" in s:
+            h, p = s.rsplit(":", 1)
+            host = h
+            port = int(p) if p.isdigit() else default_port
+        elif s.count(":") == 1:
+            h, p = s.split(":", 1)
+            host = h
+            port = int(p) if p.isdigit() else default_port
+        else:
+            host = s
+            port = default_port
+
+    try:
+        port = int(port)
+    except (ValueError, TypeError):
+        port = default_port
+    return str(host), port, protocol
+
+
 class ProbeQuality(str, Enum):
     OK = "OK"
     UNSTABLE = "UNSTABLE"
@@ -109,28 +165,8 @@ class Thp:
 
     @staticmethod
     def _parse_target(target: TargetType, default_port: int) -> tuple[str, int]:
-        if hasattr(target, "host") and hasattr(target, "port"):
-            try:
-                return str(target.host), int(target.port)
-            except (ValueError, TypeError):
-                return str(target.host), default_port
-        if isinstance(target, dict):
-            try:
-                return str(target.get("host", "")), int(target.get("port", default_port))
-            except (ValueError, TypeError):
-                return str(target.get("host", "")), default_port
-        if isinstance(target, (tuple, list)):
-            return str(target[0]), int(target[1])
-        s = str(target).strip()
-        if s.startswith("[") and "]:" in s:
-            h, p = s.rsplit(":", 1)
-            if p.isdigit():
-                return h, int(p)
-        elif s.count(":") == 1:
-            h, p = s.split(":", 1)
-            if p.isdigit():
-                return h, int(p)
-        return s, default_port
+        h, p, _ = parse_target_endpoint(target, default_port)
+        return h, p
 
     @staticmethod
     def _sort_key(res: ThpResult) -> tuple[int, float]:
@@ -178,8 +214,10 @@ class Thp:
         host: str,
         port: int = 443,
         timeout_sec: float = 2.5,
+        attempts: Optional[int] = None,
         **_kwargs: Any,
     ) -> ThpResult:
+        num_attempts = max(1, attempts if attempts is not None else cls.PROBE_ATTEMPTS)
         start_overall = time.perf_counter()
         deadline = start_overall + timeout_sec
         clean_host = host.strip().strip("[]")
@@ -218,7 +256,7 @@ class Thp:
         rtts: list[float] = []
         last_error: Optional[str] = None
 
-        for _ in range(cls.PROBE_ATTEMPTS):
+        for _ in range(num_attempts):
             if deadline - time.perf_counter() <= 0:
                 last_error = last_error or "Timeout before attempt"
                 break
@@ -231,10 +269,7 @@ class Thp:
                 rem_cands = len(active_candidates) - idx
                 cand_cap = 0.5 if rem_cands > 1 else cls.TCP_CONNECT_CAP_SEC
                 with socket.socket(fam, socket.SOCK_STREAM) as sock:
-                    try:
-                        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                    except (OSError, AttributeError):
-                        pass
+                    _configure_tcp_socket(sock)
                     sock.settimeout(min(rem_conn, cand_cap))
                     t0 = time.perf_counter()
                     try:
@@ -246,7 +281,7 @@ class Thp:
                     except (OSError, ValueError) as e:
                         last_error = str(e)
 
-        return cls._calc_result(host, port, rtts, cls.PROBE_ATTEMPTS, last_error)
+        return cls._calc_result(host, port, rtts, num_attempts, last_error)
 
     @classmethod
     async def async_probe(
@@ -254,8 +289,10 @@ class Thp:
         host: str,
         port: int = 443,
         timeout_sec: float = 2.5,
+        attempts: Optional[int] = None,
         **_kwargs: Any,
     ) -> ThpResult:
+        num_attempts = max(1, attempts if attempts is not None else cls.PROBE_ATTEMPTS)
         start_overall = time.perf_counter()
         deadline = start_overall + timeout_sec
         clean_host = host.strip().strip("[]")
@@ -305,7 +342,7 @@ class Thp:
         rtts: list[float] = []
         last_error: Optional[str] = None
 
-        for _ in range(cls.PROBE_ATTEMPTS):
+        for _ in range(num_attempts):
             if deadline - time.perf_counter() <= 0:
                 last_error = last_error or "Timeout before attempt"
                 break
@@ -326,10 +363,7 @@ class Thp:
                     rtts.append((time.perf_counter() - t0) * 1000.0)
                     sock = writer.get_extra_info("socket")
                     if sock is not None:
-                        try:
-                            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                        except (OSError, AttributeError):
-                            pass
+                        _configure_tcp_socket(sock)
                     writer.close()
                     try:
                         await asyncio.wait_for(writer.wait_closed(), timeout=0.05)
@@ -341,7 +375,7 @@ class Thp:
                 except Exception as e:
                     last_error = str(e)
 
-        return cls._calc_result(host, port, rtts, cls.PROBE_ATTEMPTS, last_error)
+        return cls._calc_result(host, port, rtts, num_attempts, last_error)
 
     @classmethod
     async def async_probe_many(
