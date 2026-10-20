@@ -158,3 +158,41 @@ def test_server_list_panel_empty_state_lifecycle():
     panel.refresh([], groups=[group])
     assert panel._empty_widget.isVisible() is False
     assert len(panel._group_cards) == 1
+
+
+def test_server_list_panel_bottom_spacer_reuse_and_cleanup():
+    """Verify that repeated refreshes reuse the bottom spacer and do not accumulate spacers."""
+    theme = M3Theme()
+    panel = ServerListPanel(theme)
+    srv1 = Server(name="S1", host="1.1.1.1", port=443)
+    srv2 = Server(name="S2", host="2.2.2.2", port=443)
+
+    initial_spacer = panel._bottom_spacer
+
+    # Refresh several times with different data
+    for servers in [[srv1], [srv1, srv2], [srv2], []]:
+        panel.refresh(servers)
+        layout = panel.layout()
+        # Find all spacer items in the layout
+        spacers = [layout.itemAt(i).spacerItem() for i in range(layout.count()) if layout.itemAt(i).spacerItem() is not None]
+        assert len(spacers) == 1
+        assert spacers[0] is initial_spacer
+        assert layout.itemAt(layout.count() - 1).spacerItem() is initial_spacer
+
+
+def test_server_list_panel_cleans_foreign_spacers():
+    """Any orphaned spacer in the layout is cleanly removed and not retained."""
+    theme = M3Theme()
+    panel = ServerListPanel(theme)
+    srv = Server(name="S1", host="1.1.1.1", port=443)
+    panel.refresh([srv])
+
+    # Inject a foreign stretch spacer directly into the layout
+    panel.layout().addStretch()
+    assert panel.layout().count() == 3
+
+    # Refresh should clean out the foreign spacer and keep only the persistent one
+    panel.refresh([srv])
+    assert panel.layout().count() == 2
+    assert panel.layout().itemAt(1).spacerItem() is panel._bottom_spacer
+

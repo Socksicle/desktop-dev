@@ -1,7 +1,13 @@
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QGraphicsOpacityEffect, QButtonGroup, QLabel,
+    QSpacerItem, QSizePolicy,
 )
 from PySide6.QtCore import Qt, Signal, Slot, QPropertyAnimation, QThreadPool
+
+try:
+    import shiboken6
+except ImportError:
+    shiboken6 = None
 from .server_item import ServerItem
 from .group_header_card import GroupHeaderCard
 from utils.ping import AsyncBatchPingJob
@@ -48,6 +54,7 @@ class ServerListPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
+        self._bottom_spacer = QSpacerItem(0, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
 
         self._opacity_effect = self._new_opacity_effect()
         self._fade_anim = QPropertyAnimation(self._opacity_effect, b"opacity")
@@ -134,6 +141,7 @@ class ServerListPanel(QWidget):
         try:
             for b in self._button_group.buttons():
                 self._button_group.removeButton(b)
+            layout.removeItem(self._bottom_spacer)
             # Detach everything first WITHOUT deleting: reusable widgets are
             # re-added below in the new order, so peak memory stays ~1x.
             detached_items: list = []
@@ -149,6 +157,15 @@ class ServerListPanel(QWidget):
                     pass
                 elif w is not None:
                     w.deleteLater()
+                else:
+                    if item is not getattr(self, "_bottom_spacer", None):
+                        if shiboken6 is not None:
+                            try:
+                                if shiboken6.isValid(item):
+                                    shiboken6.delete(item)
+                            except Exception:
+                                pass
+                    del item
 
             pool_by_addr = {id(it.server): it for it in detached_items}
             pool_by_key: dict = {}
@@ -247,7 +264,7 @@ class ServerListPanel(QWidget):
             else:
                 self._empty_widget.hide()
 
-            layout.addStretch()
+            layout.addItem(self._bottom_spacer)
             self._filter_current(query)
         finally:
             self._button_group.blockSignals(False)
