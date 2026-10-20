@@ -265,6 +265,8 @@ class ServerItem(QFrame):
         self.share_button.hide()
         self.delete_button.hide()
         self._style_actions()
+        self._raw_name = text or ""
+        self._clean_name = text or ""
         self.update_server(text, server, show_flags=show_flags)
         self.setFixedHeight(48)
 
@@ -283,20 +285,20 @@ class ServerItem(QFrame):
         if show_flags is not None:
             self.radio._show_flags = bool(show_flags)
 
-        # Clean display name and extract emoji flag
-        clean_text = text
+        self._raw_name = text or ""
         flag = getattr(server, "flag_emoji", None) if server else None
         if not flag or flag == "🌐":
-            from utils.geo_utils import detect_flag, clean_server_name_and_emoji
+            from utils.geo_utils import detect_flag, extract_name_and_emoji
             host = getattr(server, "host", "") if server else ""
             detected_flag, _ = detect_flag(text, host)
-            clean_text, flag = clean_server_name_and_emoji(text, detected_flag)
+            clean_text, flag = extract_name_and_emoji(text, detected_flag)
         else:
-            from utils.geo_utils import clean_server_name_and_emoji
-            clean_text, _ = clean_server_name_and_emoji(text, flag)
+            from utils.geo_utils import extract_name_and_emoji
+            clean_text, _ = extract_name_and_emoji(text, flag)
 
-        self.radio.setText(clean_text)
+        self._clean_name = clean_text
         self.radio.flag_emoji = flag
+        self._apply_display_name()
 
         if server:
             host = getattr(server, "host", "") or getattr(server, "server", "")
@@ -627,9 +629,15 @@ class ServerItem(QFrame):
             self._apply_ping_visibility()
         self._recompute_actions_width()
 
+    def _apply_display_name(self):
+        """Use clean name when the flag tile is visible; keep full name with emoji otherwise."""
+        display_name = self._clean_name if self.radio._show_flags else self._raw_name
+        self.radio.setText(display_name)
+
     def set_show_flags(self, show: bool):
         """Show or hide the country flag tile (mobile showFlags parity)."""
         self.radio._show_flags = bool(show)
+        self._apply_display_name()
         self.radio.update()
 
     def resizeEvent(self, event):
