@@ -10,9 +10,15 @@ No playful hue rotations: every role stays in the seed's own hue family.
 Tones are CIELAB L* (which is exactly what an M3 "tone" is); hue/chroma
 live in CIELAB LCH as a close, dependency-free stand-in for CAM16-UCS.
 """
+import json
 import logging
+import os
+import re
+import shutil
+import subprocess
 import sys
-from PySide6.QtGui import QColor
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QImage
 
 log = logging.getLogger("theme")
 
@@ -249,6 +255,189 @@ def _palette_tone(hue: float, chroma: float, tone: float) -> "QColor":
     return _QColor(*gray)
 
 
+def _extract_dominant_color_from_image(image_path: str) -> QColor | None:
+    """Extract dominant saturated color from an image using downscaled pixel scoring."""
+    try:
+        img = QImage(image_path)
+        if img.isNull():
+            return None
+        small = img.scaled(48, 48, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        best_color = None
+        best_score = -1.0
+        for y in range(small.height()):
+            for x in range(small.width()):
+                c = QColor(small.pixel(x, y))
+                s = c.hsvSaturationF()
+                v = c.valueF()
+                if v < 0.20 or v > 0.95 or s < 0.15:
+                    continue
+                score = (s * 1.6) + (1.0 - abs(v - 0.65))
+                if score > best_score:
+                    best_score = score
+                    best_color = c
+        return best_color
+    except Exception as e:
+        log.debug("Image dominant color extraction failed: %s", e)
+        return None
+
+
+def _detect_linux_wallpaper_path() -> str | None:
+    """Detect active desktop wallpaper image path across Hyprland, Sway, tiling WMs and DEs."""
+    try:
+        # 1. Quickshell generated wallpaper path
+        qs_path = os.path.expanduser("~/.local/state/quickshell/user/generated/wallpaper/path.txt")
+        if os.path.isfile(qs_path):
+            with open(qs_path, "r", encoding="utf-8") as f:
+                p = f.read().strip()
+                if p and os.path.isfile(p):
+                    return p
+    except Exception:
+        pass
+
+    try:
+        # 2. Hyprlock / Hyprpaper / dots configs
+        for conf in [
+            os.path.expanduser("~/.config/hypr/hyprlock/colors.conf"),
+            os.path.expanduser("~/.config/hypr/hyprlock.conf"),
+            os.path.expanduser("~/.config/hypr/hyprpaper.conf"),
+            os.path.expanduser("~/.config/illogical-impulse/config.json"),
+        ]:
+            if not os.path.isfile(conf):
+                continue
+            with open(conf, "r", encoding="utf-8", errors="ignore") as f:
+                content = f.read()
+            m = re.search(r'(?:\$background_image|path|wallpaper)\s*=\s*(?:[a-zA-Z0-9_\-]+,\s*)?([^\s"\'#;]+)', content)
+            if m:
+                path = os.path.expanduser(m.group(1).strip())
+                if os.path.isfile(path):
+                    return path
+            if conf.endswith(".json"):
+                try:
+                    jd = json.loads(content)
+                    wp = jd.get("wallpaper") or jd.get("wallpaper_path") or jd.get("background")
+                    if wp and isinstance(wp, str) and os.path.isfile(os.path.expanduser(wp)):
+                        return os.path.expanduser(wp)
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+    try:
+        # 3. CLI wallpaper managers
+        if shutil.which("hyprctl"):
+            res = subprocess.run(["hyprctl", "hyprpaper", "listactive"], capture_output=True, text=True, timeout=0.5)
+            if res.returncode == 0:
+                for line in res.stdout.splitlines():
+                    if "=" in line:
+                        p = line.split("=", 1)[1].strip()
+                        if p and os.path.isfile(p):
+                            return p
+        if shutil.which("swww"):
+            res = subprocess.run(["swww", "query"], capture_output=True, text=True, timeout=0.5)
+            if res.returncode == 0:
+                m = re.search(r'image:\s*([^\s]+)', res.stdout)
+                if m and os.path.isfile(m.group(1)):
+                    return m.group(1)
+        fehbg = os.path.expanduser("~/.fehbg")
+        if os.path.isfile(fehbg):
+            with open(fehbg, "r", encoding="utf-8", errors="ignore") as f:
+                feh_content = f.read()
+            m = re.search(r"'(.*?)'|\"(.*?)\"", feh_content)
+            if m:
+                p = os.path.expanduser((m.group(1) or m.group(2) or "").strip())
+                if p and os.path.isfile(p):
+                    return p
+    except Exception:
+        pass
+
+    return None
+
+
+def get_linux_wallpaper_accent_color() -> QColor | None:
+    """Extract accent color from desktop wallpaper or environment tools on Linux.
+
+    Supports:
+    - Hyprland / Quickshell / Matugen state files (color.txt, colors.json)
+    - Pywal / Wpgtk (~/.cache/wal/colors.json)
+    - Matugen extraction from active wallpaper image
+    - Pure QImage dominant color analysis
+    """
+    # 1. Quickshell generated hex
+    qs_txt = os.path.expanduser("~/.local/state/quickshell/user/generated/color.txt")
+    if os.path.isfile(qs_txt):
+        try:
+            with open(qs_txt, "r", encoding="utf-8") as f:
+                c = f.read().strip()
+                if c.startswith("#") and len(c) in (4, 7):
+                    qc = QColor(c)
+                    if qc.isValid():
+                        return qc
+        except Exception:
+            pass
+
+    # 2. Quickshell generated colors.json
+    qs_json = os.path.expanduser("~/.local/state/quickshell/user/generated/colors.json")
+    if os.path.isfile(qs_json):
+        try:
+            with open(qs_json, "r", encoding="utf-8") as f:
+                d = json.load(f)
+                c = d.get("primary") or d.get("primary_container")
+                if c and isinstance(c, str):
+                    qc = QColor(c)
+                    if qc.isValid():
+                        return qc
+        except Exception:
+            pass
+
+    # 3. Pywal cache
+    wal_json = os.path.expanduser("~/.cache/wal/colors.json")
+    if os.path.isfile(wal_json):
+        try:
+            with open(wal_json, "r", encoding="utf-8") as f:
+                d = json.load(f)
+                c = d.get("colors", {}).get("color1")
+                if c and isinstance(c, str):
+                    qc = QColor(c)
+                    if qc.isValid():
+                        return qc
+        except Exception:
+            pass
+
+    # 4. Wallpaper image detection
+    wp_path = _detect_linux_wallpaper_path()
+    if wp_path:
+        # 4a. Matugen CLI if available
+        matugen_bin = shutil.which("matugen") or ("/usr/sbin/matugen" if os.path.isfile("/usr/sbin/matugen") else None)
+        if matugen_bin:
+            try:
+                res = subprocess.run(
+                    [matugen_bin, "image", wp_path, "--dry-run", "-j", "hex", "--source-color-index", "0"],
+                    capture_output=True, text=True, timeout=1.5
+                )
+                if res.returncode == 0:
+                    d = json.loads(res.stdout)
+                    colors = d.get("colors", {})
+                    p_info = colors.get("primary", {})
+                    c_hex = None
+                    if isinstance(p_info, dict):
+                        c_hex = p_info.get("dark", {}).get("color") or p_info.get("default", {}).get("color")
+                    elif isinstance(p_info, str):
+                        c_hex = p_info
+                    if c_hex and isinstance(c_hex, str):
+                        qc = QColor(c_hex)
+                        if qc.isValid():
+                            return qc
+            except Exception as e:
+                log.debug("Matugen extraction failed: %s", e)
+
+        # 4b. Pure QImage dominant color
+        dom = _extract_dominant_color_from_image(wp_path)
+        if dom and dom.isValid():
+            return dom
+
+    return None
+
+
 class M3Theme:
     """Material 3 (Material You) Theme Manager."""
 
@@ -310,6 +499,10 @@ class M3Theme:
         """Read native Linux Color Scheme preference from XDG Desktop Portal."""
         return get_portal_color_scheme(bus=bus)
 
+    def _get_linux_wallpaper_accent_color(self) -> QColor | None:
+        """Read native Linux Wallpaper Accent Color from desktop/tiling environment."""
+        return get_linux_wallpaper_accent_color()
+
     def apply_theme(self, preset_key: str = "dynamic", seed=None):
         """Apply a preset or derive a seed from the system accent color."""
         self.preset_key = preset_key
@@ -333,9 +526,15 @@ class M3Theme:
                 return
 
         if sys.platform.startswith("linux"):
-            accent = self._get_linux_portal_accent_color()
+            portal_accent = self._get_linux_portal_accent_color()
+            if portal_accent:
+                log.info("Applying dynamic theme from Linux XDG portal accent color: %s", portal_accent.name())
+                self.generate_palette(portal_accent)
+                return
+
+            accent = self._get_linux_wallpaper_accent_color()
             if accent:
-                log.info("Applying dynamic theme from Linux XDG portal accent color: %s", accent.name())
+                log.info("Applying dynamic theme from Linux wallpaper accent color: %s", accent.name())
                 self.generate_palette(accent)
                 return
 

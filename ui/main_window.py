@@ -282,7 +282,33 @@ class RoundedWindow(QWidget):
     @Slot(object)
     def _on_theme_frame(self, tokens):
         apply_theme_tokens(self.theme, tokens)
-        self.apply_theme_styles(refresh=False)
+        self.apply_theme_fast()
+
+    def apply_theme_fast(self):
+        """Ultra-fast (<1ms) visual styling for intermediate theme transition frames.
+
+        Avoids full QWidget tree repolishing (app.setStyleSheet) and expensive
+        multi-screen CSS recalculations during animation ticks.
+        """
+        self.container.setStyleSheet(
+            f"QFrame#rootContainer {{ background-color: {self.theme.surface}; border-radius: 32px; border: none; outline: none; }}"
+        )
+        if hasattr(self, "header_bar") and self.header_bar:
+            if hasattr(self.header_bar, "apply_theme_fast"):
+                self.header_bar.apply_theme_fast(self.theme)
+            else:
+                self.header_bar.apply_theme(self.theme)
+        if hasattr(self, "taskbar") and self.taskbar:
+            self.taskbar.apply_theme(self.theme)
+        if hasattr(self, "bottom_fade") and self.bottom_fade:
+            self.bottom_fade.theme = self.theme
+            self.bottom_fade.update()
+
+        cur = self.screen_stack.currentWidget()
+        if cur is self.screen_settings and hasattr(self.screen_settings, "apply_theme_fast"):
+            self.screen_settings.apply_theme_fast(self.theme)
+        elif cur is self.screen_main and hasattr(self.screen_main, "apply_theme_fast"):
+            self.screen_main.apply_theme_fast(self.theme)
 
     @Slot()
     def _on_theme_transition_finished(self):

@@ -110,25 +110,25 @@ class TaskbarCapsule(QWidget):
         self._search_progress = p
         width = int(round(self._NORMAL_WIDTH + (self._SEARCH_WIDTH - self._NORMAL_WIDTH) * p))
         self.setFixedWidth(width)
-        # Keep the content's right edge on the capsule's right edge so it slides
-        # out from the search button slot and is smoothly revealed while the capsule grows.
-        self.search_widget.setGeometry(width - self._SEARCH_WIDTH, 0, self._SEARCH_WIDTH, 64)
+        self.search_widget.setGeometry(0, 0, width, 64)
 
         # Staggered cross-fade: icons fade out completely by _FADE_SPLIT (0.35)
         # and search content fades in only after _FADE_SPLIT. They NEVER overlap.
         if p <= self._FADE_SPLIT:
             search_op = 0.0
-            show_search = False
         else:
             search_op = (p - self._FADE_SPLIT) / (1.0 - self._FADE_SPLIT)
-            show_search = True
 
         if hasattr(self, "search_opacity_effect"):
             self.search_opacity_effect.setOpacity(search_op)
-        if show_search:
-            self.search_widget.show()
-        else:
-            self.search_widget.hide()
+
+        if p > self._FADE_SPLIT:
+            if self.search_widget.isHidden():
+                self.search_widget.show()
+        elif p <= 0.001:
+            if not self.search_widget.isHidden():
+                self.search_widget.hide()
+
         self.update()
         self.searchProgressChanged.emit(p)
 
@@ -161,6 +161,8 @@ class TaskbarCapsule(QWidget):
             self.search_input.clear()
 
         if animated:
+            if self._search_open:
+                self.search_widget.show()
             self._search_anim.stop()
             self._search_anim.setStartValue(self._search_progress)
             self._search_anim.setEndValue(target)
@@ -169,12 +171,16 @@ class TaskbarCapsule(QWidget):
             self._search_anim.stop()
             self.set_search_progress(target)
             if self._search_open:
+                self.search_widget.show()
                 self.search_input.setFocus()
+            else:
+                self.search_widget.hide()
 
     def _on_search_anim_finished(self):
         if self._search_open:
             self.search_input.setFocus()
         else:
+            self.search_widget.hide()
             self.search_input.clear()
 
     def _on_clear_clicked(self):

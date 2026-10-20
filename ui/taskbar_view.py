@@ -160,6 +160,8 @@ class TaskbarView(QWidget):
             self.search_btn.setVisible(True)
             self.search_btn.set_anim_width(self._SEARCH_BTN_WIDTH)
             self.search_btn.set_anim_opacity(1.0)
+        else:
+            self.search_btn.setVisible(True)
         self.capsule.set_search_mode(open_, animated=animated)
         self.fab.set_close_mode(open_)
         self.searchOpenChanged.emit(open_)

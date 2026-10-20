@@ -1329,6 +1329,28 @@ class SettingsScreen(QWidget):
         pal.setColor(QPalette.PlaceholderText, QColor(color))
         edit.setPalette(pal)
 
+    def apply_theme_fast(self, theme):
+        """Fast surface and title update during intermediate transition ticks."""
+        self.theme = theme
+        text_hex = getattr(theme, "on_surface", "#E6E0E9")
+        surface_hex = getattr(theme, "surface_container", getattr(theme, "surface", "#1A1624"))
+        surface_high = getattr(theme, "surface_container_high", "#241F32")
+
+        for card in [
+            getattr(self, "card_appearance", None),
+            getattr(self, "card_connection", None),
+            getattr(self, "card_ping", None),
+            getattr(self, "card_subs", None),
+            getattr(self, "card_system", None),
+        ]:
+            if card is not None and card.isVisible():
+                card.setStyleSheet(f"background-color: {surface_hex}; border-radius: 20px; border: 1px solid rgba(255, 255, 255, 0.08);")
+
+        if hasattr(self, "title_label") and self.title_label:
+            self.title_label.setStyleSheet(f"color: {text_hex}; font-size: 20px; font-weight: bold; background: transparent;")
+        if hasattr(self, "btn_back") and self.btn_back:
+            self.btn_back.setStyleSheet(f"background-color: {surface_high}; color: {text_hex}; border: none; border-radius: 18px; font-size: 18px; font-weight: bold;")
+
     def apply_theme(self, theme):
         self.theme = theme
         accent_hex = getattr(theme, "primary", "#D0BCFF")

@@ -292,11 +292,12 @@ def test_capsule_search_progress_sliding_and_clipping(qapp, theme):
     assert not capsule.search_widget.isVisible()
     assert capsule.search_opacity_effect.opacity() == 0.0
 
-    # At p = 0.5: width is 217, search_widget x is width - 250 = -33, search fades in
+    # At p = 0.5: width is 217, search_widget anchored at 0, search fades in
     capsule.set_search_progress(0.5)
     expected_w = int(round(184 + (250 - 184) * 0.5))
     assert capsule.width() == expected_w
-    assert capsule.search_widget.x() == expected_w - 250
+    assert capsule.search_widget.x() == 0
+    assert capsule.search_widget.width() == expected_w
     assert not capsule.search_widget.isHidden()
     assert capsule.search_opacity_effect.opacity() == pytest.approx((0.5 - 0.35) / 0.65)
 

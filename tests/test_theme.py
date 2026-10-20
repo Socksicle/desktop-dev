@@ -178,7 +178,18 @@ class XDGPortalThemeTest(unittest.TestCase):
 
     @patch("sys.platform", "linux")
     @patch("utils.theme.M3Theme._get_linux_portal_accent_color", return_value=None)
-    def test_linux_dynamic_fallback_to_lavender(self, mock_portal):
+    @patch("utils.theme.M3Theme._get_linux_wallpaper_accent_color")
+    def test_linux_dynamic_applies_wallpaper_accent(self, mock_wallpaper, mock_portal):
+        mock_wallpaper.return_value = QColor("#C4BB8A")
+        theme = M3Theme(preset_key="dynamic")
+        self.assertEqual(theme.preset_key, "dynamic")
+        self.assertTrue(theme.primary.startswith("#"))
+        mock_wallpaper.assert_called()
+
+    @patch("sys.platform", "linux")
+    @patch("utils.theme.M3Theme._get_linux_portal_accent_color", return_value=None)
+    @patch("utils.theme.M3Theme._get_linux_wallpaper_accent_color", return_value=None)
+    def test_linux_dynamic_fallback_to_lavender(self, mock_wallpaper, mock_portal):
         theme = M3Theme(preset_key="dynamic")
         self.assertEqual(theme.preset_key, "dynamic")
         self.assertEqual(theme.primary, M3Theme(preset_key="lavender").primary)
