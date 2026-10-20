@@ -991,6 +991,7 @@ class SettingsScreen(QWidget):
 
     def _add_toggle_row(self, parent_layout: QVBoxLayout, title: str, subtitle: str, checked: bool, visible: bool = True) -> AnimatedToggleSwitch:
         row_widget = QWidget()
+        row_widget.setStyleSheet("border: none; background: transparent;")
         row = QHBoxLayout(row_widget)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(12)
@@ -998,13 +999,13 @@ class SettingsScreen(QWidget):
         lbl_box.setSpacing(2)
 
         t_lbl = QLabel(title)
-        t_lbl.setStyleSheet("font-size: 13.5px; font-weight: bold; background: transparent;")
+        t_lbl.setStyleSheet("font-size: 13.5px; font-weight: bold; background: transparent; border: none;")
         t_lbl.setWordWrap(True)
         lbl_box.addWidget(t_lbl)
 
         if subtitle:
             s_lbl = QLabel(subtitle)
-            s_lbl.setStyleSheet("font-size: 11px; color: #938F99; background: transparent;")
+            s_lbl.setStyleSheet("font-size: 11px; color: #938F99; background: transparent; border: none;")
             s_lbl.setWordWrap(True)
             lbl_box.addWidget(s_lbl)
 
@@ -1344,10 +1345,10 @@ class SettingsScreen(QWidget):
             getattr(self, "card_system", None),
         ]:
             if card is not None and card.isVisible():
-                card.setStyleSheet(f"background-color: {surface_hex}; border-radius: 20px; border: 1px solid rgba(255, 255, 255, 0.08);")
+                card.setStyleSheet(f"QFrame#settingsCard {{ background-color: {surface_hex}; }}")
 
         if hasattr(self, "title_label") and self.title_label:
-            self.title_label.setStyleSheet(f"color: {text_hex}; font-size: 20px; font-weight: bold; background: transparent;")
+            self.title_label.setStyleSheet(f"color: {text_hex}; font-size: 20px; font-weight: bold; background: transparent; border: none;")
         if hasattr(self, "btn_back") and self.btn_back:
             self.btn_back.setStyleSheet(f"background-color: {surface_high}; color: {text_hex}; border: none; border-radius: 18px; font-size: 18px; font-weight: bold;")
 
@@ -1360,7 +1361,20 @@ class SettingsScreen(QWidget):
         text_hex = getattr(theme, "on_surface", "#E6E0E9")
         muted_hex = getattr(theme, "outline", "#938F99")
 
+        for card in [
+            getattr(self, "card_appearance", None),
+            getattr(self, "card_connection", None),
+            getattr(self, "card_ping", None),
+            getattr(self, "card_subs", None),
+            getattr(self, "card_system", None),
+        ]:
+            if card is not None:
+                card.setStyleSheet("")
+
         card_qss = f"""
+            QWidget {{
+                border: none;
+            }}
             QFrame#hubContainer {{
                 background-color: transparent;
                 border: none;
@@ -1372,6 +1386,8 @@ class SettingsScreen(QWidget):
             }}
             QLabel {{
                 color: {text_hex};
+                border: none;
+                background: transparent;
             }}
             QLabel#subSectionLabel {{
                 color: {muted_hex};

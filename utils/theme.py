@@ -438,6 +438,37 @@ def get_linux_wallpaper_accent_color() -> QColor | None:
     return None
 
 
+def get_linux_desktop_tokens() -> dict | None:
+    """Read pre-generated Material 3 tokens directly from desktop environment files.
+
+    Used by Hyprland/Quickshell/Matugen where exact dark tokens are generated
+    with balanced contrast and neutral surfaces matching the system shell.
+    """
+    qs_json = os.path.expanduser("~/.local/state/quickshell/user/generated/colors.json")
+    if os.path.isfile(qs_json):
+        try:
+            with open(qs_json, "r", encoding="utf-8") as f:
+                d = json.load(f)
+            tokens = {}
+            for k in [
+                "primary", "on_primary", "primary_container", "on_primary_container",
+                "secondary", "on_secondary", "secondary_container", "on_secondary_container",
+                "tertiary", "on_tertiary", "tertiary_container", "on_tertiary_container",
+                "surface", "surface_dim", "surface_bright", "surface_container_lowest",
+                "surface_container_low", "surface_container", "surface_container_high",
+                "surface_container_highest", "surface_variant", "on_surface", "on_surface_variant",
+                "outline", "outline_variant", "error", "on_error", "error_container", "on_error_container"
+            ]:
+                val = d.get(k)
+                if val and isinstance(val, str) and val.startswith("#"):
+                    tokens[k] = val
+            if "primary" in tokens and "surface" in tokens:
+                return tokens
+        except Exception:
+            pass
+    return None
+
+
 class M3Theme:
     """Material 3 (Material You) Theme Manager."""
 
@@ -503,6 +534,10 @@ class M3Theme:
         """Read native Linux Wallpaper Accent Color from desktop/tiling environment."""
         return get_linux_wallpaper_accent_color()
 
+    def _get_linux_desktop_tokens(self) -> dict | None:
+        """Read native Linux Desktop generated tokens."""
+        return get_linux_desktop_tokens()
+
     def apply_theme(self, preset_key: str = "dynamic", seed=None):
         """Apply a preset or derive a seed from the system accent color."""
         self.preset_key = preset_key
@@ -530,6 +565,13 @@ class M3Theme:
             if portal_accent:
                 log.info("Applying dynamic theme from Linux XDG portal accent color: %s", portal_accent.name())
                 self.generate_palette(portal_accent)
+                return
+
+            desktop_tokens = self._get_linux_desktop_tokens()
+            if desktop_tokens:
+                log.info("Applying dynamic theme from Linux desktop generated tokens")
+                for k, v in desktop_tokens.items():
+                    setattr(self, k, v)
                 return
 
             accent = self._get_linux_wallpaper_accent_color()
@@ -586,8 +628,17 @@ class M3Theme:
             _sanitize_degrees(seed_hue + _TONAL_SPOT_TERTIARY_HUE_SHIFT),
             _TONAL_SPOT_TERTIARY_CHROMA,
         )
-        neutral = (seed_hue, _TONAL_SPOT_NEUTRAL_CHROMA)
-        neutral_variant = (seed_hue, _TONAL_SPOT_NEUTRAL_VARIANT_CHROMA)
+        # For yellow/olive/green hues (40-140 deg in CIELAB), dark neutral tones
+        # with chroma > 3 look like murky swamp mud. Clamp neutral chroma so
+        # dark surfaces remain clean, elegant charcoal with a gentle warm tint.
+        if 40.0 <= seed_hue <= 140.0:
+            neutral_chroma = min(_TONAL_SPOT_NEUTRAL_CHROMA, 2.0)
+            neutral_variant_chroma = min(_TONAL_SPOT_NEUTRAL_VARIANT_CHROMA, 3.5)
+        else:
+            neutral_chroma = _TONAL_SPOT_NEUTRAL_CHROMA
+            neutral_variant_chroma = _TONAL_SPOT_NEUTRAL_VARIANT_CHROMA
+        neutral = (seed_hue, neutral_chroma)
+        neutral_variant = (seed_hue, neutral_variant_chroma)
         error = (_TONAL_SPOT_ERROR_HUE, _TONAL_SPOT_ERROR_CHROMA)
         success = (150.0, 60.0)
         # Keep warning readable as a warm signal color, but pull its hue
