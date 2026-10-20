@@ -298,10 +298,18 @@ class LinuxGrantTunCapabilitiesTest(unittest.TestCase):
     def test_grant_tun_capabilities_failure_when_pkexec_missing(self):
         def _which(x):
             return "/usr/bin/setcap" if x == "setcap" else None
-        with mock.patch("pathlib.Path.is_file", return_value=True), \
-             mock.patch("shutil.which", side_effect=_which):
+        # Only the engine binary exists; the pkexec fallback candidates do not,
+        # otherwise this test would launch a real Polkit prompt on machines
+        # that have /usr/bin/pkexec.
+        def _is_file(path):
+            return str(path) == "/path/to/sing-box"
+        with mock.patch("pathlib.Path.is_file", autospec=True,
+                        side_effect=_is_file), \
+             mock.patch("shutil.which", side_effect=_which), \
+             mock.patch("subprocess.run") as run_mock:
             res = platform_utils.grant_tun_capabilities("/path/to/sing-box")
             self.assertFalse(res)
+            run_mock.assert_not_called()
 
     def test_grant_tun_capabilities_failure_when_binary_missing(self):
         with mock.patch("pathlib.Path.is_file", return_value=False):

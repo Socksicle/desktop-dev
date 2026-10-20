@@ -23,36 +23,40 @@ def test_override_env():
 
 def test_floating_desktops():
     for de in ("KDE", "GNOME", "xfce", "cinnamon", "ubuntu:GNOME"):
-        with mock.patch.dict(
-            os.environ,
-            {
-                "XDG_CURRENT_DESKTOP": de,
-                "XDG_SESSION_DESKTOP": de,
-                "HYPRLAND_INSTANCE_SIGNATURE": "",
-                "SWAYSOCK": "",
-                "I3SOCK": "",
-            },
-            clear=True,
-        ):
+        with mock.patch("utils.window_utils.platform_name", return_value="x11"), \
+                mock.patch.dict(
+                    os.environ,
+                    {
+                        "XDG_CURRENT_DESKTOP": de,
+                        "XDG_SESSION_DESKTOP": de,
+                        "HYPRLAND_INSTANCE_SIGNATURE": "",
+                        "SWAYSOCK": "",
+                        "I3SOCK": "",
+                    },
+                    clear=True,
+                ):
             assert is_tiling_wm() is False, f"Failed for {de}"
 
 
 def test_tiling_desktops():
     for wm in ("Hyprland", "sway", "i3", "bspwm", "river"):
-        with mock.patch.dict(
-            os.environ,
-            {
-                "XDG_CURRENT_DESKTOP": wm,
-                "XDG_SESSION_DESKTOP": wm,
-            },
-            clear=True,
-        ):
+        with mock.patch("utils.window_utils.platform_name", return_value="x11"), \
+                mock.patch.dict(
+                    os.environ,
+                    {
+                        "XDG_CURRENT_DESKTOP": wm,
+                        "XDG_SESSION_DESKTOP": wm,
+                    },
+                    clear=True,
+                ):
             assert is_tiling_wm() is True, f"Failed for {wm}"
 
 
 def test_configure_main_window_tiling(qapp):
     w = QWidget()
-    with mock.patch("utils.window_utils.is_tiling_wm", return_value=True):
+    with mock.patch("utils.window_utils.is_tiling_wm", return_value=True), \
+            mock.patch("utils.window_utils.get_phone_window_size",
+                       return_value=(440, 800)):
         configure_main_window(w, 440, 800)
         assert w.minimumWidth() == 360
         assert w.minimumHeight() == 500

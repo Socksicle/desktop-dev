@@ -199,7 +199,7 @@ class WindowsPathTest(unittest.TestCase):
         self.assertIsInstance(app_inst.native_filter,
                               su.TrayAndPowerFilter)
         app_inst.native_filter.on_taskbar_created()
-        window_inst.tray_icon.show.assert_called_once_with()
+        window_inst.tray_manager.show.assert_called_once_with()
         app_inst.native_filter.on_resume()
         window_inst.reconnect_after_resume.assert_called_once_with()
 
