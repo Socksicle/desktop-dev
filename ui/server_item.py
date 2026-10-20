@@ -31,11 +31,22 @@ class AnimatedRadioButton(QRadioButton):
         self._bg_anim.setEasingCurve(QEasingCurve.OutCubic)
 
         self._actions_width = 170
-        self._font_normal = QFont("Segoe UI, Arial, Noto Color Emoji", 9)
-        self._font_bold = QFont("Segoe UI, Arial, Noto Color Emoji", 9)
+        self._font_normal = QFont()
+        self._font_normal.setFamilies(["Segoe UI", "Noto Sans", "Liberation Sans", "Arial", "Noto Color Emoji"])
+        self._font_normal.setPointSize(9)
+
+        self._font_bold = QFont()
+        self._font_bold.setFamilies(["Segoe UI", "Noto Sans", "Liberation Sans", "Arial", "Noto Color Emoji"])
+        self._font_bold.setPointSize(9)
         self._font_bold.setWeight(QFont.DemiBold)
-        self._font_sub = QFont("Segoe UI, Arial", 8)
-        self._font_flag = QFont("Segoe UI Emoji, Noto Color Emoji", 11)
+
+        self._font_sub = QFont()
+        self._font_sub.setFamilies(["Segoe UI", "Noto Sans", "Liberation Sans", "Arial"])
+        self._font_sub.setPointSize(8)
+
+        self._font_flag = QFont()
+        self._font_flag.setFamilies(["Segoe UI Emoji", "Noto Color Emoji"])
+        self._font_flag.setPointSize(11)
 
         self.flag_emoji = "🌐"
         self.host_text = ""
