@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 from PySide6.QtGui import QColor
 
-from utils.theme import M3Theme
+from utils.theme import M3Theme, _rgb_to_lch
 
 
 class M3ThemeTest(unittest.TestCase):
@@ -38,6 +38,16 @@ class M3ThemeTest(unittest.TestCase):
         self.assertTrue(theme.primary.startswith("#"))
         self.assertTrue(theme.on_primary.startswith("#"))
         self.assertTrue(theme.primary_container.startswith("#"))
+
+    def test_warning_hue_tracks_seed_but_stays_amber(self):
+        hues = {
+            key: _rgb_to_lch(QColor(M3Theme(preset_key=key).warning))[2]
+            for key in ("emerald", "lavender", "ocean", "coral")
+        }
+        for hue in hues.values():
+            self.assertGreaterEqual(hue, 60.0)
+            self.assertLessEqual(hue, 110.0)
+        self.assertGreater(hues["emerald"], hues["lavender"])
 
     def test_button_styles(self):
         theme = M3Theme(preset_key="ocean")

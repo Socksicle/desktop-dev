@@ -523,7 +523,7 @@ class ServerItem(QFrame):
     def set_ping(self, ms):
         self.stop_ping_animation()
         self._last_ping_ms = ms
-        ok_color = getattr(self.theme, "success", "#4CAF50")
+        ok_color = getattr(self.theme, "primary", "#D0BCFF")
         warn_color = getattr(self.theme, "warning", "#FFC107")
         err_color = getattr(self.theme, "error", "#F44336")
 

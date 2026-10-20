@@ -71,8 +71,9 @@ class CardActiveServer(QFrame):
         badges_layout.addWidget(self.ping_bars)
 
         self.ping_label = QLabel("-")
+        muted = getattr(self.theme, "on_surface_variant", "#CAC4D0")
         self.ping_label.setStyleSheet(
-            "font-size: 12px; font-weight: bold; color: #4CAF50; background: transparent;")
+            f"font-size: 12px; font-weight: bold; color: {muted}; background: transparent;")
         badges_layout.addWidget(self.ping_label)
         self._update_ping_visibility()
 
@@ -150,8 +151,7 @@ class CardActiveServer(QFrame):
         """)
 
         self.ping_bars.apply_theme(theme)
-        if self._last_ms is not None:
-            self.set_latency(self._last_ms)
+        self.set_latency(self._last_ms)
 
     def set_server(self, server: dict | None):
         if not server:
@@ -193,9 +193,10 @@ class CardActiveServer(QFrame):
 
     def set_latency(self, ms: float | None):
         theme = self.theme
-        ok_hex = getattr(theme, "success", "#4CAF50")
+        ok_hex = getattr(theme, "primary", "#D0BCFF")
         warn_hex = getattr(theme, "warning", "#FFC107")
         poor_hex = getattr(theme, "error", "#F44336")
+        muted_hex = getattr(theme, "on_surface_variant", "#CAC4D0")
 
         self._last_ms = ms
         self._update_ping_visibility()
@@ -203,7 +204,7 @@ class CardActiveServer(QFrame):
         if ms is None or ms == 0:
             self.ping_label.setText("-")
             self.ping_label.setStyleSheet(
-                f"font-size: 12px; font-weight: bold; color: {ok_hex}; background: transparent;")
+                f"font-size: 12px; font-weight: bold; color: {muted_hex}; background: transparent;")
             self.ping_bars.set_level(0)
             return
 

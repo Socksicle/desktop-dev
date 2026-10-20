@@ -1,7 +1,7 @@
 """Unit tests for SettingsScreen Material 3 mobile hub architecture and ping display modes."""
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QKeyEvent
+from PySide6.QtGui import QColor, QKeyEvent
 
 from ui.screen_settings import SettingsScreen
 from ui.server_item import ServerItem
@@ -175,6 +175,17 @@ def test_card_active_server_ping_display_modes():
     card0.set_ping_display_mode(1)
     assert card0.ping_label.isHidden() is True
     assert card0.ping_bars.isHidden() is False
+
+
+def test_card_active_ping_uses_accent_color():
+    from ui.card_active_server import CardActiveServer
+
+    theme = M3Theme(preset_key="emerald")
+    card = CardActiveServer(theme=theme, ping_display_mode=2)
+    card.set_latency(65.0)
+
+    assert theme.primary in card.ping_label.styleSheet()
+    assert card.ping_bars._active_color.name() == QColor(theme.primary).name()
 
 
 def test_engine_combo_lists_only_available_engines():

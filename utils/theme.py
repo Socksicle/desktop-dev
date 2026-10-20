@@ -131,9 +131,18 @@ _TONAL_SPOT_NEUTRAL_VARIANT_CHROMA = 8.0
 _TONAL_SPOT_ERROR_HUE = 25.0
 _TONAL_SPOT_ERROR_CHROMA = 84.0
 
+_STATUS_WARNING_HUE = 85.0
+_STATUS_HUE_HARMONIZE_DEG = 15.0
+
 
 def _sanitize_degrees(degrees: float) -> float:
     return degrees % 360.0
+
+
+def _harmonize_hue(hue: float, target_hue: float, max_shift: float) -> float:
+    """Rotate ``hue`` toward ``target_hue`` by at most ``max_shift`` degrees."""
+    delta = _sanitize_degrees(target_hue - hue + 180.0) - 180.0
+    return _sanitize_degrees(hue + max(-max_shift, min(max_shift, delta)))
 
 
 def _coerce_seed(seed) -> QColor | None:
@@ -368,10 +377,10 @@ class M3Theme:
     def generate_palette(self, seed: QColor):
         """Generate a Material 3 (SPEC_2025, tonal-spot) dark palette.
 
-        Every palette keeps the seed hue, so the whole theme stays in one
-        hue family with rich, non-washed-out chroma.
+        Accent palettes keep the seed hue, so the theme stays in one hue
+        family; status colors stay recognizable but lean toward that hue.
         """
-        _, _, seed_hue = _rgb_to_lch(seed)
+        _, seed_chroma, seed_hue = _rgb_to_lch(seed)
         primary = (seed_hue, _TONAL_SPOT_PRIMARY_CHROMA)
         secondary = (seed_hue, _TONAL_SPOT_SECONDARY_CHROMA)
         tertiary = (
@@ -382,7 +391,15 @@ class M3Theme:
         neutral_variant = (seed_hue, _TONAL_SPOT_NEUTRAL_VARIANT_CHROMA)
         error = (_TONAL_SPOT_ERROR_HUE, _TONAL_SPOT_ERROR_CHROMA)
         success = (150.0, 60.0)
-        warning = (85.0, 65.0)
+        # Keep warning readable as a warm signal color, but pull its hue
+        # toward the seed so it belongs to the active palette (M3 custom
+        # color harmonization, bounded to preserve the warning meaning).
+        warning_hue = (
+            _harmonize_hue(_STATUS_WARNING_HUE, seed_hue, _STATUS_HUE_HARMONIZE_DEG)
+            if seed_chroma >= 8.0
+            else _STATUS_WARNING_HUE
+        )
+        warning = (warning_hue, 65.0)
 
         def tone(palette: tuple[float, float], level: float) -> str:
             return _palette_tone(palette[0], palette[1], level).name()

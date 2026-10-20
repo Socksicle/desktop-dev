@@ -1,7 +1,7 @@
 """Tests for ServerListPanel and AnimatedRadioButton optimizations."""
 import pytest
 from unittest.mock import MagicMock
-from PySide6.QtGui import QFont
+from PySide6.QtGui import QColor, QFont
 
 from ui.server_list_panel import ServerListPanel
 from ui.server_item import ServerItem, AnimatedRadioButton
@@ -65,20 +65,23 @@ def test_ping_threshold_colors():
     theme = M3Theme()
     item = ServerItem("Test", Server(name="Test", host="1.1.1.1", port=443), theme)
 
-    # Good (< 150ms) -> success color
+    # Good (< 150ms) -> accent color
     item.set_ping(120.0)
     assert item.ping_label.text() == "120ms"
-    assert theme.success in item.ping_label.styleSheet()
+    assert theme.primary in item.ping_label.styleSheet()
+    assert item.ping_bars._active_color.name() == QColor(theme.primary).name()
 
     # Medium (150-300ms) -> warning color
     item.set_ping(200.0)
     assert item.ping_label.text() == "200ms"
     assert theme.warning in item.ping_label.styleSheet()
+    assert item.ping_bars._active_color.name() == QColor(theme.warning).name()
 
     # Poor (>= 300ms) -> error color
     item.set_ping(350.0)
     assert item.ping_label.text() == "350ms"
     assert theme.error in item.ping_label.styleSheet()
+    assert item.ping_bars._active_color.name() == QColor(theme.error).name()
 
     # Failed (< 0) -> "н/в" and error color
     item.set_ping(-1.0)
