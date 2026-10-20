@@ -5,11 +5,18 @@ from PySide6.QtTest import QTest
 from utils.theme import M3Theme
 from ui.screen_about import (
     ScreenAbout, CONTRIBUTORS,
-    get_real_app_version, get_real_device_name,
+    get_real_app_version,
     get_real_core_engine, get_real_os_version, get_real_hwid
 )
+from utils.platform_utils import get_real_device_name
 from ui.blob_avatar_view import BlobAvatarView
 from ui.legal_dialog import LegalDialog, load_legal_text
+
+
+def test_device_name_uses_hostname_only(monkeypatch):
+    monkeypatch.setattr("utils.platform_utils.is_windows", lambda: False)
+    monkeypatch.setattr("utils.platform_utils.socket.gethostname", lambda: "test-host")
+    assert get_real_device_name() == "test-host"
 
 
 def test_real_data_retrieval_functions():

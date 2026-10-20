@@ -10,6 +10,7 @@ import os
 import platform
 import re
 import shlex
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -63,6 +64,21 @@ def get_socksicle_user_agent() -> str:
     ver = get_real_app_version()
     os_name = "windows" if is_windows() else ("linux" if is_linux() else sys.platform.lower())
     return f"socksicle/{ver}/{os_name}"
+
+
+def get_real_device_name() -> str:
+    """Return the local device name without reading BIOS or DMI identifiers.
+
+    DMI product names often expose the motherboard model, so the hostname is
+    the only source used here.
+    """
+    try:
+        name = os.environ.get("COMPUTERNAME") if is_windows() else ""
+        name = (name or socket.gethostname() or platform.node()).strip()
+    except OSError as e:
+        log.debug("Device name probe failed: %s", e)
+        return "PC"
+    return name or "PC"
 
 
 def get_config_dir() -> Path:

@@ -3,7 +3,6 @@ import logging
 import os
 import platform
 import re
-import socket
 import subprocess
 import sys
 import threading
@@ -20,7 +19,9 @@ from PySide6.QtGui import QFont, QPainter, QPixmap, QColor, QPainterPath, QGuiAp
 
 from utils.icons import icon as _theme_icon
 from utils.i18n import tr
-from utils.platform_utils import get_app_dir, get_real_app_version, get_socksicle_user_agent
+from utils.platform_utils import (
+    get_app_dir, get_real_app_version, get_real_device_name, get_socksicle_user_agent,
+)
 from utils.subscription_store import get_installation_id
 from utils.twinsock import VERSION as TWSCORE_VERSION
 from .blob_avatar_view import BlobAvatarView
@@ -29,60 +30,6 @@ from .m3_scroll_area import M3ScrollArea
 
 
 log = logging.getLogger("about")
-
-
-def get_real_device_name() -> str:
-    """Retrieve actual hardware manufacturer and model or host/motherboard name."""
-    generic_placeholders = {
-        "system manufacturer", "to be filled by o.e.m.", "system product name",
-        "chassis manufacturer", "default string", "unknown", "none"
-    }
-
-    if sys.platform == "win32":
-        try:
-            import winreg
-            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\BIOS") as k:
-                mfr, _ = winreg.QueryValueEx(k, "SystemManufacturer")
-                prod, _ = winreg.QueryValueEx(k, "SystemProductName")
-                board, _ = winreg.QueryValueEx(k, "BaseBoardProduct")
-
-                mfr = str(mfr).strip()
-                prod = str(prod).strip()
-                board = str(board).strip()
-
-                mfr_valid = mfr and mfr.lower() not in generic_placeholders
-                prod_valid = prod and prod.lower() not in generic_placeholders
-                board_valid = board and board.lower() not in generic_placeholders
-
-                if mfr_valid and prod_valid:
-                    if prod.lower().startswith(mfr.lower()):
-                        return prod
-                    return f"{mfr} {prod}"
-                if prod_valid:
-                    return prod
-                if board_valid:
-                    host = os.environ.get("COMPUTERNAME") or socket.gethostname()
-                    return f"{host} ({board})"
-        except (OSError, AttributeError, ValueError) as e:
-            log.debug("Windows device name probe failed: %s", e)
-
-    elif sys.platform.startswith("linux"):
-        try:
-            p_vendor = Path("/sys/class/dmi/id/sys_vendor")
-            p_name = Path("/sys/class/dmi/id/product_name")
-            if p_name.is_file():
-                prod = p_name.read_text(encoding="utf-8").strip()
-                vendor = p_vendor.read_text(encoding="utf-8").strip() if p_vendor.is_file() else ""
-                if vendor and vendor.lower() not in generic_placeholders and prod and prod.lower() not in generic_placeholders:
-                    if prod.lower().startswith(vendor.lower()):
-                        return prod
-                    return f"{vendor} {prod}"
-                if prod and prod.lower() not in generic_placeholders:
-                    return prod
-        except (OSError, ValueError, UnicodeDecodeError) as e:
-            log.debug("Linux device name probe failed: %s", e)
-
-    return os.environ.get("COMPUTERNAME") or socket.gethostname() or platform.node() or "PC"
 
 
 @functools.lru_cache(maxsize=8)
