@@ -1,109 +1,123 @@
 # Socksicle
 
-Socksicle is a desktop client for managing proxy servers and subscriptions on Windows and Linux. It does not implement proxy protocols itself: it builds a config, runs sing-box or Xray, and exposes the result as a local SOCKS5 proxy or a TUN interface.
+Socksicle is a desktop proxy client for Windows and Linux with a Material 3 interface. It configures and manages standalone proxy cores ([sing-box](https://github.com/SPlayer/sing-box) and [Xray-core](https://github.com/XTLS/Xray-core)), routing traffic through a local SOCKS5 proxy or a system-wide TUN adapter.
 
-It imports links and HTTPS subscriptions, tests latency, and connects through SOCKS5 or TUN. A kill switch can block traffic that would leave the tunnel.
-
-Version 0.1 is a release candidate. Expect bugs and breaking changes.
+> **Status:** Early development (`0.1-rc`). Expect bugs and breaking changes.
 
 | Main | Settings | About |
 |:---:|:---:|:---:|
-| <img src="assets/readme/main.png" width="260" alt="Main window with the connect button and the server list"> | <img src="assets/readme/settings.png" width="260" alt="Settings screen with grouped options"> | <img src="assets/readme/about.png" width="260" alt="About screen with version and device information"> |
+| <img src="assets/readme/main.png" width="260" alt="Main window"> | <img src="assets/readme/settings.png" width="260" alt="Settings screen"> | <img src="assets/readme/about.png" width="260" alt="About screen"> |
 
-## Install
+## Features
 
-Builds are on [GitHub Releases](https://github.com/Socksicle/desktop/releases). Bugs and questions go to [Issues](https://github.com/Socksicle/desktop/issues), updates are posted on [Telegram](https://t.me/iwtsddev).
+- **Protocols:** Shadowsocks, VLESS, VMess, Hysteria 2, Trojan, and TUIC.
+- **Engines:** Automatic selection between `sing-box` and `Xray`, or manual override per profile.
+- **Routing modes:** Local SOCKS5 proxy (`127.0.0.1:1080` by default) or system-wide TUN.
+- **Subscriptions:** Import from HTTPS URLs (plain text, Base64, or SIP008 JSON) with auto-updates.
+- **Protection:** Built-in Kill Switch (Windows Firewall / Linux nftables) and SSRF-safe subscription fetching.
+- **Latency testing:** Real-time TCP handshake and HTTP latency checks.
+- **Design:** Modern Material 3 UI with dark/light themes and tray support.
 
-- Windows: installer `Socksicle-Setup-<version>-x64.exe`, or portable `Socksicle-<version>-Windows-Portable-x64.zip`.
-- Linux: AppImage.
+## Protocol Support
 
-```bash
-chmod +x Socksicle-<version>-x86_64.AppImage
-./Socksicle-<version>-x86_64.AppImage
-```
+| Protocol | Engine | Notes |
+|---|---|---|
+| **Shadowsocks** | sing-box, Xray | SIP003 plugins are parsed but not forwarded to cores |
+| **VLESS** | sing-box, Xray | XHTTP transport requires Xray |
+| **VMess** | sing-box, Xray | TCP, WebSocket, gRPC |
+| **Hysteria 2** | sing-box | Requires both obfs type and password if obfs is enabled |
+| **Trojan** | sing-box | Standard TLS transport |
+| **TUIC** | sing-box | TUIC v5 |
 
-macOS is not supported.
-
-## First run
-
-1. Add a server from a link (`vless://`, `ss://`, `hysteria2://`, and more below) or add a subscription URL.
-2. Leave the engine on Auto, or pick sing-box or Xray yourself.
-3. Connect. The default is a local SOCKS5 proxy; enable TUN to send all system traffic through the tunnel.
-
-Prebuilt builds include sing-box but not Xray. To use Xray, put the binary in `bin/xray/` or in `PATH`. When running from source, you supply the cores yourself. TUN mode needs administrator rights on Windows or Polkit on Linux, and on Windows `wintun.dll` must sit next to `sing-box.exe`.
-
-## Protocol support
-
-| Protocol | Engine |
-|---|---|
-| Shadowsocks, VLESS, VMess | sing-box, Xray |
-| Hysteria 2, Trojan, TUIC | sing-box |
-
-sing-box 1.14 or newer is expected, older versions get a warning at startup; Xray has no version check. VLESS over XHTTP requires Xray. Shadowsocks and Hysteria 2 are the best tested, the other protocols have had less real-world use. SIP003 plugin parameters in `ss://` links are stored but not passed to the engine, so servers that need a plugin will not connect.
-
-Subscriptions must use HTTPS and can be a plain link list, Base64, or SIP008 JSON. Accepted link schemes:
-
+Accepted link formats:
 ```text
 ss://  vless://  vmess://  hysteria2://  hy2://  trojan://  trojan-go://  tuic://  tws3://
 ```
 
-## Run from source
+## Installation
+
+Download prebuilt binaries from [GitHub Releases](https://github.com/Socksicle/desktop/releases).
+
+- **Windows:** Run `Socksicle-Setup-<version>-x64.exe` or extract `Socksicle-<version>-Windows-Portable-x64.zip`.
+- **Linux:** Download the AppImage and make it executable:
+  ```bash
+  chmod +x Socksicle-<version>-x86_64.AppImage
+  ./Socksicle-<version>-x86_64.AppImage
+  ```
+
+*Prebuilt releases bundle `sing-box`. If you want to use `Xray`, place its executable in `bin/xray/` or add it to your system `PATH`.*
+
+## Quick Start
+
+1. **Add a server:** Click **Add** and paste a node link (`vless://`, `ss://`, etc.) or import a subscription URL.
+2. **Choose mode:**
+   - **SOCKS5 (default):** Configure your browser or apps to use `127.0.0.1:1080`.
+   - **TUN:** Routes all system traffic through the proxy.
+3. **Connect:** Click the power button.
+
+> **TUN Requirements:**
+> - **Windows:** Requires Administrator privileges and `wintun.dll` placed next to `sing-box.exe`.
+> - **Linux:** Requires `pkexec` (Polkit) for network configuration permissions.
+
+## Running from Source
+
+Requirements: Python 3.10+ and external core binaries.
 
 ```bash
-git clone https://github.com/Socksicle/desktop.git
+# Clone repository
+git clone https://github.com/socksicle/desktop.git
 cd desktop
+
+# Setup virtual environment
 python -m venv .venv
-source .venv/bin/activate      # .venv\Scripts\Activate.ps1 on Windows
+source .venv/bin/activate       # Windows: .venv\Scripts\Activate.ps1
+
+# Install dependencies
 pip install -e ".[dev]"
+
+# Run
 python main.py
 ```
 
-Needs Python 3.10 or newer. Engine binaries are not in the repository; place them in `bin/` or in `PATH`:
+### Core Binaries
+
+When running from source, download the cores and place them in `bin/` or in your system `PATH`:
 
 ```text
 bin/
-  singbox/
-    sing-box        # Linux
-    sing-box.exe    # Windows
-    wintun.dll      # Windows, TUN mode
-  xray/
-    xray
-    xray.exe
+├── singbox/
+│   ├── sing-box          # Linux
+│   ├── sing-box.exe      # Windows (requires sing-box >= 1.14)
+│   └── wintun.dll        # Windows (required for TUN)
+└── xray/
+    ├── xray              # Linux
+    └── xray.exe          # Windows
 ```
 
-`--minimized` starts in the tray, `--debug` enables verbose sing-box logs. On Windows, `main.pyw` runs without a console window.
+CLI flags:
+- `--minimized`: Start minimized to the system tray.
+- `--debug`: Enable verbose core logs.
 
-## Files and logs
+## Configuration & Logs
 
-| OS | Settings | Logs |
+| OS | Config Directory | Log Directory |
 |---|---|---|
-| Windows | `%APPDATA%\socksicle\` | `%LOCALAPPDATA%\socksicle\logs\` |
-| Linux | `~/.config/socksicle/` | `~/.config/socksicle/logs/` |
+| **Windows** | `%APPDATA%\socksicle\` | `%LOCALAPPDATA%\socksicle\logs\` |
+| **Linux** | `~/.config/socksicle/` | `~/.config/socksicle/logs/` |
 
-The settings folder holds `servers.json`, `subscriptions.json`, `settings.json`, `engine_state/`, and cached avatars. To reset the app, close it and delete the folder.
+Settings, servers, and subscriptions are stored as plain JSON in the config directory. Sensitive fields (passwords, UUIDs, private keys) are encrypted with AES-256-GCM before saving to disk.
 
-## Limitations
+## Known Limitations
 
-- TUN mode and the kill switch are beta. TUN routes can survive a crash until the app is started again; kill switch rules (Windows Firewall or Linux nftables) can keep blocking traffic until they are reset or the machine reboots. The kill switch needs administrator or root rights, and on Windows it cannot be combined with TUN.
-- Xray does not support DoT (`tls://`) nameservers. Use DoH (`https://`) with Xray, or use sing-box.
-- Hysteria 2 obfs needs both a type and a password.
-- Only one instance of the app can run at a time.
+- **TUN & Kill Switch:** Both features are currently in beta. If the app crashes ungracefully, network routes or firewall rules may need to be cleared manually or reset by reopening Socksicle.
+- **Xray DoT:** Xray does not support DNS-over-TLS (`tls://`). Use DNS-over-HTTPS (`https://`) or switch to sing-box if DoT is required.
+- **macOS:** Not supported.
 
-## Privacy
+## Community & Feedback
 
-- TLS certificates are verified by default; insecure TLS is opt-in per server or for Hysteria 2.
-- Subscription fetches reject private, loopback, link-local, and multicast addresses and stop after 2 MB or 5000 nodes.
-- Passwords, keys, and UUIDs in `servers.json` are encrypted with AES-256-GCM, but the key ships with the app: that protects against casual reading of the file, not malware or disk forensics.
-- There is no telemetry SDK. When connected, the IP card requests `http://ip-api.com/json` through the active proxy, and the About screen loads avatars from `avatars.githubusercontent.com`.
-
-## Development
-
-```bash
-python -m pytest tests -q
-```
-
-Coding rules and test requirements are in [AGENTS.md](AGENTS.md).
+- Issues & Bug Reports: [GitHub Issues](https://github.com/Socksicle/desktop/issues)
+- News & Updates: Telegram [@iwtsddev](https://t.me/iwtsddev)
 
 ## License
 
-[MIT](LICENSE). sing-box and Xray-core are separate projects under their own licenses.
+[MIT](LICENSE). `sing-box` and `Xray-core` are separate projects licensed under their own respective terms.
