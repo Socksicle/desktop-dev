@@ -33,7 +33,12 @@ def main_win(qapp, monkeypatch, tmp_path):
         ],
     }]
     win._refresh_server_list()
-    return win
+    yield win
+    try:
+        win.close()
+        win.deleteLater()
+    except Exception:
+        pass
 
 
 def _menu_texts(win):

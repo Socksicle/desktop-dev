@@ -46,6 +46,9 @@ def _mock_system_tray_and_elevation(monkeypatch):
     from PySide6.QtWidgets import QSystemTrayIcon
     monkeypatch.setattr(QSystemTrayIcon, "show", lambda self: None)
     monkeypatch.setattr(QSystemTrayIcon, "setVisible", lambda self, v: None)
+    from utils.theme import M3Theme
+    monkeypatch.setattr(M3Theme, "_get_linux_wallpaper_accent_color", lambda self: None)
+
 
 
 @pytest.fixture(autouse=True)

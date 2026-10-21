@@ -242,7 +242,6 @@ def _make_window(monkeypatch, tmp_path):
     monkeypatch.setattr("utils.platform_utils.get_config_dir", lambda: tmp_path)
     tw._reset()
     win = RoundedWindow()
-    win.show()
     return win
 
 
@@ -274,55 +273,60 @@ def test_lerp_theme_tokens_interpolates_each_key():
     assert lerp_theme_tokens(start, end, 1.0) == end
 
 
-def test_theme_switch_lerps_to_target(qapp, monkeypatch, tmp_path):
+def test_window_theme_switching(qapp, monkeypatch, tmp_path):
     from PySide6.QtWidgets import QApplication
     from utils.theme import M3Theme
 
     win = _make_window(monkeypatch, tmp_path)
-    QApplication.processEvents()
+    try:
+        QApplication.processEvents()
 
-    win._on_settings_theme_changed("ocean")
-    assert win.theme.preset_key == "ocean"
-    assert win.settings["theme_preset"] == "ocean"
+        # 1. Switch lerps to target
+        win._on_settings_theme_changed("ocean")
+        assert win.theme.preset_key == "ocean"
+        assert win.settings["theme_preset"] == "ocean"
+        expected = M3Theme(preset_key="ocean")
+        assert win._theme_target_tokens["primary"] == expected.primary
+        win._theme_transition.finish_now()
+        QApplication.processEvents()
+        assert win.theme.primary == expected.primary
+        assert win.theme.surface == expected.surface
 
-    expected = M3Theme(preset_key="ocean")
-    assert win._theme_target_tokens["primary"] == expected.primary
-    win._theme_transition.finish_now()
-    QApplication.processEvents()
-    assert win.theme.primary == expected.primary
-    assert win.theme.surface == expected.surface
+        # 2. Rapid reswitch targets latest
+        win._on_settings_theme_changed("ocean")
+        win._on_settings_theme_changed("emerald")
+        QApplication.processEvents()
+        expected = M3Theme(preset_key="emerald")
+        assert win.theme.preset_key == "emerald"
+        assert win._theme_target_tokens["primary"] == expected.primary
+        win._theme_transition.finish_now()
+        QApplication.processEvents()
+        assert win.theme.primary == expected.primary
 
+        # 3. Same preset applies without animation
+        current = win.settings.get("theme_preset", "emerald")
+        win._on_settings_theme_changed(current)
+        QApplication.processEvents()
+        assert win._theme_transition.is_running() is False
+        assert win._theme_target_tokens == {}
 
-def test_theme_rapid_reswitch_targets_latest(qapp, monkeypatch, tmp_path):
-    from PySide6.QtWidgets import QApplication
-    from utils.theme import M3Theme
+        # 4. Custom color uses stored color
+        win.settings["theme_custom_color"] = "#4BA3E3"
+        win._on_settings_theme_changed("custom")
+        assert win.theme.preset_key == "custom"
+        win._theme_transition.finish_now()
+        QApplication.processEvents()
+        assert win.theme.primary == M3Theme(preset_key="ocean").primary
 
-    win = _make_window(monkeypatch, tmp_path)
-    QApplication.processEvents()
-
-    win._on_settings_theme_changed("ocean")
-    win._on_settings_theme_changed("emerald")
-    QApplication.processEvents()
-
-    expected = M3Theme(preset_key="emerald")
-    assert win.theme.preset_key == "emerald"
-    assert win._theme_target_tokens["primary"] == expected.primary
-    win._theme_transition.finish_now()
-    QApplication.processEvents()
-    assert win.theme.primary == expected.primary
-
-
-def test_theme_same_preset_applies_without_animation(qapp, monkeypatch, tmp_path):
-    from PySide6.QtWidgets import QApplication
-
-    win = _make_window(monkeypatch, tmp_path)
-    QApplication.processEvents()
-
-    current = win.settings.get("theme_preset", "dynamic")
-    win._on_settings_theme_changed(current)
-    QApplication.processEvents()
-    assert win._theme_transition.is_running() is False
-    assert win._theme_target_tokens == {}
+        # 5. Selected spec (2025)
+        win.settings["theme_spec"] = "2025"
+        win._on_settings_theme_changed("ocean")
+        expected_2025 = M3Theme(preset_key="ocean", spec="2025")
+        win._theme_transition.finish_now()
+        QApplication.processEvents()
+        assert win.theme.primary == expected_2025.primary
+    finally:
+        win.close()
 
 
 def test_custom_seed_builds_palette_from_color():
@@ -360,34 +364,7 @@ def test_transition_decimates_intermediate_frames(qapp):
     assert seen[-1] == {"primary": "#ffffff"}
 
 
-def test_theme_switch_to_custom_uses_stored_color(qapp, monkeypatch, tmp_path):
-    from PySide6.QtWidgets import QApplication
-    from utils.theme import M3Theme
 
-    win = _make_window(monkeypatch, tmp_path)
-    QApplication.processEvents()
-
-    win.settings["theme_custom_color"] = "#4BA3E3"
-    win._on_settings_theme_changed("custom")
-    assert win.theme.preset_key == "custom"
-    win._theme_transition.finish_now()
-    QApplication.processEvents()
-    assert win.theme.primary == M3Theme(preset_key="ocean").primary
-
-
-def test_theme_switch_uses_selected_spec(qapp, monkeypatch, tmp_path):
-    from PySide6.QtWidgets import QApplication
-    from utils.theme import M3Theme
-
-    win = _make_window(monkeypatch, tmp_path)
-    QApplication.processEvents()
-
-    win.settings["theme_spec"] = "2025"
-    win._on_settings_theme_changed("ocean")
-    expected = M3Theme(preset_key="ocean", spec="2025")
-    win._theme_transition.finish_now()
-    QApplication.processEvents()
-    assert win.theme.primary == expected.primary
 
 
 def test_extract_dominant_color_hue_binning(tmp_path):

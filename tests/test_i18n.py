@@ -62,7 +62,9 @@ def test_tr_zh_falls_back_to_english(monkeypatch):
 
 def _used_tr_keys():
     keys = set()
-    for root in (pathlib.Path("utils"), pathlib.Path("ui")):
+    base = pathlib.Path(__file__).resolve().parent.parent
+    for sub in ("utils", "ui"):
+        root = base / sub
         for path in root.rglob("*.py"):
             if path.name.startswith("i18n_"):
                 continue
