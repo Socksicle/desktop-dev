@@ -76,7 +76,7 @@ ss://  vless://  vmess://  hysteria2://  hy2://  trojan://  trojan-go://  tuic:/
 
 #### 文件格式说明：
 - **Windows：**
-  - `Socksicle-Setup-*.exe` — Inno Setup 完整安装包，包含开始菜单快捷方式与卸载程序。
+  - `Socksicle-Setup-*.exe` — 安装包程序，包含快捷方式与卸载程序。
   - `Socksicle-*-Windows-Portable-*.zip` — 免安装便携绿色压缩包。
 - **Linux：**
   - `Socksicle-*.AppImage` — 单文件免安装包，兼容主流现代 Linux 发行版。

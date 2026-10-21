@@ -76,7 +76,7 @@ Every release is published in three editions depending on the bundled proxy core
 
 #### File Formats:
 - **Windows:**
-  - `Socksicle-Setup-*.exe` — Inno Setup installer with desktop shortcuts and uninstaller.
+  - `Socksicle-Setup-*.exe` — Installer with desktop shortcuts and uninstaller.
   - `Socksicle-*-Windows-Portable-*.zip` — Standalone portable folder, no installation required.
 - **Linux:**
   - `Socksicle-*.AppImage` — Self-contained single-file executable for any modern Linux distribution.

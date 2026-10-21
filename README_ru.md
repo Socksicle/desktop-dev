@@ -76,7 +76,7 @@ ss://  vless://  vmess://  hysteria2://  hy2://  trojan://  trojan-go://  tuic:/
 
 #### Форматы файлов:
 - **Windows:**
-  - `Socksicle-Setup-*.exe` — инсталлятор Inno Setup с ярлыками и деинсталлятором.
+  - `Socksicle-Setup-*.exe` — инсталлятор с ярлыками и деинсталлятором.
   - `Socksicle-*-Windows-Portable-*.zip` — портативная папка, не требующая установки.
 - **Linux:**
   - `Socksicle-*.AppImage` — единый самодостаточный исполняемый файл для любого дистрибутива.
