@@ -43,7 +43,7 @@ from PySide6.QtCore import (
 from ui.message_box import MessageBox
 QMessageBox = MessageBox
 
-from utils.platform_utils import is_linux, is_windows, setup_logging
+from utils.platform_utils import is_frozen, is_linux, is_windows, setup_logging
 from utils.i18n import set_language, tr
 from utils.engines.engine_manager import (
     EngineType, get_engine,
@@ -722,7 +722,7 @@ def set_autostart(enable: bool, app_path: str | None = None) -> bool:
                 if enable:
                     if app_path:
                         exec_cmd = app_path if "--minimized" in app_path else f'"{app_path}" --minimized'
-                    elif getattr(sys, "frozen", False):
+                    elif is_frozen():
                         exec_cmd = f'"{sys.executable}" --minimized'
                     else:
                         main_script = Path(sys.argv[0]).resolve()
@@ -749,7 +749,7 @@ def set_autostart(enable: bool, app_path: str | None = None) -> bool:
             if enable:
                 if app_path:
                     exec_cmd = app_path if "--minimized" in app_path else f"{app_path} --minimized"
-                elif getattr(sys, "frozen", False):
+                elif is_frozen():
                     exec_cmd = f"{sys.executable} --minimized"
                 else:
                     main_script = Path(sys.argv[0]).resolve()

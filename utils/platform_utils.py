@@ -21,9 +21,21 @@ from .i18n import tr
 log = logging.getLogger(__name__)
 
 
+def is_frozen() -> bool:
+    """Return True if running in a compiled/frozen binary (Nuitka, PyInstaller, etc.)."""
+    if getattr(sys, "frozen", False):
+        return True
+    if "__compiled__" in globals() or hasattr(sys.modules.get(__name__), "__compiled__"):
+        return True
+    exe_name = Path(sys.executable).name.lower()
+    if exe_name.startswith("python") or exe_name.startswith("pytest"):
+        return False
+    return True
+
+
 def get_app_dir() -> Path:
     """Application directory (where engine binaries are bundled when frozen)."""
-    if getattr(sys, "frozen", False):
+    if is_frozen():
         return Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parent.parent
 

@@ -733,5 +733,24 @@ class WindowsAutostartTest(unittest.TestCase):
             mock_winreg.DeleteValue.assert_called_once_with(mock_key, "Socksicle")
 
 
+class IsFrozenAndAppDirTest(unittest.TestCase):
+    def test_is_frozen_false_for_python_executable(self):
+        with mock.patch.object(sys, "executable", "/usr/bin/python3"):
+            from utils.platform_utils import is_frozen
+            self.assertFalse(is_frozen())
+
+    def test_is_frozen_true_for_standalone_executable(self):
+        with mock.patch.object(sys, "executable", "C:\\Programs\\Socksicle\\Socksicle.exe"):
+            from utils.platform_utils import is_frozen
+            self.assertTrue(is_frozen())
+
+    def test_get_app_dir_uses_executable_dir_when_frozen(self):
+        from utils.platform_utils import get_app_dir
+        with mock.patch.object(sys, "executable", "/opt/socksicle/Socksicle"), \
+             mock.patch("utils.platform_utils.is_frozen", return_value=True):
+            app_dir = get_app_dir()
+            self.assertEqual(str(app_dir), "/opt/socksicle")
+
+
 if __name__ == "__main__":
     unittest.main()
