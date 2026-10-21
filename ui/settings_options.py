@@ -25,12 +25,6 @@ THEME_SPEC_OPTIONS: list[tuple[str, str]] = [
     ("2025", "opt.theme_spec.2025"),
 ]
 
-RENDER_OPTIONS: list[tuple[str, str]] = [
-    ("auto", "opt.render.auto"),
-    ("software", "opt.render.software"),
-    ("opengl", "opt.render.opengl"),
-]
-
 ENGINE_IDS = ("auto", "sing-box", "xray")
 ENGINE_FALLBACK = "auto"
 ENGINE_OPTIONS: list[tuple[str, str]] = [
@@ -99,4 +93,5 @@ LANGUAGE_OPTIONS: list[tuple[str, str]] = [
     ("ru", "Русский"),
     ("en", "English"),
     ("zh", "中文"),
+    ("he", "עברית (בטא)"),
 ]

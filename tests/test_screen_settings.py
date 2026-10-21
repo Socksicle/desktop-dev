@@ -240,7 +240,7 @@ def test_settings_ping_methods_match_engine():
 
 def test_settings_option_keys_unique():
     from ui import settings_options as opt
-    for table in (opt.RENDER_OPTIONS, opt.ENGINE_OPTIONS, opt.DNS_OPTIONS,
+    for table in (opt.ENGINE_OPTIONS, opt.DNS_OPTIONS,
                   opt.USER_AGENT_OPTIONS):
         keys = [key for key, _ in table]
         assert len(keys) == len(set(keys))

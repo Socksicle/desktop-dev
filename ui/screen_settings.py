@@ -22,7 +22,6 @@ from .settings_options import (
     PING_TIMEOUT_DEFAULT,
     PING_TIMEOUT_MAX,
     PING_TIMEOUT_MIN,
-    RENDER_OPTIONS,
     THEME_SPEC_OPTIONS,
     THEME_SWATCHES,
     USER_AGENT_OPTIONS,
@@ -491,8 +490,6 @@ class SettingsScreen(QWidget):
         self.sw_show_server_card = None
         self.sw_show_ip_card = None
         self.sw_show_flags = None
-        self.render_combo = None
-        self.lbl_render_hint = None
         self.engine_combo = None
         self.sw_tun = None
         self.sw_killswitch = None
@@ -783,19 +780,6 @@ class SettingsScreen(QWidget):
             visible=False,
         )
         self.sw_show_flags.toggled.connect(lambda s: self._emit_setting("show_flags", s))
-
-        self.render_combo = self._add_combo_row(
-            app_layout,
-            tr("set.render_label"),
-            [(val, tr(label_key)) for val, label_key in RENDER_OPTIONS],
-            self.settings.get("render_backend", "auto")
-        )
-        self.render_combo.currentIndexChanged.connect(self._on_render_changed)
-
-        self.lbl_render_hint = QLabel(tr("set.restart_hint"))
-        self.lbl_render_hint.setStyleSheet("font-size: 11px; color: #938F99; background: transparent;")
-        self.lbl_render_hint.setWordWrap(True)
-        app_layout.addWidget(self.lbl_render_hint)
 
         self.lang_combo = self._add_combo_row(
             app_layout,
@@ -1427,12 +1411,6 @@ class SettingsScreen(QWidget):
         val = self.engine_combo.itemData(idx)
         if val:
             self._emit_setting("engine", val)
-
-    def _on_render_changed(self, idx: int):
-        val = self.render_combo.itemData(idx)
-        if val:
-            from utils.startup_utils import normalize_render_backend
-            self._emit_setting("render_backend", normalize_render_backend(val))
 
     def _on_language_changed(self, idx: int):
         val = self.lang_combo.itemData(idx)

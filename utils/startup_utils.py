@@ -466,13 +466,6 @@ def apply_high_dpi_policy(app=None):
 
 PIXMAP_CACHE_LIMIT_KB = 1024
 
-# User-selectable render backend (persisted as settings["render_backend"]).
-# "auto"     - leave Qt defaults untouched (system default).
-# "software" - force software/OpenGL raster path (max compatibility, less VRAM).
-# "opengl"   - force desktop/hardware OpenGL path.
-RENDER_BACKENDS = ("auto", "software", "opengl")
-DEFAULT_RENDER_BACKEND = "auto"
-
 
 def configure_pixmap_cache(limit_kb: int = PIXMAP_CACHE_LIMIT_KB) -> bool:
     """Cap the global QPixmapCache (default 1 MB instead of Qt's ~10 MB).
@@ -488,44 +481,6 @@ def configure_pixmap_cache(limit_kb: int = PIXMAP_CACHE_LIMIT_KB) -> bool:
     except Exception as e:
         log.debug("Could not set QPixmapCache limit: %s", e)
         return False
-
-
-def normalize_render_backend(value: object) -> str:
-    """Coerce an arbitrary stored value to a known render backend id."""
-    backend = str(value or "").strip().lower()
-    if backend in RENDER_BACKENDS:
-        return backend
-    return DEFAULT_RENDER_BACKEND
-
-
-def apply_render_backend(backend: object) -> str:
-    """Apply a render backend choice before QApplication is constructed.
-
-    Must run before ``QApplication(...)``: sets the Qt OpenGL AA attribute
-    and the ``QT_OPENGL`` env hint. After QApplication exists only the env
-    hint is recorded (attributes can no longer change). Never raises;
-    returns the normalized backend id.
-    """
-    normalized = normalize_render_backend(backend)
-    try:
-        if normalized == "software":
-            os.environ["QT_OPENGL"] = "software"
-        elif normalized == "opengl":
-            os.environ["QT_OPENGL"] = "desktop"
-        # "auto": leave the environment/Qt defaults untouched.
-    except Exception as e:
-        log.debug("Could not set QT_OPENGL env: %s", e)
-    try:
-        if QCoreApplication.instance() is None:
-            if normalized == "software":
-                QCoreApplication.setAttribute(Qt.AA_UseSoftwareOpenGL)
-            elif normalized == "opengl":
-                QCoreApplication.setAttribute(Qt.AA_UseDesktopOpenGL)
-    except Exception as e:
-        log.debug("Could not set render backend attribute (%s): %s", normalized, e)
-    if normalized != DEFAULT_RENDER_BACKEND:
-        log.info("Render backend: %s", normalized)
-    return normalized
 
 
 def _read_settings_file() -> dict:
@@ -544,22 +499,6 @@ def _read_settings_file() -> dict:
     with open(path, "r", encoding="utf-8", errors="replace") as f:
         value = json.load(f)
     return value if isinstance(value, dict) else {}
-
-
-def load_render_backend_from_settings(settings: dict | None = None) -> str:
-    """Resolve the persisted render backend without instantiating ServerManager.
-
-    Accepts an in-memory settings dict (used by tests/UI); otherwise reads
-    ``settings.json`` from the user config dir directly so main.py can apply
-    the choice before QApplication exists.
-    """
-    if isinstance(settings, dict) and settings.get("render_backend") is not None:
-        return normalize_render_backend(settings.get("render_backend"))
-    try:
-        return normalize_render_backend(_read_settings_file().get("render_backend"))
-    except Exception as e:
-        log.debug("Could not load render backend from settings: %s", e)
-    return DEFAULT_RENDER_BACKEND
 
 
 def apply_language_from_settings(settings: dict | None = None) -> str:
@@ -595,11 +534,6 @@ def acquire_single_instance_lock():
         return lock
     log.warning("Second Socksicle instance refused: lock %s is already held", lock.fileName())
     return None
-
-
-def apply_render_backend_from_settings(settings: dict | None = None) -> str:
-    """Load the persisted render backend and apply it (pre-QApplication)."""
-    return apply_render_backend(load_render_backend_from_settings(settings))
 
 
 def install_native_handlers(app, window):
