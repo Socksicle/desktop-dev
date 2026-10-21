@@ -801,9 +801,14 @@ def find_usable_backend(engine_type=None) -> Path | None:
 
     engine = get_engine(engine_type)
     binary = engine.find_binary()
-    if binary is not None and engine.check_usable(binary).usable:
-        return binary
-    return None
+    if binary is None:
+        log.warning("No usable %s binary found across candidate paths", engine_type)
+        return None
+    check = engine.check_usable(binary)
+    if not check.usable:
+        log.warning("Candidate binary %s rejected: %s", binary, check.reason)
+        return None
+    return binary
 
 
 def manual_install_instructions() -> str:
