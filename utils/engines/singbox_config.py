@@ -358,7 +358,7 @@ def _generate_config(
                 "dns_mode": "hijack",
                 "auto_route": True,
                 "strict_route": False,
-                "stack": "system",
+                "stack": "mixed",
             }
             if server_ip_cidrs:
                 # Keep direct connections to the proxy endpoints outside the tunnel.

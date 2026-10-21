@@ -906,7 +906,7 @@ class SingBoxTunConfigTest(unittest.TestCase):
         else:
             self.assertTrue(tun_in["interface_name"].startswith("socksicle-"))
             self.assertFalse(tun_in["strict_route"])
-            self.assertEqual(tun_in["stack"], "system")
+            self.assertEqual(tun_in["stack"], "mixed")
             self.assertNotIn("auto_redirect", tun_in)
             rest = config["route"]["rules"][2:]
         self.assertEqual(rest[0]["port"], 123)
