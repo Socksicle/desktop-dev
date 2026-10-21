@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -533,6 +534,7 @@ class ExcepthookTest(unittest.TestCase):
         window = mock.Mock()
 
         with mock.patch("signal.signal"), \
+                mock.patch.object(startup_utils, "ctypes", SimpleNamespace()), \
                 mock.patch.object(startup_utils, "is_windows", return_value=False), \
                 mock.patch.object(startup_utils.signal, "set_wakeup_fd", return_value=-1) as mock_wakeup:
             startup_utils.setup_sigint_handler(app, window)
@@ -568,6 +570,7 @@ class ExcepthookTest(unittest.TestCase):
         window = mock.Mock()
 
         with mock.patch("signal.signal"), \
+                mock.patch.object(startup_utils, "ctypes", SimpleNamespace()), \
                 mock.patch.object(startup_utils, "is_windows", return_value=False), \
                 mock.patch.object(startup_utils.socket, "socketpair", side_effect=OSError("pipe error")):
             startup_utils.setup_sigint_handler(app, window)

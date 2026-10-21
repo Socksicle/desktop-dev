@@ -383,7 +383,7 @@ def setup_sigint_handler(app, window=None):
     # periodic CPU wakeups during idle, preserving CPU sleep states (C-states).
     # On Windows, SetConsoleCtrlHandler handles console events natively,
     # making wake timers and wakeup sockets unnecessary.
-    if not is_windows() and not hasattr(ctypes, "windll") and isinstance(app, QObject):
+    if not is_windows() and isinstance(app, QObject):
         try:
             rsock, wsock = socket.socketpair()
             rsock.setblocking(False)
