@@ -71,8 +71,8 @@ ss://  vless://  vmess://  hysteria2://  hy2://  trojan://  trojan-go://  tuic:/
 | 版本分类 | 内置内核 | 适用场景 |
 |---|---|---|
 | **标准版** *(默认)* | `sing-box`（Windows 下附带 `wintun.dll`） | 适合绝大多数用户，开箱即用，资源开销较小。 |
-| **With Xray** (`With-Xray`) | `sing-box` + `Xray-core`（附带 geoip/geosite 路由数据） | 完整协议支持，适合需要 VLESS XHTTP 或 Xray 特性的用户。 |
-| **Coreless** (`Coreless`) | *不含内核* | 体积小巧（约 20 MB）。使用系统 `PATH` 中的内核或手动放入 `bin/` 目录。 |
+| **含 Xray 完整版** (`With-Xray`) | `sing-box` + `Xray-core`（附带 geoip/geosite 路由数据） | 完整协议支持，适合需要 VLESS XHTTP 或 Xray 特性的用户。 |
+| **无内核纯净版** (`Coreless`) | *不含内核* | 体积小巧（约 20 MB）。使用系统 `PATH` 中的内核或手动放入 `bin/` 目录。 |
 
 #### 文件格式说明：
 - **Windows：**
