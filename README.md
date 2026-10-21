@@ -39,7 +39,12 @@ ss://  vless://  vmess://  hysteria2://  hy2://  trojan://  trojan-go://  tuic:/
 Download prebuilt binaries from [GitHub Releases](https://github.com/Socksicle/desktop/releases).
 
 - **Windows:** Run `Socksicle-Setup-<version>-x64.exe` or extract `Socksicle-<version>-Windows-Portable-x64.zip`.
-- **Linux:** Download the AppImage and make it executable:
+- **Linux:**
+  ```bash
+  # Quick install via script:
+  curl -fsSL https://iwtsd.online/socksicle/get | bash
+  ```
+  Or manually download the AppImage from releases and run it:
   ```bash
   chmod +x Socksicle-<version>-x86_64.AppImage
   ./Socksicle-<version>-x86_64.AppImage
