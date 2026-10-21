@@ -745,11 +745,13 @@ class IsFrozenAndAppDirTest(unittest.TestCase):
             self.assertTrue(is_frozen())
 
     def test_get_app_dir_uses_executable_dir_when_frozen(self):
+        from pathlib import Path
         from utils.platform_utils import get_app_dir
-        with mock.patch.object(sys, "executable", "/opt/socksicle/Socksicle"), \
+        fake_exe = Path.cwd() / "fake_dir" / "Socksicle.exe"
+        with mock.patch.object(sys, "executable", str(fake_exe)), \
              mock.patch("utils.platform_utils.is_frozen", return_value=True):
             app_dir = get_app_dir()
-            self.assertEqual(str(app_dir), "/opt/socksicle")
+            self.assertEqual(app_dir, fake_exe.resolve().parent)
 
 
 if __name__ == "__main__":
