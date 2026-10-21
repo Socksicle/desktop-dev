@@ -51,16 +51,18 @@ def is_linux() -> bool:
 @functools.lru_cache(maxsize=1)
 def get_real_app_version() -> str:
     """Retrieve actual application version from pyproject.toml or package metadata."""
-    base_ver = "0.1-rc.2"
-    try:
-        toml_path = get_app_dir() / "pyproject.toml"
-        if toml_path.is_file():
-            content = toml_path.read_text(encoding="utf-8")
-            m = re.search(r'version\s*=\s*["\']([^"\']+)["\']', content)
-            if m:
-                return m.group(1)
-    except (OSError, ValueError, UnicodeDecodeError) as e:
-        log.debug("App version from pyproject.toml unavailable: %s", e)
+    base_ver = "0.1.1"
+    for candidate in (get_app_dir() / "pyproject.toml",
+                      Path(__file__).resolve().parent.parent / "pyproject.toml",
+                      Path.cwd() / "pyproject.toml"):
+        try:
+            if candidate.is_file():
+                content = candidate.read_text(encoding="utf-8")
+                m = re.search(r'version\s*=\s*["\']([^"\']+)["\']', content)
+                if m:
+                    return m.group(1)
+        except (OSError, ValueError, UnicodeDecodeError) as e:
+            log.debug("App version from %s unavailable: %s", candidate, e)
 
     try:
         from importlib.metadata import version

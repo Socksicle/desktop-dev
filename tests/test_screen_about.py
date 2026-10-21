@@ -21,7 +21,7 @@ def test_device_name_uses_hostname_only(monkeypatch):
 
 def test_real_data_retrieval_functions():
     app_ver = get_real_app_version()
-    assert app_ver == "0.1-rc.2"
+    assert app_ver == "0.1.1"
     assert "commit" not in app_ver
 
     dev_name = get_real_device_name()
