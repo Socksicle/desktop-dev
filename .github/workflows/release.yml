@@ -315,24 +315,11 @@ jobs:
             fi
 
             # AppRun entrypoint
-            cat << 'EOF' > AppDir/AppRun
-#!/bin/sh
-HERE="$(dirname "$(readlink -f "$0")")"
-exec "$HERE/usr/bin/socksicle" "$@"
-EOF
+            printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexec "$HERE/usr/bin/socksicle" "$@"\n' > AppDir/AppRun
             chmod +x AppDir/AppRun
 
             # Desktop entry
-            cat << 'EOF' > AppDir/socksicle.desktop
-[Desktop Entry]
-Name=Socksicle
-Exec=socksicle
-Icon=socksicle
-Type=Application
-Categories=Network;Security;X-Proxy;
-Comment=Cross-platform proxy client with Material 3 UI
-Terminal=false
-EOF
+            printf '[Desktop Entry]\nName=Socksicle\nExec=socksicle\nIcon=socksicle\nType=Application\nCategories=Network;Security;X-Proxy;\nComment=Cross-platform proxy client with Material 3 UI\nTerminal=false\n' > AppDir/socksicle.desktop
             cp AppDir/socksicle.desktop AppDir/usr/share/applications/socksicle.desktop
 
             # Icons
