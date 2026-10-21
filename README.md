@@ -36,21 +36,49 @@ ss://  vless://  vmess://  hysteria2://  hy2://  trojan://  trojan-go://  tuic:/
 
 ## Installation
 
-Download prebuilt binaries from [GitHub Releases](https://github.com/Socksicle/desktop/releases).
+Download prebuilt packages from [GitHub Releases](https://github.com/Socksicle/desktop/releases).
 
-- **Windows:** Run `Socksicle-Setup-<version>-x64.exe` or extract `Socksicle-<version>-Windows-Portable-x64.zip`.
-- **Linux:**
+### Linux
+
+- **One-line install (Recommended):**
   ```bash
-  # Quick install via script:
   curl -fsSL https://iwtsd.online/socksicle/get | bash
   ```
-  Or manually download the AppImage from releases and run it:
+
+- **Manual Download:**
+  Download the AppImage or `.tar.xz` archive from releases:
   ```bash
+  # AppImage:
   chmod +x Socksicle-<version>-x86_64.AppImage
   ./Socksicle-<version>-x86_64.AppImage
+
+  # Or extract tar.xz:
+  tar -xf Socksicle-<version>-Linux-x86_64.tar.xz
+  ./Socksicle/socksicle
   ```
 
-*Prebuilt releases bundle `sing-box`. If you want to use `Xray`, place its executable in `bin/xray/` or add it to your system `PATH`.*
+### Windows
+
+- **Installer:** Run `Socksicle-Setup-<version>-x64.exe`.
+- **Portable:** Extract `Socksicle-<version>-Windows-Portable-x64.zip` and run `Socksicle.exe`.
+
+### Release Editions & Archive Types
+
+Every release is published in three editions depending on the bundled proxy cores:
+
+| Edition | Bundled Cores | Best For |
+|---|---|---|
+| **Standard** *(default)* | `sing-box` (+ `wintun.dll` on Windows) | Most users. Ready out of the box with optimal resource usage. |
+| **With Xray** (`With-Xray`) | `sing-box` + `Xray-core` (+ geo-databases) | Full protocol support, including VLESS XHTTP and Xray-specific features. |
+| **Coreless** (`Coreless`) | *None* | Minimal package size (~20 MB). Uses cores from your system `PATH` or placed manually in `bin/`. |
+
+#### File Formats:
+- **Windows:**
+  - `Socksicle-Setup-*.exe` — Inno Setup installer with desktop shortcuts and uninstaller.
+  - `Socksicle-*-Windows-Portable-*.zip` — Standalone portable folder, no installation required.
+- **Linux:**
+  - `Socksicle-*.AppImage` — Self-contained single-file executable for any modern Linux distribution.
+  - `Socksicle-*.tar.xz` — Portable archive containing the binary, libraries, and desktop entry.
 
 ## Quick Start
 
