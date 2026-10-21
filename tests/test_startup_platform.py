@@ -289,7 +289,9 @@ class XDGAutostartLinuxTest(unittest.TestCase):
         self.desktop_file = self.config_dir / "autostart" / "socksicle.desktop"
 
     def test_autostart_paths(self):
-        with mock.patch.object(startup_utils.Path, "home", return_value=startup_utils.Path("/home/u")):
+        # CI images export XDG_CONFIG_HOME, which takes precedence over Path.home().
+        with mock.patch.dict(os.environ, {}, clear=True), \
+             mock.patch.object(startup_utils.Path, "home", return_value=startup_utils.Path("/home/u")):
             self.assertEqual(str(startup_utils.get_autostart_desktop_path()).replace("\\", "/"),
                              "/home/u/.config/autostart/socksicle.desktop")
         with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": "/custom/cfg"}):
