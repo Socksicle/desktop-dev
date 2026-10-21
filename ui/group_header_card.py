@@ -1,6 +1,6 @@
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout, QLabel, QPushButton, QWidget
-from PySide6.QtCore import Qt, QPointF, QTimer, Signal
-from PySide6.QtGui import QIcon, QPainter, QPixmap
+from PySide6.QtCore import Qt, QPointF, QRectF, QTimer, Signal
+from PySide6.QtGui import QIcon, QPainter, QPixmap, QColor, QBrush, QPen
 
 from utils.icons import pixmap, set_button_icon
 
@@ -10,6 +10,34 @@ from utils.i18n import tr
 
 _SPIN_FRAME_COUNT = 36
 _SPIN_INTERVAL_MS = 33
+
+
+class _SmoothIconTile(QFrame):
+    """Antialiased rounded squircle container for icon glyphs.
+
+    Replaces QSS border-radius to eliminate aliasing and jagged edges on curved borders.
+    """
+
+    def __init__(self, radius: float = 14.0, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(36, 36)
+        self._radius = radius
+        self._bg_color = QColor(255, 255, 255, 12)
+        self._border_color = QColor(255, 255, 255, 38)
+        self.setStyleSheet("background: transparent; border: none;")
+
+    def set_colors(self, bg: str | QColor, border: str | QColor):
+        self._bg_color = QColor(bg) if isinstance(bg, str) else bg
+        self._border_color = QColor(border) if isinstance(border, str) else border
+        self.update()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        rect = QRectF(0.5, 0.5, self.width() - 1.0, self.height() - 1.0)
+        p.setPen(QPen(self._border_color, 1.0))
+        p.setBrush(QBrush(self._bg_color))
+        p.drawRoundedRect(rect, self._radius, self._radius)
 
 
 class GroupHeaderCard(QFrame):
@@ -62,8 +90,7 @@ class GroupHeaderCard(QFrame):
         chevron_gap.setAttribute(Qt.WA_TransparentForMouseEvents)
         layout.addWidget(chevron_gap)
 
-        self.icon_tile = QFrame()
-        self.icon_tile.setFixedSize(36, 36)
+        self.icon_tile = _SmoothIconTile(radius=14.0)
         tile_layout = QVBoxLayout(self.icon_tile)
         tile_layout.setContentsMargins(0, 0, 0, 0)
         self.icon_label = QLabel(icon or "🌐")
@@ -237,11 +264,7 @@ class GroupHeaderCard(QFrame):
             }}
         """)
         self.chevron.set_color(muted_hex)
-        self.icon_tile.setStyleSheet(f"""
-            background-color: {surface_high};
-            border-radius: 14px;
-            border: 1px solid rgba(255, 255, 255, 0.15);
-        """)
+        self.icon_tile.set_colors(surface_high, QColor(255, 255, 255, 38))
         self.name_label.setStyleSheet(
             f"color: {text_hex}; font-size: 14.5px; font-weight: bold; background: transparent;")
         self.sub_label.setStyleSheet(

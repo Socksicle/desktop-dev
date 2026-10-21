@@ -444,6 +444,29 @@ class OptionCardGroup(QWidget):
             card.apply_theme(theme)
 
 
+class _SettingsComboBox(QComboBox):
+    """QComboBox whose popup window is frameless and 100% transparent outside the item view."""
+
+    def showPopup(self):
+        view = self.view()
+        popup_win = view.window()
+        popup_win.setObjectName("comboPopupContainer")
+        popup_win.setAttribute(Qt.WA_TranslucentBackground, True)
+        popup_win.setWindowFlags(Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
+        popup_win.setStyleSheet("#comboPopupContainer { background: transparent; border: none; }")
+        pal = popup_win.palette()
+        pal.setColor(QPalette.Window, Qt.transparent)
+        pal.setColor(QPalette.Base, Qt.transparent)
+        popup_win.setPalette(pal)
+        if isinstance(popup_win, QFrame):
+            popup_win.setFrameShape(QFrame.NoFrame)
+            popup_win.setLineWidth(0)
+        if popup_win.layout():
+            popup_win.layout().setContentsMargins(0, 0, 0, 0)
+            popup_win.layout().setSpacing(0)
+        super().showPopup()
+
+
 class SettingsScreen(QWidget):
     """Full-page Material 3 Settings view matching Android MainSettingsDelegate.kt."""
 
@@ -1241,12 +1264,21 @@ class SettingsScreen(QWidget):
                 {SettingsScreen._arrow_rule("arrow_drop_down", accent_hex)}
                 margin-right: 8px;
             }}
+            #comboPopupContainer {{
+                background: transparent;
+                border: none;
+            }}
+            QComboBoxPrivateContainer {{
+                background: transparent;
+                border: none;
+            }}
             QComboBox QAbstractItemView {{
                 background-color: {surface_high};
                 color: {text_hex};
                 border: 1px solid rgba(255, 255, 255, 0.12);
                 border-radius: 14px;
                 padding: 6px;
+                margin: 0px;
                 outline: none;
                 selection-background-color: transparent;
             }}
@@ -1291,6 +1323,22 @@ class SettingsScreen(QWidget):
         t = theme or self.theme
         if t:
             combo.setStyleSheet(self._combobox_stylesheet(t))
+            view = combo.view()
+            popup_win = view.window()
+            popup_win.setObjectName("comboPopupContainer")
+            popup_win.setAttribute(Qt.WA_TranslucentBackground, True)
+            popup_win.setWindowFlags(Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
+            popup_win.setStyleSheet("#comboPopupContainer { background: transparent; border: none; }")
+            pal = popup_win.palette()
+            pal.setColor(QPalette.Window, Qt.transparent)
+            pal.setColor(QPalette.Base, Qt.transparent)
+            popup_win.setPalette(pal)
+            if isinstance(popup_win, QFrame):
+                popup_win.setFrameShape(QFrame.NoFrame)
+                popup_win.setLineWidth(0)
+            if popup_win.layout():
+                popup_win.layout().setContentsMargins(0, 0, 0, 0)
+                popup_win.layout().setSpacing(0)
 
     def _add_combo_row(self, parent_layout: QVBoxLayout, title: str, items: list[tuple[str, str]], current_val: str) -> QComboBox:
         row = QVBoxLayout()
@@ -1300,7 +1348,7 @@ class SettingsScreen(QWidget):
         t_lbl.setStyleSheet("font-size: 12.5px; font-weight: 600; color: #938F99; background: transparent;")
         row.addWidget(t_lbl)
 
-        combo = QComboBox()
+        combo = _SettingsComboBox()
         combo.setFixedHeight(42)
         combo.setCursor(Qt.PointingHandCursor)
 
@@ -1308,10 +1356,6 @@ class SettingsScreen(QWidget):
         view.setMouseTracking(True)
         view.viewport().setAttribute(Qt.WA_Hover, True)
         view.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
-
-        popup_win = view.window()
-        popup_win.setAttribute(Qt.WA_TranslucentBackground, compositing_available())
-        popup_win.setWindowFlags(Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
 
         self._style_combobox(combo)
 

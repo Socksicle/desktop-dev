@@ -24,7 +24,7 @@ STRINGS = {
     "groups.manual": "Мои серверы",
     # Server list / empty state
     "servers.empty_title": "Список серверов пуст",
-    "servers.empty_hint": "Нажмите «+» вверху экрана, чтобы добавить сервер или подписку",
+    "servers.empty_hint": "Нажмите «+» внизу экрана, чтобы добавить сервер или подписку",
     "servers.search_empty": "Ничего не найдено",
     "servers.search_empty_hint": "Попробуйте изменить поисковый запрос",
     # Tray

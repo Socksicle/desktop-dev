@@ -24,7 +24,7 @@ STRINGS = {
     "groups.manual": "我的服务器",
     # Server list / empty state
     "servers.empty_title": "还没有服务器",
-    "servers.empty_hint": "点击顶部的“+”即可添加服务器或订阅",
+    "servers.empty_hint": "点击底部的“+”即可添加服务器或订阅",
     "servers.search_empty": "没找到服务器",
     "servers.search_empty_hint": "换个关键词再试试",
     # Tray

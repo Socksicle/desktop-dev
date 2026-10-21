@@ -24,7 +24,7 @@ STRINGS = {
     "groups.manual": "My servers",
     # Server list / empty state
     "servers.empty_title": "No servers yet",
-    "servers.empty_hint": "Tap «+» at the top to add a server or subscription",
+    "servers.empty_hint": "Tap «+» at the bottom to add a server or subscription",
     "servers.search_empty": "No servers found",
     "servers.search_empty_hint": "Try a different search query",
     # Tray
