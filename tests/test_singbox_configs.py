@@ -152,6 +152,16 @@ class SingBoxVlessConfigTest(unittest.TestCase):
         ob2 = _build_singbox_vless_outbound(server_insecure)
         self.assertTrue(ob2["tls"]["insecure"])
 
+        server_pcs = _FakeServer(
+            protocol=ProxyProtocol.VLESS,
+            host="1.2.3.4", port=443,
+            uuid="uuid-pcs", flow="", security="tls",
+            transport="tcp", server_name="tls.example.com",
+            pinned_peer_cert_sha256="08:1E:1A",
+        )
+        ob3 = _build_singbox_vless_outbound(server_pcs)
+        self.assertTrue(ob3["tls"]["insecure"])
+
     def test_vless_full_config(self):
         server = _FakeServer(
             protocol=ProxyProtocol.VLESS,
@@ -562,6 +572,19 @@ class SingBoxTrojanConfigTest(unittest.TestCase):
         self.assertEqual(ob["transport"]["type"], "ws")
         self.assertEqual(ob["transport"]["path"], "/trojan-ws")
         self.assertEqual(ob["transport"]["headers"]["Host"], "cdn.trojan.com")
+
+    def test_trojan_outbound_security_none(self):
+        server = _FakeServer(
+            protocol=ProxyProtocol.TROJAN,
+            host="185.188.30.219",
+            port=32087,
+            password="pass",
+            security="none",
+            transport="tcp",
+        )
+        ob = _build_singbox_trojan_outbound(server)
+        self.assertEqual(ob["type"], "trojan")
+        self.assertNotIn("tls", ob)
 
     def test_trojan_full_config(self):
         server = _FakeServer(
