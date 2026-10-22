@@ -317,7 +317,11 @@ def initialize():
     # Emergency crash recovery: clean any stale Kill Switch firewall rules from previous taskkill crashes
     try:
         from utils.killswitch import KillSwitchManager
-        KillSwitchManager.get_instance().clean_stale_rules()
+        if not KillSwitchManager.get_instance().clean_stale_rules():
+            log.warning(
+                "Stale Kill Switch rules from a previous session were not "
+                "removed; network traffic may stay blocked until Socksicle "
+                "is started with administrator rights")
     except Exception as e:
         log.debug("Startup stale rule cleanup skipped: %s", e)
 

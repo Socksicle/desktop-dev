@@ -21,6 +21,21 @@ def test_killswitch_basics_and_admin_check(monkeypatch):
     assert ks.last_error
 
 
+def test_clean_stale_linux_without_root_warns(monkeypatch, caplog):
+    monkeypatch.setattr("utils.killswitch.is_admin", lambda: False)
+    monkeypatch.setattr("utils.killswitch.is_windows", lambda: False)
+    monkeypatch.setattr("utils.killswitch.is_linux", lambda: True)
+    executed = []
+    monkeypatch.setattr("utils.killswitch.subprocess.run",
+                        lambda cmd, **kwargs: executed.append(cmd))
+
+    ks = KillSwitchManager()
+    with caplog.at_level("WARNING", logger="killswitch"):
+        assert ks.clean_stale_rules() is False
+    assert not executed
+    assert "without root" in caplog.text
+
+
 def test_read_windows_policy(monkeypatch):
     ks = KillSwitchManager()
 

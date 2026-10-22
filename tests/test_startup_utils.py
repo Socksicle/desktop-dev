@@ -201,5 +201,21 @@ class _FakeProc:
         return 0
 
 
+class StaleKillSwitchWarningTest(unittest.TestCase):
+
+    def test_initialize_warns_when_stale_rules_are_not_cleaned(self):
+        ks = mock.Mock()
+        ks.clean_stale_rules.return_value = False
+        with mock.patch("utils.killswitch.KillSwitchManager.get_instance",
+                        return_value=ks), \
+             mock.patch.object(startup_utils, "setup_logging"), \
+             mock.patch.object(startup_utils, "set_app_user_model_id"), \
+             mock.patch.object(startup_utils, "install_excepthook"), \
+             mock.patch.object(startup_utils, "configure_pixmap_cache"):
+            with self.assertLogs("utils.startup_utils", level="WARNING") as cm:
+                startup_utils.initialize()
+        self.assertTrue(any("Kill Switch" in line for line in cm.output))
+
+
 if __name__ == "__main__":
     unittest.main()
