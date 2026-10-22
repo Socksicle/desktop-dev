@@ -182,7 +182,7 @@ class ConnectionManager(QObject):
 
     def switch_engine(self, engine):
         """Switch to a different engine instance."""
-        if self.is_connected:
+        if self.is_connected or self.is_connecting:
             self.disconnect()
         old_port = getattr(self._engine, "local_port", DEFAULT_LOCAL_PORT)
         old = self._engine
@@ -304,7 +304,8 @@ class ConnectionManager(QObject):
             self._generation += 1
             curr_gen = self._generation
 
-            if self._engine.start(server):
+            engine = self._engine
+            if engine.start(server):
                 # Verify that no disconnect/new connect happened while start() was executing
                 if self.state == CONNECTING and self._generation == curr_gen:
                     # Re-arm the connecting UI: a hot-reconnect emits
@@ -314,7 +315,10 @@ class ConnectionManager(QObject):
                     self.startProbeRequested.emit()
                     return True
                 else:
-                    self._engine.teardown()
+                    # switch_engine() may have replaced self._engine while
+                    # start() was running; stop the instance that actually
+                    # started, not the replacement.
+                    engine.teardown()
                     return False
             self.state = DISCONNECTED
             self.is_connecting = False

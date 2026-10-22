@@ -167,6 +167,20 @@ class ConnectionManagerSwitchEngineTest(unittest.TestCase):
         mgr3.switch_engine(fake_new)
         self.assertEqual(mgr3.engine, fake_new)
 
+    def test_switch_engine_stops_engine_while_connecting(self):
+        mgr = ConnectionManager()
+        mgr.state = CONNECTING
+        mgr.is_connecting = True
+        old = mgr._engine
+        with mock.patch.object(old, "disconnect_from_server") as stop, \
+             mock.patch("utils.killswitch.KillSwitchManager.get_instance") as get_ks:
+            mgr.switch_engine(get_engine(EngineType.XRAY))
+        stop.assert_called_once()
+        get_ks.return_value.disable.assert_called_once()
+        self.assertEqual(mgr.state, DISCONNECTED)
+        self.assertFalse(mgr.is_connecting)
+        self.assertEqual(mgr.engine.engine_type, EngineType.XRAY)
+
     def test_switch_keeps_custom_dns(self):
         # TUN switch keeps custom dns
         mgr = ConnectionManager({"engine": "xray", "custom_dns": "https://dns.quad9.net/dns-query"})
@@ -189,6 +203,30 @@ class ConnectionManagerToggleTest(unittest.TestCase):
             for attr, val in (("custom_dns", None), ("block_udp", False), ("tun_mode", False), ("hy2_insecure", False), ("tls_fragment", False), ("mux_enabled", False)):
                 if hasattr(eng, attr):
                     setattr(eng, attr, val)
+
+    def test_switch_during_start_tears_down_started_engine(self):
+        mgr = ConnectionManager()
+        old = mgr._engine
+        new = get_engine(EngineType.XRAY)
+        server = SimpleNamespace(host="1.2.3.4", port=8388,
+                                 method="aes-256-gcm", password="pw")
+
+        def start_then_switch(_server):
+            mgr.switch_engine(new)
+            return True
+
+        with mock.patch.object(old, "start", side_effect=start_then_switch), \
+             mock.patch.object(old, "disconnect_from_server"), \
+             mock.patch.object(old, "teardown") as old_teardown, \
+             mock.patch.object(new, "teardown") as new_teardown, \
+             mock.patch("utils.killswitch.KillSwitchManager.get_instance"):
+            self.assertFalse(mgr.toggle(server, True))
+
+        old_teardown.assert_called_once()
+        new_teardown.assert_not_called()
+        self.assertIs(mgr.engine, new)
+        self.assertEqual(mgr.state, DISCONNECTED)
+        self.assertFalse(mgr.is_connecting)
 
     def test_toggle_lifecycle_and_cancellation(self):
         mgr = ConnectionManager()
