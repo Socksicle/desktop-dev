@@ -187,6 +187,11 @@ STRINGS = {
     "sub.traffic_title": "流量",
     "sub.copy_link": "复制订阅链接",
     "sub.provider_tg": "服务商 Telegram",
+    "sub.description_title": "描述",
+    "sub.support_tg": "Telegram 支持",
+    "sub.website": "个人中心 / 网站",
+    "sub.no_support_url": "未提供支持链接",
+    "sub.no_website_url": "未提供网站链接",
     "sub.allow_insecure": "Allow Insecure",
     "sub.allow_insecure_sub": "允许此订阅节点使用自签名或无效证书",
     "sub.unpin": "取消置顶",
@@ -217,6 +222,10 @@ STRINGS = {
     "group.refresh_tip": "刷新订阅",
     "group.edit_tip": "编辑订阅",
     "group.more_tip": "更多选项",
+    "menu.edit": "编辑",
+    "menu.pin": "置顶",
+    "menu.unpin": "取消置顶",
+    "menu.delete": "删除",
     "group.refreshing": "正在更新…",
     # About screen
     "about.device": "设备名称",
@@ -363,7 +372,3 @@ STRINGS = {
         "Hysteria2 节点不使用 THP，而是通过 QUIC、经隧道的 HTTP 或 TCP 单独检测。"
     ),
 }
-    "menu.edit": "编辑",
-    "menu.pin": "置顶",
-    "menu.unpin": "取消置顶",
-    "menu.delete": "删除",

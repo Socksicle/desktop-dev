@@ -187,6 +187,11 @@ STRINGS = {
     "sub.traffic_title": "TRAFFIC",
     "sub.copy_link": "Copy subscription link",
     "sub.provider_tg": "Provider Telegram",
+    "sub.description_title": "Description",
+    "sub.support_tg": "Telegram Support",
+    "sub.website": "Website / Dashboard",
+    "sub.no_support_url": "Support link not provided",
+    "sub.no_website_url": "Website link not provided",
     "sub.allow_insecure": "Allow Insecure",
     "sub.allow_insecure_sub": "Allow self-signed or invalid certificates for this subscription",
     "sub.unpin": "Unpin group",
@@ -217,6 +222,10 @@ STRINGS = {
     "group.refresh_tip": "Refresh subscription",
     "group.edit_tip": "Edit subscription",
     "group.more_tip": "More options",
+    "menu.edit": "Edit",
+    "menu.pin": "Pin to top",
+    "menu.unpin": "Unpin",
+    "menu.delete": "Delete",
     "group.refreshing": "Updating…",
     # About screen
     "about.device": "Device name",
@@ -364,7 +373,3 @@ STRINGS = {
         "HTTP through the tunnel, or TCP."
     ),
 }
-    "menu.edit": "Edit",
-    "menu.pin": "Pin to top",
-    "menu.unpin": "Unpin",
-    "menu.delete": "Delete",

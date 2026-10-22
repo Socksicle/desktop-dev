@@ -189,6 +189,11 @@ STRINGS = {
     "sub.traffic_title": "ТРАФИК",
     "sub.copy_link": "Скопировать ссылку подписки",
     "sub.provider_tg": "Telegram провайдера",
+    "sub.description_title": "Описание",
+    "sub.support_tg": "Telegram поддержки",
+    "sub.website": "Личный кабинет / Сайт",
+    "sub.no_support_url": "Ссылка на поддержку не указана",
+    "sub.no_website_url": "Ссылка на сайт не указана",
     "sub.allow_insecure": "Allow Insecure",
     "sub.allow_insecure_sub": "Разрешить небезопасные или самоподписанные сертификаты для этой подписки",
     "sub.unpin": "Открепить группу",
@@ -219,6 +224,10 @@ STRINGS = {
     "group.refresh_tip": "Обновить подписку",
     "group.edit_tip": "Изменить подписку",
     "group.more_tip": "Дополнительно",
+    "menu.edit": "Редактировать",
+    "menu.pin": "Закрепить",
+    "menu.unpin": "Открепить",
+    "menu.delete": "Удалить",
     "group.refreshing": "Обновление…",
     # About screen
     "about.device": "Название устройства",
@@ -366,7 +375,3 @@ STRINGS = {
         "HTTP через туннель или TCP."
     ),
 }
-    "menu.edit": "Редактировать",
-    "menu.pin": "Закрепить",
-    "menu.unpin": "Открепить",
-    "menu.delete": "Удалить",

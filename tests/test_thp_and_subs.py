@@ -400,6 +400,8 @@ def test_edit_subscription_dialog_flow(qapp, monkeypatch, tmp_path):
             "expire": int(time.time() + 86400 * 15),
         },
         "support_url": "https://t.me/testprovider",
+        "profile_web_page_url": "https://example.com/panel",
+        "description": "Special test subscription description",
     }]
 
     theme = M3Theme()
@@ -411,6 +413,31 @@ def test_edit_subscription_dialog_flow(qapp, monkeypatch, tmp_path):
     assert hasattr(dlg, "bar_traffic")
     assert dlg.bar_traffic.value() == pytest.approx(0.1)
     assert dlg.lbl_tr_val.text() == "10 GB / 100 GB"
+
+    # Description spoiler test
+    assert hasattr(dlg, "spoiler_desc")
+    assert dlg.spoiler_desc.text() == "Special test subscription description"
+    assert dlg.spoiler_desc.isHidden() is True
+    dlg.spoiler_toggle()
+    assert dlg.spoiler_desc.isHidden() is False
+    dlg.spoiler_toggle()
+    assert dlg.spoiler_desc.isHidden() is True
+
+    # TG and Web buttons test
+    assert hasattr(dlg, "btn_tg")
+    assert hasattr(dlg, "btn_web")
+    assert dlg.btn_tg.isEnabled() is True
+    assert dlg.btn_web.isEnabled() is True
+
+    opened_urls = []
+    from PySide6.QtGui import QDesktopServices
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened_urls.append(url.toString()))
+
+    dlg.btn_tg.click()
+    assert opened_urls == ["https://t.me/testprovider"]
+
+    dlg.btn_web.click()
+    assert opened_urls == ["https://t.me/testprovider", "https://example.com/panel"]
     from PySide6.QtWidgets import QPushButton
     assert not any("Telegram" in btn.text() for btn in dlg.findChildren(QPushButton))
 
@@ -507,10 +534,10 @@ def test_group_header_card_three_dots_and_pin(qapp):
 
     pin_events = []
     edit_events = []
+    del_events = []
     card.pinToggled.connect(pin_events.append)
     card.editRequested.connect(edit_events.append)
+    card.deleteRequested.connect(del_events.append)
 
     card.update_group("Test Group", "🌐", is_direct=False, is_pinned=True)
     assert card.is_pinned is True
-    del_events = []
-    card.deleteRequested.connect(del_events.append)
