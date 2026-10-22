@@ -103,6 +103,9 @@ class ResolveEngineRoutingTest(unittest.TestCase):
         self.assertEqual(em.resolve_engine_for_server(srv, {"engine": "xray", "tun_mode": True}), EngineType.SINGBOX)
         self.assertEqual(em.resolve_engine_for_server(srv, {"engine": "sing-box", "tun_mode": True}), EngineType.SINGBOX)
 
+        srv_xh = Server(protocol=ProxyProtocol.VLESS, transport="xhttp")
+        self.assertEqual(em.resolve_engine_for_server(srv_xh, {"engine": "auto", "tun_mode": True}), EngineType.SINGBOX)
+
         # Explicit selection respected without TUN
         self.assertEqual(em.resolve_engine_for_server(srv, {"engine": "xray"}), EngineType.XRAY)
         self.assertEqual(em.resolve_engine_for_server(srv, {"engine": "sing-box"}), EngineType.SINGBOX)

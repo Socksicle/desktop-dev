@@ -621,6 +621,38 @@ class SingBoxTunConfigTest(unittest.TestCase):
         self.assertIn("1.1.1.1/32", tun_in["route_exclude_address"])
         self.assertIn("2.2.2.2/32", tun_in["route_exclude_address"])
 
+    def test_tun_mode_xhttp_xray_bridge_and_proxy_ip_block(self):
+        s_xh = _FakeServer(
+            protocol=ProxyProtocol.VLESS, host="172.66.146.49", port=443,
+            uuid="11111111-1111-1111-1111-111111111111", transport="xhttp",
+            xhttp_mode="packet-up", alpn=["h3"], security="tls", server_name="xxx.clodtm.shop"
+        )
+        # Without xray_port, raises ValueError
+        with self.assertRaises(ValueError):
+            _generate_config(s_xh, 1080, tun_mode=True)
+
+        # With xray_port, generates socks outbound, route_exclude_address, and reject rule on proxy IP
+        cfg = _generate_config(s_xh, 1080, tun_mode=True, xray_port=10808)
+        outbound = cfg["outbounds"][0]
+        self.assertEqual(outbound["type"], "socks")
+        self.assertEqual(outbound["server"], "127.0.0.1")
+        self.assertEqual(outbound["server_port"], 10808)
+
+        # TUN inbound excludes proxy IP
+        self.assertIn("172.66.146.49/32", cfg["inbounds"][0]["route_exclude_address"])
+
+        # Route rules block proxy IP inside TUN
+        reject_rule = next(r for r in cfg["route"]["rules"] if r.get("action") == "reject" and "ip_cidr" in r)
+        self.assertEqual(reject_rule["ip_cidr"], ["172.66.146.49/32"])
+
+    def test_singbox_engine_xray_bridge_lifecycle(self):
+        engine = SingBoxEngine()
+        s_xh = _FakeServer(protocol=ProxyProtocol.VLESS, host="172.66.146.49", port=443, transport="xhttp")
+        s_tcp = _FakeServer(protocol=ProxyProtocol.SHADOWSOCKS, host="1.1.1.1", port=8388, transport="tcp")
+        self.assertTrue(engine._needs_xray_bridge(s_xh))
+        self.assertFalse(engine._needs_xray_bridge(s_tcp))
+        self.assertFalse(engine.can_switch_server(s_xh))
+
     def test_singbox_engine_switch_server(self):
         from unittest.mock import patch, MagicMock
 

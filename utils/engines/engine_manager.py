@@ -71,14 +71,14 @@ def resolve_engine_for_server(server, settings: dict) -> EngineType:
     transport = getattr(server, "transport", "tcp") or "tcp"
     transport_val = str(transport).lower().strip() if transport else ""
 
+    if settings.get("tun_mode", False):
+        return EngineType.SINGBOX
+
     if proto_val in ("hysteria2", "tuic", "trojan"):
         return EngineType.SINGBOX
 
     if transport_val in ("xhttp", "splithttp", "kcp"):
         return EngineType.XRAY
-
-    if settings.get("tun_mode", False):
-        return EngineType.SINGBOX
 
     if engine_key in ("sing-box", "xray"):
         return EngineType(engine_key)

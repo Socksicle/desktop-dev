@@ -147,8 +147,17 @@ def _build_dns_servers(custom_dns=None) -> list[dict]:
     return servers
 
 
-def _build_node_outbound(server, hy2_insecure: bool) -> dict:
+def _build_node_outbound(server, hy2_insecure: bool, xray_port: int | None = None) -> dict:
     """Build one node outbound; the caller assigns the node tag."""
+    transport = (getattr(server, "transport", "tcp") or "tcp").strip().lower()
+    if transport in ("xhttp", "splithttp"):
+        if xray_port:
+            return {
+                "type": "socks",
+                "server": "127.0.0.1",
+                "server_port": int(xray_port),
+            }
+        raise ValueError(f"sing-box does not support transport: {transport}")
     proto = getattr(server, "protocol", ProxyProtocol.SHADOWSOCKS)
     if proto == ProxyProtocol.HYSTERIA2:
         return _build_singbox_hysteria2_outbound(server, allow_insecure=hy2_insecure)
@@ -223,6 +232,7 @@ def _generate_config(
     mux_enabled: bool = False,
     mux_protocol: str = MUX_DEFAULT_PROTOCOL,
     mux_max_connections: int = MUX_MAX_CONNECTIONS_DEFAULT,
+    xray_port: int | None = None,
 ) -> dict:
     """Generate a sing-box 1.14 JSON config.
 
@@ -244,6 +254,8 @@ def _generate_config(
     node_tags: list[str] = []
     server_ip_cidrs: list[str] = []
     server_domains: list[str] = []
+    blocked_ip_cidrs: list[str] = []
+    blocked_domains: list[str] = []
     tag_map: dict[str, str] = {}
 
     for candidate in candidates:
@@ -252,7 +264,7 @@ def _generate_config(
             continue
         is_active = identity == active_id
         try:
-            outbound = _build_node_outbound(candidate, hy2_insecure)
+            outbound = _build_node_outbound(candidate, hy2_insecure, xray_port=xray_port)
         except Exception as e:
             if is_active:
                 # The selected server must never silently fall back to
@@ -277,15 +289,21 @@ def _generate_config(
         host = getattr(candidate, "host", "") or ""
         if not host:
             continue
+        c_transport = (getattr(candidate, "transport", "tcp") or "tcp").strip().lower()
+        is_xhttp = c_transport in ("xhttp", "splithttp")
         try:
             ip = ipaddress.ip_address(host)
         except ValueError:
             if host not in server_domains:
                 server_domains.append(host)
+            if tun_mode and is_xhttp and host not in blocked_domains:
+                blocked_domains.append(host)
         else:
             cidr = f"{host}/32" if ip.version == 4 else f"{host}/128"
             if cidr not in server_ip_cidrs:
                 server_ip_cidrs.append(cidr)
+            if tun_mode and is_xhttp and cidr not in blocked_ip_cidrs:
+                blocked_ip_cidrs.append(cidr)
 
     if server_tag_map_out is not None:
         server_tag_map_out.clear()
@@ -335,10 +353,16 @@ def _generate_config(
         rules.append({"port": 53, "action": "sniff"})
         rules.append({"protocol": "dns", "action": "route", "outbound": "proxy"})
     rules.append({"port": 123, "action": "route", "outbound": "direct"})
-    if server_ip_cidrs:
-        rules.append({"ip_cidr": server_ip_cidrs, "action": "route", "outbound": "direct"})
-    if server_domains:
-        rules.append({"domain": server_domains, "action": "route", "outbound": "direct"})
+    if blocked_ip_cidrs:
+        rules.append({"ip_cidr": blocked_ip_cidrs, "action": "reject"})
+    if blocked_domains:
+        rules.append({"domain": blocked_domains, "action": "reject"})
+    unblocked_ips = [c for c in server_ip_cidrs if c not in blocked_ip_cidrs]
+    unblocked_domains = [d for d in server_domains if d not in blocked_domains]
+    if unblocked_ips:
+        rules.append({"ip_cidr": unblocked_ips, "action": "route", "outbound": "direct"})
+    if unblocked_domains:
+        rules.append({"domain": unblocked_domains, "action": "route", "outbound": "direct"})
     rules.append({"ip_is_private": True, "action": "route", "outbound": "direct"})
     if block_udp:
         rules.append({"network": "udp", "action": "reject"})
