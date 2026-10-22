@@ -93,5 +93,4 @@ LANGUAGE_OPTIONS: list[tuple[str, str]] = [
     ("ru", "Русский"),
     ("en", "English"),
     ("zh", "中文"),
-    ("he", "עברית (בטא)"),
 ]

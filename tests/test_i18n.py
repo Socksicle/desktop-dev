@@ -35,7 +35,7 @@ def test_tr_fallback_chain():
     assert tr("nav.settings") == "设置"
     assert tr("missing.key") == "missing.key"
     set_language("he")
-    assert tr("nav.settings") == "הגדרות"
+    assert tr("nav.settings") == "Настройки"  # deactivated language falls back to default ru
     assert tr("missing.key") == "missing.key"
 
 
@@ -53,22 +53,11 @@ def test_trn_plural_forms():
     set_language("zh")
     assert trn("tray.nodes_added", 1).format(n=1) == "已添加 1 个新节点。"
     assert trn("tray.nodes_added", 5).format(n=5) == "已添加 5 个新节点。"
-    set_language("he")
-    assert trn("tray.nodes_added", 1).format(n=1) == "נוסף צומת חדש 1."
-    assert trn("tray.nodes_added", 2).format(n=2) == "נוספו 2 צמתים חדשים."
 
 
 def test_tr_zh_falls_back_to_english(monkeypatch):
     set_language("zh")
     monkeypatch.delitem(i18n_zh.STRINGS, "nav.settings")
-    assert tr("nav.settings") == "Settings"
-    monkeypatch.delitem(i18n_en.STRINGS, "nav.settings")
-    assert tr("nav.settings") == "Настройки"
-
-
-def test_tr_he_falls_back_to_english(monkeypatch):
-    set_language("he")
-    monkeypatch.delitem(i18n_he.STRINGS, "nav.settings")
     assert tr("nav.settings") == "Settings"
     monkeypatch.delitem(i18n_en.STRINGS, "nav.settings")
     assert tr("nav.settings") == "Настройки"
@@ -143,7 +132,7 @@ def test_settings_screen_renders_english(qapp):
     assert "THP (recommended)" in titles
     screen.open_section("appearance", "Appearance")
     langs = [screen.lang_combo.itemText(i) for i in range(screen.lang_combo.count())]
-    assert langs == ["Русский", "English", "中文", "עברית (בטא)"]
+    assert langs == ["Русский", "English", "中文"]
     assert screen.lbl_lang_hint.text() == "Applies after app restart"
 
 
