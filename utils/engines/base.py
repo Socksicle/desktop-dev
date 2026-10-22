@@ -18,6 +18,7 @@ from typing import NamedTuple
 from PySide6.QtCore import QObject, Signal
 
 from .proc_guard import (
+    assign_process_to_job,
     cleanup_stale_engines,
     wait_for_port_available,
     remove_pid_marker,
@@ -301,6 +302,7 @@ class ProxyEngine(QObject):
                     args,
                     **popen_kwargs,
                 )
+                assign_process_to_job(self.process)
                 self._marker_name = self.engine_type.value
                 write_pid_marker(self._marker_name, self.process.pid,
                                  str(binary))

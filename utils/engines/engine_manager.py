@@ -139,7 +139,7 @@ def cleanup_stale_core_processes() -> list[str]:
     actions performed (empty when there was nothing to clean).
     """
     from .proc_guard import cleanup_stale_engines
-    return cleanup_stale_engines([et.value for et in _ENGINES])
+    return cleanup_stale_engines([et.value for et in _ENGINES] + ["xray-bridge"])
 
 
 # Auto-register all engines on import

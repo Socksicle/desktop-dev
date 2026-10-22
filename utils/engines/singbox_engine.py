@@ -27,6 +27,11 @@ from .base import (
     CREATE_NO_WINDOW,
     CREATE_NEW_PROCESS_GROUP,
 )
+from .proc_guard import (
+    assign_process_to_job,
+    write_pid_marker,
+    remove_pid_marker,
+)
 from . import common
 from .singbox_config import (
     MUX_DEFAULT_PROTOCOL,
@@ -222,6 +227,8 @@ class SingBoxEngine(ProxyEngine):
             popen_kwargs["preexec_fn"] = set_pdeathsig
         try:
             self._xray_process = subprocess.Popen(cmd, **popen_kwargs)
+            assign_process_to_job(self._xray_process)
+            write_pid_marker("xray-bridge", self._xray_process.pid, str(xray_bin))
             time.sleep(0.1)
             return True
         except Exception as e:
@@ -230,6 +237,7 @@ class SingBoxEngine(ProxyEngine):
             return False
 
     def _stop_xray_bridge(self):
+        remove_pid_marker("xray-bridge")
         proc = self._xray_process
         self._xray_process = None
         self._xray_port = None
