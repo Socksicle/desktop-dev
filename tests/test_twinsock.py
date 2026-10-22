@@ -279,6 +279,12 @@ def test_share_token_roundtrips_and_bundles(vault_env):
     assert meta["lock_export"] is True
     assert meta["expires_at"] == expires
 
+    # Non-numeric expiry in an untrusted payload is dropped, not compared
+    for bad_expiry in ("soon", {"at": 1}, True):
+        token_bad = tw.encrypt_share(key, link, lock_export=True, expires_at=bad_expiry)
+        _, meta_bad = tw.decrypt_share_payload(key, token_bad)
+        assert meta_bad["expires_at"] is None
+
     # Plain without metadata returns defaults
     t_plain, m_plain = tw.decrypt_share_payload(key, tok)
     assert t_plain == link
