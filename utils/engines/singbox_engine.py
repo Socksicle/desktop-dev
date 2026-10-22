@@ -171,6 +171,7 @@ class SingBoxEngine(ProxyEngine):
         self.custom_dns = None
         self.hy2_insecure = False
         self.block_udp = False
+        self.bypass_lan = True
         self.tls_fragment = False
         self.mux_enabled = False
         self.mux_protocol = MUX_DEFAULT_PROTOCOL
@@ -407,6 +408,7 @@ class SingBoxEngine(ProxyEngine):
             custom_dns=self.custom_dns,
             hy2_insecure=self.hy2_insecure,
             block_udp=self.block_udp,
+            bypass_lan=self.bypass_lan,
             available_servers=self.available_servers,
             api_port=self._api_port,
             api_secret=self._api_secret,

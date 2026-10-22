@@ -295,6 +295,8 @@ STRINGS = {
     "set.hy2insecure_sub": "允许 Hy2 自签名证书。有风险：只建议对你自己的服务器开启",
     "set.blockudp": "屏蔽 UDP",
     "set.blockudp_sub": "丢弃 UDP 流量，只保留 TCP（重新连接后生效）",
+    "set.bypass_lan": "绕过局域网 (Bypass LAN)",
+    "set.bypass_lan_sub": "局域网设备、路由器与打印机流量直连（绕过隧道）",
     "set.fragmentation": "TLS 分片",
     "set.fragmentation_sub": "通过拆分 TLS 握手绕过 DPI（sing-box）",
     "set.mux": "多路复用（MUX）",

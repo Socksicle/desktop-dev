@@ -295,6 +295,8 @@ STRINGS = {
     "set.hy2insecure_sub": "Allow self-signed Hy2 certificates. Unsafe: enable only for your own servers",
     "set.blockudp": "Block UDP",
     "set.blockudp_sub": "Drop UDP traffic, keep TCP only (applies after reconnect)",
+    "set.bypass_lan": "Bypass LAN",
+    "set.bypass_lan_sub": "Direct connection to local network devices, printers, and routers (bypassing the tunnel)",
     "set.fragmentation": "TLS fragmentation",
     "set.fragmentation_sub": "Bypass DPI by splitting the TLS handshake (sing-box)",
     "set.mux": "Multiplexing (MUX)",

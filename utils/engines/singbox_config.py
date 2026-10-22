@@ -32,6 +32,20 @@ def set_debug_logs(enabled: bool) -> None:
 TUN_ADAPTER_NAME = "socksicle-tun"
 TUN_ADDRESS = "172.19.0.1/30"
 
+LAN_CIDRS = (
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "127.0.0.0/8",
+    "169.254.0.0/16",
+    "224.0.0.0/4",
+    "255.255.255.255/32",
+    "fc00::/7",
+    "fe80::/10",
+    "::1/128",
+    "ff00::/8",
+)
+
 _DEFAULT_DNS_SERVER = "1.1.1.1"
 _DNS_QUERY_PATH = "/dns-query"
 
@@ -233,6 +247,7 @@ def _generate_config(
     mux_protocol: str = MUX_DEFAULT_PROTOCOL,
     mux_max_connections: int = MUX_MAX_CONNECTIONS_DEFAULT,
     xray_port: int | None = None,
+    bypass_lan: bool = True,
 ) -> dict:
     """Generate a sing-box 1.14 JSON config.
 
@@ -342,7 +357,7 @@ def _generate_config(
             # sdelay.txt architecture: nftables fast path and kernel-level
             # bypass pre-matching keep local/game traffic out of sing-box.
             rules.extend(linux_tun.build_pre_match_rules(
-                dns_hijack_inbound="tun-in"))
+                dns_hijack_inbound="tun-in", bypass_lan=bypass_lan))
         else:
             rules.append({"action": "sniff"})
             rules.append({"inbound": ["tun-in"], "protocol": "dns",
@@ -363,16 +378,23 @@ def _generate_config(
         rules.append({"ip_cidr": unblocked_ips, "action": "route", "outbound": "direct"})
     if unblocked_domains:
         rules.append({"domain": unblocked_domains, "action": "route", "outbound": "direct"})
-    rules.append({"ip_is_private": True, "action": "route", "outbound": "direct"})
+    if bypass_lan:
+        rules.append({"ip_is_private": True, "action": "route", "outbound": "direct"})
     if block_udp:
         rules.append({"network": "udp", "action": "reject"})
 
     inbounds: list[dict] = []
     if tun_mode:
+        exclude_cidrs = list(server_ip_cidrs) if server_ip_cidrs else []
+        if bypass_lan:
+            for cidr in LAN_CIDRS:
+                if cidr not in exclude_cidrs:
+                    exclude_cidrs.append(cidr)
+
         if sys.platform.startswith("linux"):
             # sing-box 1.14 TUN inbound: dns_mode hijack + auto_redirect.
             tun_inbound = linux_tun.build_tun_inbound(
-                exclude_cidrs=list(server_ip_cidrs) if server_ip_cidrs else None)
+                exclude_cidrs=exclude_cidrs if exclude_cidrs else None)
         else:
             tun_inbound = {
                 "type": "tun",
@@ -384,9 +406,9 @@ def _generate_config(
                 "strict_route": False,
                 "stack": "mixed",
             }
-            if server_ip_cidrs:
+            if exclude_cidrs:
                 # Keep direct connections to the proxy endpoints outside the tunnel.
-                tun_inbound["route_exclude_address"] = list(server_ip_cidrs)
+                tun_inbound["route_exclude_address"] = list(exclude_cidrs)
         inbounds.append(tun_inbound)
     inbounds.append({
         "type": "mixed",

@@ -292,6 +292,8 @@ STRINGS = {
     "set.hy2insecure_sub": "התעלם משגיאות אימות תעודת TLS (לא מומלץ)",
     "set.blockudp": "חסום UDP (הגנת WebRTC)",
     "set.blockudp_sub": "חסימת כל תעבורת UDP למניעת דליפות כתובת IP אמיתית דרך WebRTC",
+    "set.bypass_lan": "עקיפת רשת מקומית (LAN)",
+    "set.bypass_lan_sub": "חיבור ישיר להתקנים, מדפסות ונתבים ברשת המקומית (עוקף את המנהרה)",
     "set.fragmentation": "פיצול TLS",
     "set.fragmentation_sub": "פיצול חבילות ClientHello לעקיפת חסימות DPI",
     "set.mux": "ריבוב (Multiplexing / MUX)",

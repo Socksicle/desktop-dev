@@ -10,7 +10,7 @@ from unittest import mock
 import pytest
 
 from utils.server_model import ProxyProtocol
-from utils.engines.singbox_config import _generate_config, _build_singbox_dns_server
+from utils.engines.singbox_config import _generate_config, _build_singbox_dns_server, LAN_CIDRS
 from utils.engines.singbox_engine import SingBoxEngine
 from utils.engines.singbox_outbounds import (
     _build_singbox_vless_outbound,
@@ -547,7 +547,7 @@ class SingBoxTunConfigTest(unittest.TestCase):
         self.assertEqual(tun_in["address"], ["172.19.0.1/30"])
         self.assertEqual(tun_in["dns_mode"], "hijack")
         self.assertTrue(tun_in["auto_route"])
-        self.assertEqual(tun_in["route_exclude_address"], ["1.2.3.4/32"])
+        self.assertEqual(tun_in["route_exclude_address"], ["1.2.3.4/32", *LAN_CIDRS])
 
         mixed_in = config["inbounds"][1]
         self.assertEqual(mixed_in["type"], "mixed")
@@ -576,17 +576,22 @@ class SingBoxTunConfigTest(unittest.TestCase):
     def test_tun_mode_host_exclusions_and_engine_process_name(self):
         # Domain host
         s_domain = _FakeServer(protocol=ProxyProtocol.VLESS, host="vpn.example.com", port=443, uuid="11111111-1111-1111-1111-111111111111", security="reality", public_key="pbk", short_id="sid")
+        cfg_domain_no_bypass = _generate_config(s_domain, 1080, tun_mode=True, bypass_lan=False)
+        self.assertNotIn("route_address", cfg_domain_no_bypass["inbounds"][0])
+        self.assertNotIn("route_exclude_address", cfg_domain_no_bypass["inbounds"][0])
+        # Domain host with default bypass_lan: excludes LAN CIDRs
         cfg_domain = _generate_config(s_domain, 1080, tun_mode=True)
-        self.assertNotIn("route_address", cfg_domain["inbounds"][0])
-        self.assertNotIn("route_exclude_address", cfg_domain["inbounds"][0])
+        self.assertEqual(cfg_domain["inbounds"][0]["route_exclude_address"], list(LAN_CIDRS))
         domain_rule = next(r for r in cfg_domain["route"]["rules"] if "domain" in r)
         self.assertEqual(domain_rule["domain"], ["vpn.example.com"])
         self.assertEqual(domain_rule["outbound"], "direct")
 
         # IPv6 host
         s_ipv6 = _FakeServer(protocol=ProxyProtocol.SHADOWSOCKS, host="2001:db8::1", port=8388, method="aes-256-gcm", password="secret")
+        cfg_ipv6_no_bypass = _generate_config(s_ipv6, 1080, tun_mode=True, bypass_lan=False)
+        self.assertEqual(cfg_ipv6_no_bypass["inbounds"][0]["route_exclude_address"], ["2001:db8::1/128"])
         cfg_ipv6 = _generate_config(s_ipv6, 1080, tun_mode=True)
-        self.assertEqual(cfg_ipv6["inbounds"][0]["route_exclude_address"], ["2001:db8::1/128"])
+        self.assertEqual(cfg_ipv6["inbounds"][0]["route_exclude_address"], ["2001:db8::1/128", *LAN_CIDRS])
         ip_rule = next(r for r in cfg_ipv6["route"]["rules"] if "ip_cidr" in r)
         self.assertEqual(ip_rule["ip_cidr"], ["2001:db8::1/128"])
         self.assertEqual(ip_rule["outbound"], "direct")
@@ -644,6 +649,29 @@ class SingBoxTunConfigTest(unittest.TestCase):
         # Route rules block proxy IP inside TUN
         reject_rule = next(r for r in cfg["route"]["rules"] if r.get("action") == "reject" and "ip_cidr" in r)
         self.assertEqual(reject_rule["ip_cidr"], ["172.66.146.49/32"])
+
+    def test_tun_mode_bypass_lan_toggle(self):
+        server = _FakeServer(protocol=ProxyProtocol.SHADOWSOCKS, host="1.2.3.4", port=8388, method="aes-256-gcm", password="secret")
+        # bypass_lan=True (default)
+        cfg_on = _generate_config(server, 1080, tun_mode=True, bypass_lan=True)
+        self.assertIn("1.2.3.4/32", cfg_on["inbounds"][0]["route_exclude_address"])
+        for cidr in LAN_CIDRS:
+            self.assertIn(cidr, cfg_on["inbounds"][0]["route_exclude_address"])
+        self.assertTrue(any(r.get("ip_is_private") for r in cfg_on["route"]["rules"]))
+
+        # bypass_lan=False
+        cfg_off = _generate_config(server, 1080, tun_mode=True, bypass_lan=False)
+        self.assertEqual(cfg_off["inbounds"][0]["route_exclude_address"], ["1.2.3.4/32"])
+        self.assertFalse(any(r.get("ip_is_private") for r in cfg_off["route"]["rules"]))
+
+        # Engine attribute propagation
+        engine = SingBoxEngine()
+        self.assertTrue(engine.bypass_lan)
+        engine.bypass_lan = False
+        engine.tun_mode = True
+        cfg_engine = engine.build_config(server)
+        self.assertEqual(cfg_engine["inbounds"][0]["route_exclude_address"], ["1.2.3.4/32"])
+        self.assertFalse(any(r.get("ip_is_private") for r in cfg_engine["route"]["rules"]))
 
     def test_singbox_engine_xray_bridge_lifecycle(self):
         engine = SingBoxEngine()

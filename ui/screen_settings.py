@@ -496,6 +496,7 @@ class SettingsScreen(QWidget):
         self.sw_killswitch = None
         self.sw_hy2_insecure = None
         self.sw_block_udp = None
+        self.sw_bypass_lan = None
         self.sw_tls_fragment = None
         self.sw_mux = None
         self.mux_settings = None
@@ -883,6 +884,15 @@ class SettingsScreen(QWidget):
             bool(self.settings.get("block_udp", False))
         )
         self.sw_block_udp.toggled.connect(lambda s: self._emit_setting("block_udp", bool(s)))
+
+        self.sw_bypass_lan = self._add_toggle_row(
+            tunnel_layout,
+            tr("set.bypass_lan"),
+            tr("set.bypass_lan_sub"),
+            bool(self.settings.get("bypass_lan", True))
+        )
+        self.sw_bypass_lan.toggled.connect(
+            lambda s: self._emit_setting("bypass_lan", bool(s)))
 
         self.sw_tls_fragment = self._add_toggle_row(
             tunnel_layout,
@@ -1791,7 +1801,7 @@ class SettingsScreen(QWidget):
             if group is not None:
                 group.apply_theme(theme)
 
-        for sw in [self.sw_amoled, self.sw_invert_scroll, self.sw_show_server_card, self.sw_show_ip_card, self.sw_show_flags, self.sw_tun, self.sw_killswitch, self.sw_hy2_insecure, self.sw_block_udp, self.sw_tls_fragment, self.sw_mux, self.sw_autostart, self.sw_tray, self.sw_auto_update_subs, self.sw_fake_hwid]:
+        for sw in [self.sw_amoled, self.sw_invert_scroll, self.sw_show_server_card, self.sw_show_ip_card, self.sw_show_flags, self.sw_tun, self.sw_killswitch, self.sw_hy2_insecure, self.sw_block_udp, self.sw_bypass_lan, self.sw_tls_fragment, self.sw_mux, self.sw_autostart, self.sw_tray, self.sw_auto_update_subs, self.sw_fake_hwid]:
             if sw is not None:
                 sw.apply_theme(theme)
 
