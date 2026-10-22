@@ -274,16 +274,22 @@ class SubscriptionManager(QObject):
 
     def _check_auto_update(self):
         """Periodically check if any subscription needs updating."""
+        if not self._settings.get("auto_update_subs", True):
+            return
         now = time.time()
         due = []
+        try:
+            default_interval = float(self._settings.get("auto_update_interval", 2))
+        except (ValueError, TypeError):
+            default_interval = 2.0
+        if default_interval <= 0:
+            default_interval = 2.0
+
         with self._lock:
             for sub in self.subscriptions:
-                interval_hours = sub.get('profile_update_interval', 0)
-                if interval_hours <= 0:
-                    continue
                 last = sub.get('last_updated', 0)
                 elapsed_hours = (now - last) / 3600
-                if elapsed_hours >= interval_hours:
+                if elapsed_hours >= default_interval:
                     due.append(sub)
         for sub in due:
             threading.Thread(

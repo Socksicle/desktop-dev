@@ -67,7 +67,8 @@ class ServerManager:
         if not isinstance(settings, dict):
             settings = {"local_port": DEFAULT_LOCAL_PORT, "auto_connect": False,
                         "minimize_to_tray": True,
-                        "auto_update_subs": True, "user_agent_key": "socksicle",
+                        "auto_update_subs": True, "auto_update_interval": 2.0,
+                        "user_agent_key": "socksicle",
                         "fake_hwid": False, "hwid_value": "",
                         "engine": "auto", "ping_method": DEFAULT_PING_METHOD,
                         "tun_mode": False, "theme_preset": "dynamic", "language": "ru",

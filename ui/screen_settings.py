@@ -10,6 +10,7 @@ from .toggle_switch import AnimatedToggleSwitch
 from .m3_scroll_area import M3ScrollArea
 from .chevron_view import ChevronView
 from .settings_options import (
+    AUTO_UPDATE_INTERVAL_OPTIONS,
     DNS_OPTIONS,
     DNS_PRESET_URLS,
     ENGINE_FALLBACK,
@@ -511,6 +512,8 @@ class SettingsScreen(QWidget):
         self.sw_autostart = None
         self.sw_tray = None
         self.sw_auto_update_subs = None
+        self.container_update_interval = None
+        self.auto_update_interval_combo = None
         self.lang_combo = None
         self.lbl_lang_hint = None
         self.port_spin = None
@@ -969,7 +972,29 @@ class SettingsScreen(QWidget):
             tr("set.autoupdate_sub"),
             self.settings.get("auto_update_subs", True)
         )
-        self.sw_auto_update_subs.toggled.connect(lambda s: self._emit_setting("auto_update_subs", s))
+        self.sw_auto_update_subs.toggled.connect(self._on_auto_update_subs_toggled)
+
+        self.container_update_interval = QWidget()
+        self.container_update_interval.setStyleSheet("background: transparent; border: none;")
+        interval_layout = QVBoxLayout(self.container_update_interval)
+        interval_layout.setContentsMargins(0, 0, 0, 0)
+        interval_layout.setSpacing(6)
+
+        cur_interval = self.settings.get("auto_update_interval", 2.0)
+        try:
+            cur_interval = float(cur_interval)
+        except (ValueError, TypeError):
+            cur_interval = 2.0
+
+        self.auto_update_interval_combo = self._add_combo_row(
+            interval_layout,
+            tr("set.autoupdate_interval"),
+            [(val, tr(label_key)) for val, label_key in AUTO_UPDATE_INTERVAL_OPTIONS],
+            cur_interval
+        )
+        self.auto_update_interval_combo.currentIndexChanged.connect(self._on_auto_update_interval_changed)
+        subs_layout.addWidget(self.container_update_interval)
+        self.container_update_interval.setVisible(bool(self.settings.get("auto_update_subs", True)))
 
         self.ua_combo = self._add_combo_row(
             subs_layout,
@@ -978,6 +1003,16 @@ class SettingsScreen(QWidget):
             self.settings.get("user_agent_key", "socksicle")
         )
         self.ua_combo.currentIndexChanged.connect(self._on_ua_changed)
+
+    def _on_auto_update_subs_toggled(self, enabled: bool):
+        if self.container_update_interval is not None:
+            self.container_update_interval.setVisible(bool(enabled))
+        self._emit_setting("auto_update_subs", bool(enabled))
+
+    def _on_auto_update_interval_changed(self, idx: int):
+        val = self.auto_update_interval_combo.itemData(idx)
+        if val is not None:
+            self._emit_setting("auto_update_interval", float(val))
 
     def _build_ping(self):
         ping_layout = QVBoxLayout(self.card_ping)
