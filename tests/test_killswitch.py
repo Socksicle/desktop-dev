@@ -224,6 +224,8 @@ def test_killswitch_linux_nftables_lifecycle_and_rollback(monkeypatch):
     scripts = [text for cmd, text in calls if cmd[:2] == ["nft", "-f"]]
     assert scripts, "nft batch was not executed"
     script = scripts[-1]
+    assert 'oifname "sb_tun0" accept' in script
+    assert "socksicle-tun" not in script
     assert "ip6 daddr { 2001:db8::1 } accept" in script
     assert "ip daddr { 10.0.0.0/8" in script
     assert "policy drop" in script

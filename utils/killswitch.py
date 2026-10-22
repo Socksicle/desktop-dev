@@ -13,6 +13,7 @@ import socket
 import subprocess
 import threading
 from .i18n import tr
+from .linux_tun import TUN_INTERFACE_NAME
 from .platform_utils import is_windows, is_linux, is_admin
 
 log = logging.getLogger("killswitch")
@@ -454,7 +455,8 @@ class KillSwitchManager:
             (f"add chain inet {_LINUX_TABLE} {_LINUX_CHAIN} "
              "{ type filter hook output priority 0; policy drop; }"),
             f'add rule inet {_LINUX_TABLE} {_LINUX_CHAIN} oifname "lo" accept',
-            f'add rule inet {_LINUX_TABLE} {_LINUX_CHAIN} oifname "socksicle-tun" accept',
+            (f"add rule inet {_LINUX_TABLE} {_LINUX_CHAIN} "
+             f'oifname "{TUN_INTERFACE_NAME}" accept'),
             (f"add rule inet {_LINUX_TABLE} {_LINUX_CHAIN} "
              f"ip daddr {{ {', '.join(_LAN_RANGES_V4)} }} accept"),
             (f"add rule inet {_LINUX_TABLE} {_LINUX_CHAIN} "
