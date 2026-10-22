@@ -81,6 +81,45 @@ def test_installation_id_and_hwid_headers(tmp_path, monkeypatch):
     assert len(hwid) == 32
 
 
+def test_subscription_manager_sends_stable_installation_hwid(tmp_path, monkeypatch):
+    monkeypatch.setattr(sm, "get_config_dir", lambda: tmp_path)
+    body = base64.b64encode(b"vless://u1@h1:443#N1")
+    captured = []
+
+    class DummyResp:
+        headers = {}
+
+        def __init__(self, payload):
+            self._body = payload
+
+        def read(self, size=-1):
+            if size is None or size < 0:
+                data, self._body = self._body, b""
+                return data
+            data, self._body = self._body[:size], self._body[size:]
+            return data
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc_val, exc_tb):
+            pass
+
+    def mock_open(req, timeout=10):
+        captured.append(req)
+        return DummyResp(body)
+
+    monkeypatch.setattr("utils.subscription_store._open_subscription_request", mock_open)
+
+    settings = {"fake_hwid": True, "installation_id": "0" * 32}
+    mgr = SubscriptionManager(settings)
+    assert mgr.add("A", "https://example.com/sub-a") is True
+    assert mgr.add("B", "https://example.com/sub-b") is True
+
+    hwids = [_header(req, "X-hwid") for req in captured]
+    assert hwids == [settings["installation_id"]] * 2
+
+
 def test_multinode_same_host_and_format_parsing(tmp_path, monkeypatch):
     # 1. Same host/uuid but different names/flags preserved
     monkeypatch.setattr("utils.subscription_store.get_config_dir", lambda: tmp_path)

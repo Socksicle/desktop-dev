@@ -9,8 +9,8 @@ from PySide6.QtCore import QObject, Signal, QTimer
 from .i18n import tr
 from .server_model import Server
 from .subscription_store import (
-    get_last_fetch_error, load_subscriptions, parse_subscription,
-    save_subscriptions,
+    get_installation_id, get_last_fetch_error, load_subscriptions,
+    parse_subscription, save_subscriptions,
 )
 
 log = logging.getLogger(__name__)
@@ -57,6 +57,10 @@ class SubscriptionManager(QObject):
             "user_agent_key": self._settings.get("user_agent_key", "socksicle"),
             "fake_hwid": self._settings.get("fake_hwid", False),
             "hwid_value": self._settings.get("hwid_value", ""),
+            # parse_subscription() falls back to the installation id for
+            # X-hwid; it must come from the live settings dict, otherwise
+            # every fetch generates a new id in this throwaway copy.
+            "installation_id": get_installation_id(self._settings),
         }
 
     def _serialize_unlocked(self):
