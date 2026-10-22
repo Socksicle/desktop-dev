@@ -512,3 +512,5 @@ def test_group_header_card_three_dots_and_pin(qapp):
 
     card.update_group("Test Group", "🌐", is_direct=False, is_pinned=True)
     assert card.is_pinned is True
+    del_events = []
+    card.deleteRequested.connect(del_events.append)

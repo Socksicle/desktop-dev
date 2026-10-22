@@ -366,3 +366,7 @@ STRINGS = {
         "HTTP через туннель или TCP."
     ),
 }
+    "menu.edit": "Редактировать",
+    "menu.pin": "Закрепить",
+    "menu.unpin": "Открепить",
+    "menu.delete": "Удалить",

@@ -62,6 +62,8 @@ def create_or_update_group_card(group: dict, card: Optional[GroupHeaderCard], th
         card.editRequested.connect(panel.groupEditRequested.emit)
         if hasattr(panel, "groupPinToggled"):
             card.pinToggled.connect(panel.groupPinToggled.emit)
+        if hasattr(panel, "groupDeleteRequested"):
+            card.deleteRequested.connect(panel.groupDeleteRequested.emit)
     else:
         card.key = gkey
         card.update_group(

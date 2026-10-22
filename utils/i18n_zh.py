@@ -363,3 +363,7 @@ STRINGS = {
         "Hysteria2 节点不使用 THP，而是通过 QUIC、经隧道的 HTTP 或 TCP 单独检测。"
     ),
 }
+    "menu.edit": "编辑",
+    "menu.pin": "置顶",
+    "menu.unpin": "取消置顶",
+    "menu.delete": "删除",

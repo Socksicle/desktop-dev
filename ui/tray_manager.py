@@ -1,5 +1,5 @@
 from PySide6.QtCore import QObject, Signal, Qt
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QIcon, QColor
 from PySide6.QtWidgets import QSystemTrayIcon, QMenu
 
 from utils.i18n import tr
@@ -124,6 +124,8 @@ class TrayManager(QObject):
         surface_high = getattr(theme, "surface_container_high", "#241F32")
         text_hex = getattr(theme, "on_surface", "#E6E0E9")
         accent_hex = getattr(theme, "primary", "#D0BCFF")
+        c = QColor(accent_hex)
+        sel_bg = f"rgba({c.red()}, {c.green()}, {c.blue()}, 0.25)"
         self.tray_menu.setStyleSheet(f"""
             QMenu {{
                 background-color: {surface_high};
@@ -137,8 +139,8 @@ class TrayManager(QObject):
                 border-radius: 6px;
             }}
             QMenu::item:selected {{
-                background-color: {accent_hex}33;
-                color: {accent_hex};
+                background-color: {sel_bg};
+                color: #FFFFFF;
             }}
             QMenu::separator {{
                 height: 1px;

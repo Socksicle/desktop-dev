@@ -55,6 +55,7 @@ class GroupHeaderCard(QFrame):
     refreshRequested = Signal(str)
     editRequested = Signal(str)
     pinToggled = Signal(str)
+    deleteRequested = Signal(str)
 
     def __init__(self, key: str, title: str, icon: str, subtitle: str = "",
                  is_direct: bool = False, is_pinned: bool = False, theme=None, parent=None):
@@ -229,6 +230,7 @@ class GroupHeaderCard(QFrame):
     def _show_more_menu(self):
         from PySide6.QtWidgets import QMenu
         from PySide6.QtGui import QAction
+        from utils.icons import icon
 
         menu = QMenu(self)
         menu.setAttribute(Qt.WA_TranslucentBackground, True)
@@ -238,33 +240,56 @@ class GroupHeaderCard(QFrame):
         text_hex = getattr(self.theme, "on_surface", "#E6E0E9") if self.theme else "#E6E0E9"
         accent_hex = getattr(self.theme, "primary", "#D0BCFF") if self.theme else "#D0BCFF"
 
+        c = QColor(accent_hex)
+        sel_bg = f"rgba({c.red()}, {c.green()}, {c.blue()}, 0.25)"
+
         menu.setStyleSheet(f"""
             QMenu {{
                 background-color: {surface_high};
                 color: {text_hex};
-                border: 1px solid rgba(255, 255, 255, 0.12);
+                border: 1px solid rgba(255, 255, 255, 0.14);
                 border-radius: 12px;
-                padding: 6px;
+                padding: 5px;
             }}
             QMenu::item {{
-                padding: 8px 16px;
-                border-radius: 8px;
+                padding: 6px 14px 6px 30px;
+                border-radius: 7px;
                 font-size: 13px;
+                color: {text_hex};
+            }}
+            QMenu::icon {{
+                left: 8px;
             }}
             QMenu::item:selected {{
-                background-color: {accent_hex}33;
-                color: {accent_hex};
+                background-color: {sel_bg};
+                color: #FFFFFF;
             }}
         """)
 
-        pin_text = tr("sub.unpin") if self.is_pinned else tr("sub.pin")
+        # 1. Редактировать (с иконкой карандаша)
+        act_edit = QAction(tr("menu.edit"), self)
+        ic_edit = icon("pencil", text_hex, 16)
+        if ic_edit:
+            act_edit.setIcon(ic_edit)
+        act_edit.triggered.connect(lambda: self.editRequested.emit(self.key))
+        menu.addAction(act_edit)
+
+        # 2. Закрепить / Открепить (с иконкой пина)
+        pin_text = tr("menu.unpin") if self.is_pinned else tr("menu.pin")
         act_pin = QAction(pin_text, self)
+        ic_pin = icon("pin", text_hex, 16)
+        if ic_pin:
+            act_pin.setIcon(ic_pin)
         act_pin.triggered.connect(lambda: self.pinToggled.emit(self.key))
         menu.addAction(act_pin)
 
-        act_edit = QAction(tr("group.edit_tip"), self)
-        act_edit.triggered.connect(lambda: self.editRequested.emit(self.key))
-        menu.addAction(act_edit)
+        # 3. Удалить (с иконкой удаления)
+        act_del = QAction(tr("menu.delete"), self)
+        ic_del = icon("delete", "#FF6B6B", 16)
+        if ic_del:
+            act_del.setIcon(ic_del)
+        act_del.triggered.connect(lambda: self.deleteRequested.emit(self.key))
+        menu.addAction(act_del)
 
         btn_pos = self.btn_more.mapToGlobal(self.btn_more.rect().bottomLeft())
         menu.exec(btn_pos)

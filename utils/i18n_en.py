@@ -364,3 +364,7 @@ STRINGS = {
         "HTTP through the tunnel, or TCP."
     ),
 }
+    "menu.edit": "Edit",
+    "menu.pin": "Pin to top",
+    "menu.unpin": "Unpin",
+    "menu.delete": "Delete",

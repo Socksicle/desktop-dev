@@ -168,6 +168,7 @@ class RoundedWindow(QWidget):
         self.server_panel.groupRefreshRequested.connect(self._refresh_subscription)
         self.server_panel.groupEditRequested.connect(self._edit_subscription)
         self.server_panel.groupPinToggled.connect(self._toggle_group_pin)
+        self.server_panel.groupDeleteRequested.connect(self._delete_subscription)
         self.server_panel.pingFinished.connect(self._on_group_ping_finished)
 
         self.screen_stack.addWidget(self.screen_main)
@@ -741,6 +742,22 @@ class RoundedWindow(QWidget):
         new_pinned = not bool(sub.get("is_pinned", False))
         self.subscription_manager.set_pinned(key, new_pinned)
         self._refresh_server_list()
+
+    def _delete_subscription(self, key: str):
+        sub = self.subscription_manager.get(key)
+        if not sub:
+            return
+        reply = MessageBox.question(
+            self,
+            tr("sub.delete_title"),
+            tr("sub.delete_confirm").format(name=sub.get("name", key)),
+            MessageBox.Yes | MessageBox.No,
+            MessageBox.No,
+            theme=self.theme,
+        )
+        if reply == MessageBox.Yes:
+            self.subscription_manager.delete(sub.get("name", key))
+            self._refresh_server_list()
 
     def _edit_subscription(self, key: str):
         sub = self.subscription_manager.get(key)

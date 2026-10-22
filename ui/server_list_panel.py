@@ -34,6 +34,7 @@ class ServerListPanel(QWidget):
     groupRefreshRequested = Signal(str)
     groupEditRequested = Signal(str)
     groupPinToggled = Signal(str)
+    groupDeleteRequested = Signal(str)
     pingResultReceived = Signal(object, float)
     pingFinished = Signal(str)
 
