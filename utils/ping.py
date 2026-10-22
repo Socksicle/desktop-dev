@@ -88,26 +88,35 @@ PING_PROBE_TARGETS = [(t[0], t[1]) for t in DEFAULT_PROBE_TARGETS]
 def parse_ping_url(url: str | None) -> tuple[str, str, int, bool]:
     """Parse a ping URL into (host, path, port, is_ssl).
 
-    Defaults to (PING_PROBE_HOST, PING_PROBE_PATH, PING_PROBE_PORT, False)
-    if url is empty or invalid.
+    An empty or missing URL falls back to the default probe target. A
+    non-empty URL that cannot be parsed raises ValueError so a broken setting
+    surfaces as a ping failure instead of probing an unrelated host.
     """
-    if not url or not isinstance(url, str) or not url.strip():
+    if url is None:
         return (PING_PROBE_HOST, PING_PROBE_PATH, PING_PROBE_PORT, False)
+    if not isinstance(url, str):
+        raise ValueError(f"invalid ping URL: {url!r}")
     raw = url.strip()
+    if not raw:
+        return (PING_PROBE_HOST, PING_PROBE_PATH, PING_PROBE_PORT, False)
     if "://" not in raw:
         raw = "http://" + raw
+    parts = urlsplit(raw)
+    scheme = parts.scheme.lower()
+    if scheme not in ("http", "https"):
+        raise ValueError(f"unsupported ping URL scheme: {url!r}")
+    host = parts.hostname
+    if not host:
+        raise ValueError(f"ping URL has no host: {url!r}")
     try:
-        parts = urlsplit(raw)
-        host = parts.hostname or PING_PROBE_HOST
-        is_ssl = parts.scheme.lower() == "https"
-        default_port = 443 if is_ssl else 80
-        port = parts.port or default_port
-        path = parts.path if parts.path else PING_PROBE_PATH
-        if parts.query:
-            path = f"{path}?{parts.query}"
-        return (host, path, port, is_ssl)
-    except Exception:
-        return (PING_PROBE_HOST, PING_PROBE_PATH, PING_PROBE_PORT, False)
+        port = parts.port
+    except ValueError as e:
+        raise ValueError(f"invalid ping URL port: {url!r}") from e
+    is_ssl = scheme == "https"
+    path = parts.path if parts.path else PING_PROBE_PATH
+    if parts.query:
+        path = f"{path}?{parts.query}"
+    return (host, path, port or (443 if is_ssl else 80), is_ssl)
 
 
 def _build_http_request(host_header: str, path: str, method: str) -> bytes:
@@ -126,13 +135,14 @@ def _http_probe_succeeded(buffer: bytes) -> bool | None:
         return None
     status_line = buffer.split(b"\r\n", 1)[0]
     parts = status_line.split(b" ")
-    if len(parts) >= 2:
-        try:
-            code = int(parts[1])
-        except ValueError:
-            return True
-        if code == 429:
-            return False
+    if len(parts) < 2:
+        return False
+    try:
+        code = int(parts[1])
+    except ValueError:
+        return False
+    if code == 429:
+        return False
     return True
 
 

@@ -683,3 +683,19 @@ def test_parse_ping_url_variants():
     assert path == "/check"
     assert port == 80
     assert is_ssl is False
+
+
+def test_parse_ping_url_rejects_invalid_input():
+    for bad in ("ftp://example.com/check", "http://",
+                "http://example.com:99999/check", "http://[::1", 123):
+        with pytest.raises(ValueError):
+            parse_ping_url(bad)
+
+
+def test_http_probe_status_line_validation():
+    from utils.ping import _http_probe_succeeded
+    assert _http_probe_succeeded(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n") is True
+    assert _http_probe_succeeded(b"HTTP/1.1 429 Too Many Requests\r\n\r\n") is False
+    assert _http_probe_succeeded(b"HTTP/1.1 abc OK\r\n\r\n") is False
+    assert _http_probe_succeeded(b"HTTP/1.1\r\n\r\n") is False
+    assert _http_probe_succeeded(b"HTTP/1.1 200 OK\r\n") is None

@@ -358,6 +358,19 @@ class ConnectionManagerPingTest(unittest.TestCase):
         self.assertEqual(job.timeout, 6.0)
         self.assertEqual(job.url, "https://cp.cloudflare.com/generate_204")
 
+    def test_update_ping_invalid_url_reports_error(self):
+        mgr = ConnectionManager({"ping_url": "ftp://example.com/check"})
+        mgr.state = CONNECTED
+        results = []
+        mgr.pingResultReady.connect(results.append)
+        started = []
+        fake_pool = SimpleNamespace(start=started.append)
+        with mock.patch("utils.connection_manager.QThreadPool.globalInstance",
+                        return_value=fake_pool):
+            mgr._update_ping()
+        self.assertEqual(results, [None])
+        self.assertEqual(started, [])
+
     def test_ping_result_invalidation(self):
         mgr = ConnectionManager()
         mgr.state = CONNECTED

@@ -18,7 +18,7 @@ from PySide6.QtCore import QObject, QTimer, Signal, Slot, QThreadPool, QRunnable
 
 from .geo_utils import fetch_ip_info_via_proxy
 from .i18n import tr
-from .ping import socks5_proxy_ready, ProxyPingJob, PING_PROBE_HOST, parse_ping_url, DEFAULT_PING_TIMEOUT
+from .ping import socks5_proxy_ready, ProxyPingJob, parse_ping_url, DEFAULT_PING_TIMEOUT
 from .engines.engine_manager import get_current_engine
 from .engines.base import DEFAULT_LOCAL_PORT, check_local_port
 from .engines.singbox_config import (
@@ -558,7 +558,12 @@ class ConnectionManager(QObject):
         gen = self._generation
         timeout = float(self._settings.get("ping_timeout", DEFAULT_PING_TIMEOUT))
         url = self._settings.get("ping_url") or None
-        host, _, _, _ = parse_ping_url(url)
+        try:
+            host, _, _, _ = parse_ping_url(url)
+        except ValueError as e:
+            log.warning("Invalid ping URL, active ping skipped: %s", e)
+            self._on_ping_result(gen, None)
+            return
         QThreadPool.globalInstance().start(ProxyPingJob(
             host, int(self.local_port),
             lambda ms, gen=gen: self._on_ping_result(gen, ms),
