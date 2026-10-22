@@ -213,6 +213,9 @@ def _parse_vless(raw_link, default_name=None):
         path = _param('path') or _param('serviceName') or _param('servicename')
         pcs = _param('pcs') or _param('pinSHA256') or _param('pinnedPeerCertSha256') or _param('pinned_peer_cert_sha256')
         pcn = _param('pcn') or _param('vcn') or _param('verifyPeerCertByName') or _param('verify_peer_cert_by_name')
+        xhttp_mode = _param('mode') or _param('xhttp_mode') or 'auto'
+        alpn_str = _param('alpn')
+        alpn = [p.strip() for p in alpn_str.split(',') if p.strip()] if alpn_str else []
 
         is_priv = is_private_host(host)
         if is_priv:
@@ -239,6 +242,8 @@ def _parse_vless(raw_link, default_name=None):
             pinned_peer_cert_sha256=pcs,
             verify_peer_cert_by_name=pcn,
             is_private=is_priv,
+            xhttp_mode=xhttp_mode,
+            alpn=alpn,
         )
     except (ValueError, IndexError) as e:
         log.debug("VLESS link parse failed: %s", e)
@@ -273,6 +278,14 @@ def _parse_vmess(raw_link, default_name=None):
         if is_priv:
             log.warning("VMess link points to private/reserved IP: %s", host)
 
+        alpn_raw = data.get('alpn', [])
+        if isinstance(alpn_raw, str):
+            alpn = [p.strip() for p in alpn_raw.split(',') if p.strip()]
+        elif isinstance(alpn_raw, list):
+            alpn = [str(p).strip() for p in alpn_raw if str(p).strip()]
+        else:
+            alpn = []
+
         from .server_model import Server, ProxyProtocol
         return Server(
             key=raw_link,
@@ -291,6 +304,7 @@ def _parse_vmess(raw_link, default_name=None):
             path=path,
             host_header=host_header,
             is_private=is_priv,
+            alpn=alpn,
         )
     except (json.JSONDecodeError, ValueError, KeyError, TypeError) as e:
         log.debug("VMess link parse failed: %s", e)
@@ -353,6 +367,8 @@ def _parse_trojan(raw_link, default_name=None):
         path = _param('path')
         pcs = _param('pcs') or _param('pinSHA256') or _param('pinnedPeerCertSha256') or _param('pinned_peer_cert_sha256')
         pcn = _param('pcn') or _param('vcn') or _param('verifyPeerCertByName') or _param('verify_peer_cert_by_name')
+        alpn_str = _param('alpn')
+        alpn = [p.strip() for p in alpn_str.split(',') if p.strip()] if alpn_str else []
         sec_param = _param('security').lower()
         security = sec_param if sec_param else "tls"
         insecure_param = (
@@ -383,6 +399,7 @@ def _parse_trojan(raw_link, default_name=None):
             pinned_peer_cert_sha256=pcs,
             verify_peer_cert_by_name=pcn,
             is_private=is_priv,
+            alpn=alpn,
         )
     except (ValueError, IndexError) as e:
         log.debug("Trojan link parse failed: %s", e)

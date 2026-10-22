@@ -83,7 +83,20 @@ class TestParseVlessLink:
         link_alias = "vless://uuid-test@65.109.190.99:507?encryption=none&security=tls&type=tcp&sni=www.google.com&pinSHA256=aabbcc#TestPin"
         assert parse_link(link_alias).pinned_peer_cert_sha256 == "aabbcc"
 
-        # 6. Edge cases
+        # 6. XHTTP with packet-up and ALPN
+        link_xhttp = (
+            "vless://a40247ab-6288-4b7b-8f47-1903ea90752f@172.66.146.49:443"
+            "?encryption=none&security=tls&type=xhttp&headerType=none"
+            "&path=%2F59c82b693d3f60fb&host=xxx.clodtm.shop&mode=packet-up"
+            "&sni=xxx.clodtm.shop&fp=chrome&alpn=h3#Finland%20CF"
+        )
+        s_xh = parse_link(link_xhttp)
+        assert s_xh.transport == "xhttp"
+        assert s_xh.xhttp_mode == "packet-up"
+        assert s_xh.alpn == ["h3"]
+        assert s_xh.server_name == "xxx.clodtm.shop"
+
+        # 7. Edge cases
         assert parse_link("vless://@1.2.3.4:443?security=tls#Empty").uuid == ""
         assert parse_link("vless://uuid@1.2.3.4:443?security=tcp", default_name="Default").name == "Default"
         assert parse_link("vless://uuid@1.2.3.4?security=tls#Bad") is None
@@ -171,11 +184,14 @@ class TestServerModelRoundTrip:
             security="reality", transport="tcp", flow="xtls-rprx-vision",
             server_name="sni", fingerprint="chrome",
             public_key="pbk", short_id="sid",
+            xhttp_mode="packet-up", alpn=["h3"],
         )
         d_v = s_vless.to_dict()
         assert d_v["protocol"] == "vless" and d_v["uuid"] == "u" and d_v["security"] == "reality"
+        assert d_v["xhttp_mode"] == "packet-up" and d_v["alpn"] == ["h3"]
         s2_v = Server.from_dict(d_v)
         assert s2_v.protocol == ProxyProtocol.VLESS and s2_v.short_id == "sid"
+        assert s2_v.xhttp_mode == "packet-up" and s2_v.alpn == ["h3"]
 
         # 2. VMess round-trip
         s_vmess = Server(

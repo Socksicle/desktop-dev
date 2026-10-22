@@ -327,6 +327,14 @@ class XrayStreamSettingsTest(unittest.TestCase):
         s_xh_mode = _build_xray_stream_settings(_FakeServer(security="none", transport="xhttp", server_name="", fingerprint="", path="/xh", host_header="", xhttp_mode="stream-up"))
         self.assertEqual(s_xh_mode["xhttpSettings"]["mode"], "stream-up")
 
+        s_xh_h3 = _build_xray_stream_settings(_FakeServer(
+            security="tls", transport="xhttp", server_name="sni.com",
+            fingerprint="chrome", path="/xh", host_header="sni.com",
+            xhttp_mode="packet-up", alpn=["h3"]
+        ))
+        self.assertEqual(s_xh_h3["xhttpSettings"]["mode"], "packet-up")
+        self.assertEqual(s_xh_h3["tlsSettings"]["alpn"], ["h3"])
+
         with self.assertRaises(ValueError):
             _build_xray_stream_settings(_FakeServer(security="none", transport="xhttp", server_name="", fingerprint="", path="/xh", host_header="", xhttp_mode="invalid-mode"))
 
