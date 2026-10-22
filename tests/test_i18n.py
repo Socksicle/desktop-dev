@@ -210,7 +210,7 @@ def test_dialogs_render_english(qapp):
 
     sub = {"name": "Sub", "url": "https://example.com/sub", "icon_emoji": "🌐"}
     edit = EditSubscriptionDialog(sub, None, theme)
-    assert edit.btn_pin.text() == "Pin to top"
+    assert edit.sw_insecure is not None
     assert edit.edit_name.placeholderText() == "Subscription name"
 
     log_dlg = ConnectionLogDialog(theme=theme)

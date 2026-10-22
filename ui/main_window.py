@@ -167,6 +167,7 @@ class RoundedWindow(QWidget):
         self.server_panel.groupPingRequested.connect(self._on_ping_group)
         self.server_panel.groupRefreshRequested.connect(self._refresh_subscription)
         self.server_panel.groupEditRequested.connect(self._edit_subscription)
+        self.server_panel.groupPinToggled.connect(self._toggle_group_pin)
         self.server_panel.pingFinished.connect(self._on_group_ping_finished)
 
         self.screen_stack.addWidget(self.screen_main)
@@ -587,6 +588,7 @@ class RoundedWindow(QWidget):
                     "icon": sub.get("icon_emoji", "🌐"),
                     "subtitle": self._group_subtitle(sub),
                     "is_direct": False,
+                    "is_pinned": bool(sub.get("is_pinned", False)),
                     "collapsed": name in collapsed,
                     "servers": list(sub.get("servers", [])),
                 })
@@ -731,6 +733,14 @@ class RoundedWindow(QWidget):
         # SubscriptionManager.update() fetches off the GUI thread and
         # reports back via updated/updateFailed, so the UI never blocks.
         self.subscription_manager.update(sub)
+
+    def _toggle_group_pin(self, key: str):
+        sub = self.subscription_manager.get(key)
+        if not sub:
+            return
+        new_pinned = not bool(sub.get("is_pinned", False))
+        self.subscription_manager.set_pinned(key, new_pinned)
+        self._refresh_server_list()
 
     def _edit_subscription(self, key: str):
         sub = self.subscription_manager.get(key)

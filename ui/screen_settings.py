@@ -848,14 +848,6 @@ class SettingsScreen(QWidget):
         port_row.addWidget(self.port_spin)
         conn_layout.addLayout(port_row)
 
-        self.sw_hy2_insecure = self._add_toggle_row(
-            conn_layout,
-            tr("set.hy2insecure"),
-            tr("set.hy2insecure_sub"),
-            bool(self.settings.get("hy2_insecure", False))
-        )
-        self.sw_hy2_insecure.toggled.connect(lambda s: self._emit_setting("hy2_insecure", bool(s)))
-
         current_provider = self.settings.get("dns_provider", "system")
 
         self.dns_combo = self._add_combo_row(

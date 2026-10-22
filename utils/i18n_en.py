@@ -187,6 +187,8 @@ STRINGS = {
     "sub.traffic_title": "TRAFFIC",
     "sub.copy_link": "Copy subscription link",
     "sub.provider_tg": "Provider Telegram",
+    "sub.allow_insecure": "Allow Insecure",
+    "sub.allow_insecure_sub": "Allow self-signed or invalid certificates for this subscription",
     "sub.unpin": "Unpin group",
     "sub.pin": "Pin to top",
     "sub.delete": "Delete subscription",
@@ -214,6 +216,7 @@ STRINGS = {
     "group.ping_tip": "Ping group servers",
     "group.refresh_tip": "Refresh subscription",
     "group.edit_tip": "Edit subscription",
+    "group.more_tip": "More options",
     "group.refreshing": "Updating…",
     # About screen
     "about.device": "Device name",

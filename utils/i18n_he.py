@@ -184,6 +184,8 @@ STRINGS = {
     "sub.traffic_title": "תעבורה:",
     "sub.copy_link": "העתק קישור",
     "sub.provider_tg": "טלגרם של הספק",
+    "sub.allow_insecure": "Allow Insecure",
+    "sub.allow_insecure_sub": "אפשר תעודות בחתימה עצמית או לא חוקיות עבור מנוי זה",
     "sub.unpin": "בטל הצמדה",
     "sub.pin": "הצמד לראש הרשימה",
     "sub.delete": "מחק מנוי",
@@ -211,6 +213,7 @@ STRINGS = {
     "group.ping_tip": "בדוק פינג עבור קבוצה זו",
     "group.refresh_tip": "עדכן מנוי",
     "group.edit_tip": "הגדרות מנוי",
+    "group.more_tip": "אפשרויות נוספות",
     "group.refreshing": "מעדכן...",
     # About screen
     "about.device": "שם המכשיר",

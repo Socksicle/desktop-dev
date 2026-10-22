@@ -189,6 +189,8 @@ STRINGS = {
     "sub.traffic_title": "ТРАФИК",
     "sub.copy_link": "Скопировать ссылку подписки",
     "sub.provider_tg": "Telegram провайдера",
+    "sub.allow_insecure": "Allow Insecure",
+    "sub.allow_insecure_sub": "Разрешить небезопасные или самоподписанные сертификаты для этой подписки",
     "sub.unpin": "Открепить группу",
     "sub.pin": "Закрепить вверху",
     "sub.delete": "Удалить подписку",
@@ -216,6 +218,7 @@ STRINGS = {
     "group.ping_tip": "Пинг серверов группы",
     "group.refresh_tip": "Обновить подписку",
     "group.edit_tip": "Изменить подписку",
+    "group.more_tip": "Дополнительно",
     "group.refreshing": "Обновление…",
     # About screen
     "about.device": "Название устройства",

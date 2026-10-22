@@ -3,7 +3,8 @@
 import random
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QFrame, QGridLayout, QApplication, QGraphicsOpacityEffect
+    QPushButton, QFrame, QGridLayout, QApplication, QGraphicsOpacityEffect,
+    QWidget
 )
 from PySide6.QtCore import (
     Qt, QSize, QEvent, QEventLoop, Property, QPropertyAnimation, QEasingCurve
@@ -11,6 +12,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QPainter, QColor
 from ui.message_box import MessageBox
 from ui.wavy_progress_bar import WavyLinearProgressBar
+from ui.toggle_switch import AnimatedToggleSwitch
 from utils.window_utils import configure_window, find_overlay_target
 from utils.locale import format_days_remaining
 from utils.icons import icon, set_label_icon
@@ -245,29 +247,32 @@ class EditSubscriptionDialog(QDialog):
             btn_share.clicked.connect(self._share_sub)
             lay.addWidget(btn_share)
 
-        is_pinned = self.sub.get("is_pinned", False)
-        self.btn_pin = QPushButton(tr("sub.unpin") if is_pinned else tr("sub.pin"))
-        self.btn_pin.setFixedHeight(38)
-        self.btn_pin.setCursor(Qt.PointingHandCursor)
-        ic_pin = icon("pin", text_hex, 16)
-        if ic_pin:
-            self.btn_pin.setIcon(ic_pin)
-            self.btn_pin.setIconSize(QSize(16, 16))
-        self.btn_pin.setStyleSheet(f"""
-            QPushButton {{
-                background-color: {surface_high};
-                color: {text_hex};
-                border-radius: 12px;
-                font-weight: 600;
-                font-size: 12.5px;
-                border: 1px solid rgba(255, 255, 255, 0.12);
-            }}
-            QPushButton:hover {{
-                background-color: rgba(255, 255, 255, 0.12);
-            }}
-        """)
-        self.btn_pin.clicked.connect(self._toggle_pin)
-        lay.addWidget(self.btn_pin)
+        insecure_row = QWidget()
+        insecure_row.setStyleSheet("border: none; background: transparent;")
+        insecure_lay = QHBoxLayout(insecure_row)
+        insecure_lay.setContentsMargins(4, 4, 4, 4)
+        insecure_lay.setSpacing(12)
+
+        insecure_lbl_box = QVBoxLayout()
+        insecure_lbl_box.setSpacing(2)
+
+        lbl_insecure_title = QLabel(tr("sub.allow_insecure"))
+        lbl_insecure_title.setStyleSheet(f"font-size: 13.5px; font-weight: bold; color: {text_hex}; background: transparent; border: none;")
+        lbl_insecure_title.setWordWrap(True)
+        insecure_lbl_box.addWidget(lbl_insecure_title)
+
+        lbl_insecure_sub = QLabel(tr("sub.allow_insecure_sub"))
+        lbl_insecure_sub.setStyleSheet(f"font-size: 11px; color: {muted_hex}; background: transparent; border: none;")
+        lbl_insecure_sub.setWordWrap(True)
+        insecure_lbl_box.addWidget(lbl_insecure_sub)
+
+        insecure_lay.addLayout(insecure_lbl_box, 1)
+
+        self.sw_insecure = AnimatedToggleSwitch(theme=self.theme)
+        self.sw_insecure.setChecked(bool(self.sub.get("allow_insecure", False)))
+        self.sw_insecure.setFixedWidth(52)
+        insecure_lay.addWidget(self.sw_insecure, 0, Qt.AlignVCenter)
+        lay.addWidget(insecure_row)
 
         if self.sub.get("url"):
             btn_del = QPushButton(tr("sub.delete"))
@@ -524,12 +529,14 @@ class EditSubscriptionDialog(QDialog):
     def _toggle_pin(self):
         current = not self.sub.get("is_pinned", False)
         self.sub["is_pinned"] = current
-        self.btn_pin.setText(tr("sub.unpin") if current else tr("sub.pin"))
-        ic_pin = icon("pin", getattr(self.theme, "on_surface", "#E6E0E9"), 16)
-        if ic_pin:
-            self.btn_pin.setIcon(ic_pin)
-            self.btn_pin.setIconSize(QSize(16, 16))
-        self.manager.set_pinned(self.sub.get("name", ""), current)
+        if getattr(self, "btn_pin", None):
+            self.btn_pin.setText(tr("sub.unpin") if current else tr("sub.pin"))
+            ic_pin = icon("pin", getattr(self.theme, "on_surface", "#E6E0E9"), 16)
+            if ic_pin:
+                self.btn_pin.setIcon(ic_pin)
+                self.btn_pin.setIconSize(QSize(16, 16))
+        if self.manager:
+            self.manager.set_pinned(self.sub.get("name", ""), current)
 
     def _delete_sub(self):
         reply = MessageBox.question(
@@ -552,6 +559,10 @@ class EditSubscriptionDialog(QDialog):
 
         new_url = self.edit_url.text().strip() if self.edit_url else ""
         old_name = self.sub.get("name", "")
+        allow_insecure = self.sw_insecure.isChecked() if hasattr(self, "sw_insecure") else None
 
-        self.manager.rename(old_name, new_name, self.selected_icon, new_url)
+        if self.manager:
+            self.manager.rename(old_name, new_name, self.selected_icon, new_url, allow_insecure=allow_insecure)
+        if allow_insecure is not None:
+            self.sub["allow_insecure"] = allow_insecure
         self.accept()

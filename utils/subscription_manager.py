@@ -43,6 +43,9 @@ class SubscriptionManager(QObject):
         self.subscriptions = load_subscriptions()
         for sub in self.subscriptions:
             sub['servers'] = [Server.from_dict(s) for s in sub.get('servers', [])]
+            if sub.get('allow_insecure'):
+                for s in sub['servers']:
+                    s.insecure = True
 
         self._auto_timer = QTimer(self)
         self._auto_timer.timeout.connect(self._check_auto_update)
@@ -132,6 +135,10 @@ class SubscriptionManager(QObject):
                     sub_dict["icon_emoji"] = old_sub["icon_emoji"]
                 if "is_pinned" in old_sub:
                     sub_dict["is_pinned"] = old_sub["is_pinned"]
+                if old_sub.get("allow_insecure"):
+                    sub_dict["allow_insecure"] = True
+                    for s in servers:
+                        s.insecure = True
                 if old_sub.get("is_customized"):
                     sub_dict["is_customized"] = True
                     sub_dict["name"] = old_sub.get("name", display_name)
@@ -177,10 +184,14 @@ class SubscriptionManager(QObject):
                     if dedup_key not in old_keys:
                         new_count += 1
 
-        dropped_insecure = _drop_untrusted_insecure(new_servers)
-        if dropped_insecure:
-            log.info("Dropped insecure TLS flag from %d node(s) of subscription %s",
-                     dropped_insecure, sub.get('name', 'Subscription'))
+        if sub.get('allow_insecure', False):
+            for s in new_servers:
+                s.insecure = True
+        else:
+            dropped_insecure = _drop_untrusted_insecure(new_servers)
+            if dropped_insecure:
+                log.info("Dropped insecure TLS flag from %d node(s) of subscription %s",
+                         dropped_insecure, sub.get('name', 'Subscription'))
 
         with self._lock:
             sub['servers'] = new_servers
@@ -213,7 +224,8 @@ class SubscriptionManager(QObject):
             self.subscriptions = [s for s in self.subscriptions if s['name'] != name]
             save_subscriptions(self._serialize_unlocked())
 
-    def rename(self, old_name: str, new_name: str, icon_emoji: str = "", url: str = ""):
+    def rename(self, old_name: str, new_name: str, icon_emoji: str = "", url: str = "",
+               allow_insecure: bool | None = None):
         """Rename subscription, update its emoji and optional URL, and persist.
 
         Any manual save latches ``is_customized`` so later refreshes no longer
@@ -228,7 +240,23 @@ class SubscriptionManager(QObject):
                 sub['icon_emoji'] = icon_emoji
             if url:
                 sub['url'] = url
+            if allow_insecure is not None:
+                sub['allow_insecure'] = bool(allow_insecure)
+                for s in sub.get('servers', []):
+                    s.insecure = bool(allow_insecure)
             sub['is_customized'] = True
+            save_subscriptions(self._serialize_unlocked())
+        return True
+
+    def set_allow_insecure(self, name: str, allow_insecure: bool):
+        """Toggle allow_insecure for subscription, update its servers, and persist."""
+        with self._lock:
+            sub = next((s for s in self.subscriptions if s['name'] == name), None)
+            if sub is None:
+                return False
+            sub['allow_insecure'] = bool(allow_insecure)
+            for s in sub.get('servers', []):
+                s.insecure = bool(allow_insecure)
             save_subscriptions(self._serialize_unlocked())
         return True
 

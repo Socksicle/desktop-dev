@@ -187,6 +187,8 @@ STRINGS = {
     "sub.traffic_title": "流量",
     "sub.copy_link": "复制订阅链接",
     "sub.provider_tg": "服务商 Telegram",
+    "sub.allow_insecure": "Allow Insecure",
+    "sub.allow_insecure_sub": "允许此订阅节点使用自签名或无效证书",
     "sub.unpin": "取消置顶",
     "sub.pin": "置顶",
     "sub.delete": "删除订阅",
@@ -214,6 +216,7 @@ STRINGS = {
     "group.ping_tip": "测试组内服务器延迟",
     "group.refresh_tip": "刷新订阅",
     "group.edit_tip": "编辑订阅",
+    "group.more_tip": "更多选项",
     "group.refreshing": "正在更新…",
     # About screen
     "about.device": "设备名称",

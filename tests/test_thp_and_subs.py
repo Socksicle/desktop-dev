@@ -417,11 +417,13 @@ def test_edit_subscription_dialog_flow(qapp, monkeypatch, tmp_path):
     # Test toggling pin
     dlg._toggle_pin()
     assert mgr.subscriptions[0].get("is_pinned") is True
-    assert "Открепить" in dlg.btn_pin.text()
 
     dlg._toggle_pin()
     assert mgr.subscriptions[0].get("is_pinned") is False
-    assert "Закрепить" in dlg.btn_pin.text()
+
+    # Test allow_insecure toggle
+    assert dlg.sw_insecure.isChecked() is False
+    dlg.sw_insecure.setChecked(True)
 
     # Test selecting icon
     dlg.selected_icon = "🔥"
@@ -436,6 +438,7 @@ def test_edit_subscription_dialog_flow(qapp, monkeypatch, tmp_path):
     assert saved is not None
     assert saved["url"] == "https://example.com/new_sub"
     assert saved["icon_emoji"] == "🔥"
+    assert saved.get("allow_insecure") is True
 
     # Test deleting subscription
     from PySide6.QtWidgets import QMessageBox
@@ -464,3 +467,48 @@ def test_wavy_progress_bar_clamps_and_paints(qapp):
 
     bar.resize(300, 12)
     assert not bar.grab().isNull()
+
+
+def test_subscription_allow_insecure_logic(tmp_path, monkeypatch):
+    from utils.server_model import Server, ProxyProtocol
+    monkeypatch.setattr("utils.subscription_store.get_config_dir", lambda: tmp_path)
+    monkeypatch.setattr("utils.platform_utils.get_config_dir", lambda: tmp_path)
+    mgr = SubscriptionManager()
+    server1 = Server(name="Node1", host="example.com", port=443, protocol=ProxyProtocol.VLESS, insecure=False)
+    sub = {
+        "name": "Sub Insecure",
+        "url": "https://example.com/sub",
+        "allow_insecure": False,
+        "servers": [server1],
+    }
+    mgr.subscriptions = [sub]
+    mgr.set_allow_insecure("Sub Insecure", True)
+    assert sub.get("allow_insecure") is True
+    assert server1.insecure is True
+
+    mgr.set_allow_insecure("Sub Insecure", False)
+    assert sub.get("allow_insecure") is False
+    assert server1.insecure is False
+
+
+def test_group_header_card_three_dots_and_pin(qapp):
+    from ui.group_header_card import GroupHeaderCard
+    theme = M3Theme()
+    card = GroupHeaderCard(
+        key="test_group",
+        title="Test Group",
+        icon="🌐",
+        is_direct=False,
+        is_pinned=False,
+        theme=theme,
+    )
+    assert hasattr(card, "btn_more")
+    assert card.btn_more.property("iconName") == "more_vert"
+
+    pin_events = []
+    edit_events = []
+    card.pinToggled.connect(pin_events.append)
+    card.editRequested.connect(edit_events.append)
+
+    card.update_group("Test Group", "🌐", is_direct=False, is_pinned=True)
+    assert card.is_pinned is True

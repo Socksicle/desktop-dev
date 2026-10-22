@@ -280,20 +280,14 @@ def test_theme_spec_combo_switches_spec_and_emits_theme_changed():
     assert emitted == ["lavender"]
 
 
-def test_hy2_insecure_toggle_in_connection_section():
+def test_hy2_insecure_toggle_removed_from_connection_section():
     theme = M3Theme(preset_key="lavender")
     settings = {"theme_preset": "lavender"}
     screen = SettingsScreen(settings, theme)
     screen.show()
     assert screen.sw_hy2_insecure is None
     screen.open_section("connection", "Connection")
-    assert screen.sw_hy2_insecure is not None
-
-    emitted = []
-    screen.settingChanged.connect(lambda k, v: emitted.append((k, v)))
-    screen.sw_hy2_insecure.toggled.emit(True)
-    assert ("hy2_insecure", True) in emitted
-    assert screen.settings["hy2_insecure"] is True
+    assert screen.sw_hy2_insecure is None
 
 
 def test_block_udp_toggle_in_tunnel_section():
