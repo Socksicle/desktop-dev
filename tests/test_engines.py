@@ -175,6 +175,25 @@ class SecureConfigFileTest(unittest.TestCase):
         self.assertFalse(Path(created[0]).exists())
         self.assertIsNone(engine._config_path)
 
+    def test_windows_config_is_secured_before_content_is_written(self):
+        engine = SingBoxEngine()
+        engine.local_port = 1080
+        server = SimpleNamespace(host="1.2.3.4", port=8388,
+                                 method="aes-256-gcm", password="secret")
+        snapshots = []
+
+        def secure(path):
+            snapshots.append(Path(path).read_text(encoding="utf-8"))
+
+        with mock.patch("utils.engines.base._secure_config_file", side_effect=secure), \
+             mock.patch("sys.platform", "win32"):
+            args = engine.build_args(server)
+        self.addCleanup(engine._cleanup_config)
+        # The config file must still be empty when its ACLs are restricted;
+        # otherwise the secret existed in %TEMP% with inherited permissions.
+        self.assertEqual(snapshots, [""])
+        self.assertIn("secret", Path(args[-1]).read_text(encoding="utf-8"))
+
 
 class EngineMetadataAndTargetTest(unittest.TestCase):
 

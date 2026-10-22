@@ -178,10 +178,12 @@ class ProxyEngine(QObject):
         self._cleanup_config()
         fd, path = tempfile.mkstemp(prefix=config_prefix, suffix=".json")
         try:
-            os.close(fd)
-            with open(path, "w", encoding="utf-8") as f:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                # The file is still empty here; on Windows %TEMP% grants it
+                # inherited ACLs at creation, so secrets must be written only
+                # after the ACL has been restricted.
+                _secure_config_file(path)
                 json.dump(config, f, indent=2)
-            _secure_config_file(path)
         except (OSError, ValueError, TypeError):
             try:
                 os.unlink(path)
