@@ -105,13 +105,22 @@ class SingBoxVlessConfigTest(unittest.TestCase):
         self.assertEqual(ob_tls["tls"]["utls"]["fingerprint"], "chrome")
         self.assertNotIn("insecure", ob_tls["tls"])
 
-        for kw in ({"allow_insecure": True}, {"insecure": True}, {"pinned_peer_cert_sha256": "08:1E:1A"}):
+        for kw in ({"allow_insecure": True}, {"insecure": True}):
             s = _FakeServer(
                 protocol=ProxyProtocol.VLESS, host="1.2.3.4", port=443,
                 uuid="u", flow="", security="tls", transport="tcp",
                 server_name="tls.example.com", **kw,
             )
             self.assertTrue(_build_singbox_vless_outbound(s)["tls"]["insecure"])
+
+        # A certificate pin must not disable verification: sing-box 1.14
+        # cannot enforce the pin, so normal validation stays in place.
+        s_pinned = _FakeServer(
+            protocol=ProxyProtocol.VLESS, host="1.2.3.4", port=443,
+            uuid="u", flow="", security="tls", transport="tcp",
+            server_name="tls.example.com", pinned_peer_cert_sha256="08:1E:1A",
+        )
+        self.assertNotIn("insecure", _build_singbox_vless_outbound(s_pinned)["tls"])
 
     def test_vless_full_config_and_routing_rules(self):
         server = _FakeServer(

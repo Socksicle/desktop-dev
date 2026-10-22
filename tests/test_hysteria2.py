@@ -118,6 +118,17 @@ class TestSingBoxHysteria2Config(unittest.TestCase):
         ob_strict = _build_singbox_hysteria2_outbound(server_strict)
         self.assertNotIn("insecure", ob_strict["tls"])
 
+        # A certificate pin must not disable TLS verification
+        server_pinned = Server(
+            protocol=ProxyProtocol.HYSTERIA2,
+            host="hy2.server.com",
+            port=443,
+            password="secretpassword",
+            pinned_peer_cert_sha256="08:1E:1A",
+        )
+        ob_pinned = _build_singbox_hysteria2_outbound(server_pinned)
+        self.assertNotIn("insecure", ob_pinned["tls"])
+
         # With obfs and port ranges
         server_full = Server(
             protocol=ProxyProtocol.HYSTERIA2,

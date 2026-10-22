@@ -128,6 +128,21 @@ def test_subscription_import_drops_insecure_flag(tmp_path, monkeypatch):
     assert servers[0].insecure is False
 
 
+def test_subscription_pinned_cert_does_not_disable_singbox_tls(tmp_path, monkeypatch):
+    monkeypatch.setattr("utils.subscription_store.get_config_dir", lambda: tmp_path)
+    link = "vless://u@1.2.3.4:443?security=tls&pcs=08%3A1E%3A1A#Pinned"
+    monkeypatch.setattr("utils.subscription_manager.parse_subscription",
+                        lambda url, settings: ([link], {}))
+    mgr = SubscriptionManager()
+    assert mgr.add("Sub", "https://example.com/sub") is True
+
+    server = mgr.get("Sub")["servers"][0]
+    assert server.pinned_peer_cert_sha256 == "08:1E:1A"
+
+    from utils.engines.singbox_outbounds import _build_singbox_vless_outbound
+    assert "insecure" not in _build_singbox_vless_outbound(server)["tls"]
+
+
 def test_read_limited_body_chunked():
     read_sizes = []
 

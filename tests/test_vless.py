@@ -105,6 +105,13 @@ def test_generate_singbox_vless_outbounds():
     assert ob_ws["transport"] == {"type": "ws", "path": "/ws", "headers": {"Host": "cdn.example.com"}}
     assert ob_ws["tls"]["alpn"] == ["http/1.1"]
 
+    # A certificate pin must not disable TLS verification
+    node_pinned = VlessNode(
+        uuid=TEST_UUID, host="cdn.example.com", port=443, security="tls",
+        transport="tcp", pinned_peer_cert_sha256="08:1E:1A",
+    )
+    assert "insecure" not in generate_singbox_vless_outbound(node_pinned)["tls"]
+
     # XHTTP unsupported raises ValueError
     node_xhttp = VlessNode(uuid=TEST_UUID, host="cdn.example.com", port=443, transport="xhttp")
     with pytest.raises(ValueError, match="does not support transport 'xhttp'"):
