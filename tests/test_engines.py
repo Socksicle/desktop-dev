@@ -53,10 +53,10 @@ class CheckLocalPortTest(unittest.TestCase):
         self.assertEqual(check_local_port(1080), 1080)
         self.assertEqual(check_local_port(1), 1)
         self.assertEqual(check_local_port(65535), 65535)
-        self.assertEqual(check_local_port("2080"), 2080)
 
-        # Invalid ports / types
-        for bad in (True, False, 0, -1, 65536, 70000, None, "abc"):
+        # Invalid ports / types: strings and floats are not coerced
+        for bad in (True, False, 0, -1, 65536, 70000, None, "abc",
+                    "2080", 1080.0, 1080.9):
             with self.subTest(bad=bad):
                 with self.assertRaises((TypeError, ValueError, OverflowError)):
                     check_local_port(bad)

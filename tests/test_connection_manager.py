@@ -40,7 +40,10 @@ class ConnectionManagerInitTest(unittest.TestCase):
 
         # Port init & setter
         self.assertEqual(ConnectionManager({"local_port": 2080}).local_port, 2080)
-        self.assertEqual(ConnectionManager({"local_port": "2080"}).local_port, 2080)
+        # Non-int settings values are invalid and fall back to the default
+        self.assertEqual(
+            ConnectionManager({"local_port": "2080"}).local_port,
+            DEFAULT_LOCAL_PORT)
         mgr.local_port = 3080
         self.assertEqual(mgr.local_port, 3080)
 
@@ -54,14 +57,9 @@ class ConnectionManagerApplySettingsTest(unittest.TestCase):
         self.assertEqual(mgr.local_port, 2080)
         self.assertEqual(mgr.engine.local_port, 2080)
 
-        # String port & invalid fallback
-        mgr.apply_settings({"local_port": "3080"})
-        self.assertEqual(mgr.local_port, 3080)
-        mgr.apply_settings({"local_port": "abc"})
-        self.assertEqual(mgr.engine.local_port, DEFAULT_LOCAL_PORT)
-
-        # Rejection of bool, None, out-of-range ports
-        for bad in (True, False, 0, -1, 65536, 70000, None):
+        # Non-int values, invalid text, bool and out-of-range ports fall back
+        for bad in ("3080", "abc", 2080.5, 2080.0, True, False, 0, -1,
+                    65536, 70000, None):
             mgr.apply_settings({"local_port": bad})
             self.assertEqual(mgr.engine.local_port, DEFAULT_LOCAL_PORT)
 

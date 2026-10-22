@@ -35,16 +35,15 @@ DEFAULT_LOCAL_PORT = 1080
 def check_local_port(value) -> int:
     """Validate a local listen port, returning it as int.
 
-    Raises TypeError/ValueError/OverflowError for non-numeric,
-    out-of-range (1..65535), or boolean values (bool is a subclass
-    of int and must never pass as a port).
+    The value must already be an int: floats would be silently truncated and
+    numeric strings hide configuration mistakes. bool is a subclass of int and
+    must never pass as a port.
     """
-    if isinstance(value, bool):
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(value)
+    if not 1 <= value <= 65535:
         raise ValueError(value)
-    port = int(value)
-    if not 1 <= port <= 65535:
-        raise ValueError(value)
-    return port
+    return value
 
 log = logging.getLogger("engine")
 

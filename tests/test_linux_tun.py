@@ -145,6 +145,10 @@ class TestBuildConfig:
         with pytest.raises(linux_tun.LinuxTunError):
             linux_tun.build_config(
                 [{"type": "vless"}], active_tag="x", work_dir=tmp_path)
+        for bad_port in ("1080", 1080.5, True, 0, 65536):
+            with pytest.raises(linux_tun.LinuxTunError):
+                linux_tun.build_config(nodes, active_tag=active,
+                                       work_dir=tmp_path, local_port=bad_port)
 
 
 class TestWriteConfig:

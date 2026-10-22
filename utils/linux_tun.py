@@ -44,8 +44,9 @@ class LinuxTunError(RuntimeError):
 
 
 def _checked_port(port) -> int:
-    port = int(port)
-    if isinstance(port, bool) or not 1 <= port <= 65535:
+    if isinstance(port, bool) or not isinstance(port, int):
+        raise LinuxTunError(f"invalid port: {port!r}")
+    if not 1 <= port <= 65535:
         raise LinuxTunError(f"invalid port: {port}")
     return port
 
