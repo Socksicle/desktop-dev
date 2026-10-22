@@ -2,6 +2,7 @@
 import base64
 import json
 import logging
+from unittest import mock
 import pytest
 
 import utils.twinsock as tw
@@ -208,6 +209,33 @@ def test_share_key_generation_and_persistence(vault_env, monkeypatch, tmp_path):
     assert mgr.settings.get("tws3_share_key") == key
     raw2 = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
     assert raw2.get("tws3_share_key") == key
+
+
+def test_save_settings_is_atomic_and_handles_oserror(vault_env, monkeypatch, tmp_path):
+    from utils import server_manager as sm
+    monkeypatch.setattr(sm, "get_config_dir", lambda: tmp_path)
+
+    mgr = sm.ServerManager()
+    path = tmp_path / "settings.json"
+    original = path.read_text(encoding="utf-8")
+
+    # A failed replace must keep the previous file intact and leave no temp.
+    mgr.settings["local_port"] = 2080
+    with mock.patch.object(sm.os, "replace", side_effect=OSError("disk full")):
+        mgr.save_settings()
+    assert path.read_text(encoding="utf-8") == original
+    assert list(tmp_path.glob("*.tmp")) == []
+
+    # A failed temp-file creation must not escape as an exception.
+    with mock.patch.object(sm.tempfile, "NamedTemporaryFile",
+                           side_effect=OSError("no space")):
+        mgr.save_settings()
+    assert path.read_text(encoding="utf-8") == original
+
+    # The next successful save still replaces the file and persists settings.
+    mgr.save_settings()
+    assert json.loads(path.read_text(encoding="utf-8"))["local_port"] == 2080
+    assert list(tmp_path.glob("*.tmp")) == []
 
 
 def test_share_token_roundtrips_and_bundles(vault_env):

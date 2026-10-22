@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import secrets
+import tempfile
 
 from .platform_utils import get_config_dir
 from .i18n import tr
@@ -100,8 +101,22 @@ class ServerManager:
             self.settings["tws3_share_key"] = base64.urlsafe_b64encode(
                 secrets.token_bytes(32)).rstrip(b"=").decode()
             log.info("generated TwinSock v3 share key")
-        with open(self.settings_file, 'w', encoding="utf-8") as f:
-            json.dump(self.settings, f)
+        tmp_name = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                    mode="w", dir=self.config_dir, delete=False,
+                    encoding="utf-8", suffix=".tmp") as f:
+                tmp_name = f.name
+                json.dump(self.settings, f)
+            os.replace(tmp_name, self.settings_file)
+        except OSError as e:
+            log.error("Failed to save settings: %s", e)
+        finally:
+            if tmp_name:
+                try:
+                    os.remove(tmp_name)
+                except OSError:
+                    pass
 
     def add_from_link(self, raw_link, default_name=None, lock_export: bool = False, expires_at: int | None = None):
         """Parse an ss://, vless://, vmess://, hysteria2://, or hy2:// link and append it to the manual server list."""
