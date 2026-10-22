@@ -514,6 +514,7 @@ class SettingsScreen(QWidget):
         self.sw_auto_update_subs = None
         self.container_update_interval = None
         self.auto_update_interval_combo = None
+        self.sw_fake_hwid = None
         self.lang_combo = None
         self.lbl_lang_hint = None
         self.port_spin = None
@@ -995,6 +996,14 @@ class SettingsScreen(QWidget):
         self.auto_update_interval_combo.currentIndexChanged.connect(self._on_auto_update_interval_changed)
         subs_layout.addWidget(self.container_update_interval)
         self.container_update_interval.setVisible(bool(self.settings.get("auto_update_subs", True)))
+
+        self.sw_fake_hwid = self._add_toggle_row(
+            subs_layout,
+            tr("set.send_hwid"),
+            tr("set.send_hwid_sub"),
+            bool(self.settings.get("fake_hwid", False))
+        )
+        self.sw_fake_hwid.toggled.connect(lambda s: self._emit_setting("fake_hwid", s))
 
         self.ua_combo = self._add_combo_row(
             subs_layout,
@@ -1782,7 +1791,7 @@ class SettingsScreen(QWidget):
             if group is not None:
                 group.apply_theme(theme)
 
-        for sw in [self.sw_amoled, self.sw_invert_scroll, self.sw_show_server_card, self.sw_show_ip_card, self.sw_show_flags, self.sw_tun, self.sw_killswitch, self.sw_hy2_insecure, self.sw_block_udp, self.sw_tls_fragment, self.sw_mux, self.sw_autostart, self.sw_tray, self.sw_auto_update_subs]:
+        for sw in [self.sw_amoled, self.sw_invert_scroll, self.sw_show_server_card, self.sw_show_ip_card, self.sw_show_flags, self.sw_tun, self.sw_killswitch, self.sw_hy2_insecure, self.sw_block_udp, self.sw_tls_fragment, self.sw_mux, self.sw_autostart, self.sw_tray, self.sw_auto_update_subs, self.sw_fake_hwid]:
             if sw is not None:
                 sw.apply_theme(theme)
 

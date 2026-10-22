@@ -317,6 +317,8 @@ STRINGS = {
     "set.autoupdate": "Auto-Update",
     "set.autoupdate_sub": "Automatically update subscriptions",
     "set.autoupdate_interval": "Update interval",
+    "set.send_hwid": "Send HWID (TwinSock key)",
+    "set.send_hwid_sub": "Send key in X-hwid header when updating subscriptions",
     "set.language_label": "Language",
     "set.port_title": "Local SOCKS5 port",
     "set.port_sub": "Local 127.0.0.1 proxy port (applies after reconnect)",

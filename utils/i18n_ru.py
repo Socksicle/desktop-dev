@@ -319,6 +319,8 @@ STRINGS = {
     "set.autoupdate": "Автообновление",
     "set.autoupdate_sub": "Автоматически обновлять подписки",
     "set.autoupdate_interval": "Интервал обновления",
+    "set.send_hwid": "Отправлять HWID (TwinSock key)",
+    "set.send_hwid_sub": "Передавать ключ в заголовке X-hwid при запросе подписок",
     "set.language_label": "Язык",
     "set.port_title": "Локальный порт SOCKS5",
     "set.port_sub": "Порт локального прокси 127.0.0.1 (применяется после переподключения)",

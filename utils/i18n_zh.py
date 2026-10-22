@@ -317,6 +317,8 @@ STRINGS = {
     "set.autoupdate": "自动更新",
     "set.autoupdate_sub": "自动更新订阅",
     "set.autoupdate_interval": "更新间隔",
+    "set.send_hwid": "发送 HWID (TwinSock key)",
+    "set.send_hwid_sub": "更新订阅时在 X-hwid 请求头中发送密钥",
     "set.language_label": "语言",
     "set.port_title": "本地 SOCKS5 端口",
     "set.port_sub": "本地 127.0.0.1 代理端口（重新连接后生效）",

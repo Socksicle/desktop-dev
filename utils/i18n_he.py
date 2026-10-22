@@ -314,6 +314,8 @@ STRINGS = {
     "set.autoupdate": "עדכון אוטומטי",
     "set.autoupdate_sub": "עדכון מנויים באופן אוטומטי",
     "set.autoupdate_interval": "מרווח עדכון",
+    "set.send_hwid": "שלח HWID (TwinSock key)",
+    "set.send_hwid_sub": "שלח מפתח בכותרת X-hwid בעת עדכון מנויים",
     "set.language_label": "שפה",
     "set.port_title": "פורט מקומי SOCKS5",
     "set.port_sub": "פורט פרוקסי מקומי ב-127.0.0.1 (ייכנס לתוקף לאחר חיבור מחדש)",
