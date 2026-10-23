@@ -824,6 +824,7 @@ class RoundedWindow(QWidget):
 
     @Slot(bool, int)
     def _on_sub_updated(self, success, new_count):
+        is_manual = self._refreshing_key is not None
         self._clear_refresh_state()
         if success:
             self._refresh_server_list()
@@ -831,7 +832,7 @@ class RoundedWindow(QWidget):
                 self.tray_manager.notify(
                     tr("tray.sub_updated"),
                     trn("tray.nodes_added", new_count).format(n=new_count))
-            else:
+            elif is_manual:
                 self.tray_manager.notify(
                     tr("tray.sub_updated"), tr("tray.sub_uptodate"))
 

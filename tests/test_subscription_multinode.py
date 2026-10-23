@@ -328,3 +328,35 @@ def test_subscription_oversize_and_dns_errors(monkeypatch):
         sf._require_public_host("bad-unicode.example")
     with pytest.raises(urllib.error.URLError):
         handler.https_open(urllib.request.Request("https://bad-unicode.example/sub"))
+
+
+def test_subscription_update_all_emits_updated(qapp, tmp_path, monkeypatch):
+    import threading
+    import utils.subscription_manager as sub_mod
+    monkeypatch.setattr("utils.subscription_store.get_config_dir", lambda: tmp_path)
+    monkeypatch.setattr("utils.subscription_manager.parse_subscription",
+                        lambda url, settings: (["ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpwYXNz@1.2.3.4:8388#S1"], {}))
+
+    mgr = sub_mod.SubscriptionManager()
+    mgr.subscriptions = [{"name": "Sub1", "url": "https://example.com/sub", "servers": []}]
+
+    signals = []
+    mgr.updated.connect(lambda ok, cnt: signals.append((ok, cnt)))
+
+    threads = []
+    real_thread = threading.Thread
+
+    def tracked_thread(*args, **kwargs):
+        t = real_thread(*args, **kwargs)
+        threads.append(t)
+        return t
+
+    monkeypatch.setattr(sub_mod.threading, "Thread", tracked_thread)
+    mgr._orig_update_all()
+    for t in threads:
+        t.join(timeout=5)
+    qapp.processEvents()
+
+    assert len(signals) == 1
+    assert signals[0] == (True, 1)
+    assert len(mgr.subscriptions[0]["servers"]) == 1

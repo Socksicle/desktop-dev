@@ -297,8 +297,7 @@ class SubscriptionManager(QObject):
                     due.append(sub)
         for sub in due:
             threading.Thread(
-                target=self._update_worker, args=(sub,), daemon=True,
-                kwargs={"emit_signal": False}
+                target=self._update_worker, args=(sub,), daemon=True
             ).start()
 
     def update_all(self):
@@ -307,6 +306,5 @@ class SubscriptionManager(QObject):
             subs = list(self.subscriptions)
         for sub in subs:
             threading.Thread(
-                target=self._update_worker, args=(sub,), daemon=True,
-                kwargs={"emit_signal": False}
+                target=self._update_worker, args=(sub,), daemon=True
             ).start()

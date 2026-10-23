@@ -233,3 +233,26 @@ def test_group_card_busy_and_visibility_lifecycle(qapp):
     assert card2._spin_timer.isActive() is False
     card2.show()
     assert card2._spin_timer.isActive() is True
+
+
+def test_ping_result_matches_by_identity_across_rebind(qapp):
+    theme = M3Theme()
+    panel = ServerListPanel(theme, ping_display_mode=0)
+    s1 = _srv("S1")
+    s2 = _srv("S2")
+    panel.refresh([s1, s2])
+    panel.show()
+
+    # Start ping for s1
+    panel.ping_all("thp", None, servers=[s1], group_key="g1")
+
+    # Simulate subscription refresh creating new Server instances for same endpoints
+    s1_new = _srv("S1")
+    s2_new = _srv("S2")
+    assert id(s1_new) != id(s1)
+    panel.refresh([s1_new, s2_new])
+
+    # Result arrives referencing the old object's ID
+    panel._apply_ping_result(id(s1), 42.0)
+    assert "42ms" in panel._server_items[0].ping_label.text()
+    assert getattr(s1_new, "_last_ping", None) == 42.0
