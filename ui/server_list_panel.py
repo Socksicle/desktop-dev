@@ -1,3 +1,5 @@
+import logging
+
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QGraphicsOpacityEffect, QButtonGroup, QLabel,
     QSpacerItem, QSizePolicy, QScrollArea,
@@ -16,6 +18,8 @@ from utils.ping import AsyncBatchPingJob
 from utils.server_model import server_identity
 from utils.i18n import tr
 from utils.icons import set_label_icon
+
+log = logging.getLogger(__name__)
 
 
 class ServerListPanel(QWidget):
@@ -190,8 +194,8 @@ class ServerListPanel(QWidget):
                             try:
                                 if shiboken6.isValid(item):
                                     shiboken6.delete(item)
-                            except Exception:
-                                pass
+                            except (RuntimeError, TypeError) as e:
+                                log.debug("Failed to delete C++ wrapper for layout item: %s", e)
                     del item
 
             pool = WidgetPool(detached_items, detached_cards)

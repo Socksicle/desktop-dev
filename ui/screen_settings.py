@@ -1,3 +1,5 @@
+import logging
+
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QFrame, QComboBox, QSpinBox, QPushButton, QLineEdit, QSizePolicy,
@@ -36,6 +38,8 @@ from utils.i18n import tr
 from utils.startup_utils import is_autostart_enabled, set_autostart
 from utils import icons
 from utils.window_utils import compositing_available
+
+log = logging.getLogger(__name__)
 
 
 # Persistent cache of dynamic theme quadrant colors across screen transitions
@@ -698,8 +702,8 @@ class SettingsScreen(QWidget):
             if cols and len(cols) >= 4:
                 _CACHED_DYNAMIC_SWATCH_COLORS = list(cols)
                 return cols
-        except Exception:
-            pass
+        except (ImportError, AttributeError, ValueError, RuntimeError, OSError) as e:
+            log.warning("Failed to obtain dynamic swatch colors, falling back to default palette: %s", e)
         return ["#CCC2DC", "#D0BCFF", "#EFB8C8", "#4A4458"]
 
     def _build_appearance(self):
