@@ -310,7 +310,7 @@ class EngineIntegrationTest(unittest.TestCase):
 
     def test_start_marker_lifecycle_and_busy_port_guard(self):
         # Writes marker and teardown removes it
-        port = _free_port()
+        port = 10800
         engine = XrayEngine()
         engine.local_port = port
         fake = mock.Mock(pid=4242)
@@ -321,6 +321,9 @@ class EngineIntegrationTest(unittest.TestCase):
         server = SimpleNamespace(protocol=ProxyProtocol.SHADOWSOCKS, host="1.2.3.4", port=8388, method="aes-256-gcm", password="pw")
         with mock.patch.object(engine, "find_binary", return_value=Path("C:/fake/xray.exe")), \
              mock.patch("utils.engines.base._secure_config_file"), \
+             mock.patch("utils.engines.base._reserve_port", return_value=mock.MagicMock()), \
+             mock.patch("utils.engines.base.wait_for_port_available", return_value=True), \
+             mock.patch("utils.engines.proc_guard.wait_for_port_available", return_value=True), \
              mock.patch.object(pg.subprocess, "Popen", return_value=fake):
             ok = engine.start(server)
         self.assertTrue(ok)
@@ -331,19 +334,17 @@ class EngineIntegrationTest(unittest.TestCase):
         self.assertIsNone(pg.read_pid_marker("xray"))
 
         # Refuses busy local port without spawning
-        busy = _free_port()
+        busy = 10801
         engine_busy = XrayEngine()
         engine_busy.local_port = busy
         errors = []
         engine_busy.statusChanged.connect(lambda msg, err: errors.append((msg, err)))
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            s.bind(("127.0.0.1", busy))
-            s.listen(1)
-            with mock.patch.object(engine_busy, "find_binary", return_value=Path("C:/fake/xray.exe")), \
-                 mock.patch("utils.engines.proc_guard.wait_for_port_available", return_value=False), \
-                 mock.patch("utils.engines.base.wait_for_port_available", return_value=False), \
-                 mock.patch.object(pg.subprocess, "Popen") as popen:
-                ok = engine_busy.start(server)
+        with mock.patch.object(engine_busy, "find_binary", return_value=Path("C:/fake/xray.exe")), \
+             mock.patch("utils.engines.proc_guard.wait_for_port_available", return_value=False), \
+             mock.patch("utils.engines.base.wait_for_port_available", return_value=False), \
+             mock.patch("utils.engines.base._reserve_port", return_value=None), \
+             mock.patch.object(pg.subprocess, "Popen") as popen:
+            ok = engine_busy.start(server)
         self.assertFalse(ok)
         popen.assert_not_called()
         self.assertTrue(errors)
