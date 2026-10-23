@@ -91,6 +91,21 @@ def test_connect_disconnect_ui_and_animation(main_win, qapp):
     assert btn._ring_frame(1.0)[1] == pytest.approx(180.0)
     assert btn._ring_frame(0.4)[1] == pytest.approx(115.0)
 
+    # 5. Disconnect ring frames rotate clockwise and contract
+    disc_rots = [btn._disconnect_ring_frame(p)[0] for p in (1.0, 0.7, 0.3, 0.0)]
+    assert disc_rots == sorted(disc_rots, reverse=True)
+    assert btn._disconnect_ring_frame(1.0)[1] == pytest.approx(180.0)
+    assert btn._disconnect_ring_frame(0.0)[1] == pytest.approx(80.0)
+
+    # 6. Paint rendering in all states without exceptions
+    btn.set_connected(True, animated=False)
+    btn.repaint()
+    btn.set_progress(0.5)
+    btn._is_connected = False
+    btn.repaint()
+    btn.set_connected(False, animated=False)
+    btn.repaint()
+
 
 def test_killswitch_async_execution_and_reporting(qapp, monkeypatch):
     import utils.killswitch
