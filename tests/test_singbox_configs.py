@@ -679,6 +679,9 @@ class SingBoxTunConfigTest(unittest.TestCase):
         s_tcp = _FakeServer(protocol=ProxyProtocol.SHADOWSOCKS, host="1.1.1.1", port=8388, transport="tcp")
         self.assertTrue(engine._needs_xray_bridge(s_xh))
         self.assertFalse(engine._needs_xray_bridge(s_tcp))
+        engine.available_servers = [s_xh, s_tcp]
+        self.assertFalse(engine._needs_xray_bridge(s_tcp))
+        self.assertTrue(engine._needs_xray_bridge(s_xh))
         self.assertFalse(engine.can_switch_server(s_xh))
 
     def test_singbox_engine_switch_server(self):

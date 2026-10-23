@@ -191,11 +191,7 @@ class SingBoxEngine(ProxyEngine):
         self._xray_port: int | None = None
 
     def _needs_xray_bridge(self, server) -> bool:
-        targets = [server] if not self.available_servers else [server, *self.available_servers]
-        return any(
-            (getattr(s, "transport", "") or "").lower() in ("xhttp", "splithttp")
-            for s in targets
-        )
+        return (getattr(server, "transport", "") or "").lower() in ("xhttp", "splithttp")
 
     def _start_xray_bridge(self, server) -> bool:
         from .xray_engine import _find_binary as find_xray_binary, _generate_config as generate_xray_config

@@ -279,7 +279,7 @@ def _generate_config(
             continue
         is_active = identity == active_id
         try:
-            outbound = _build_node_outbound(candidate, hy2_insecure, xray_port=xray_port)
+            outbound = _build_node_outbound(candidate, hy2_insecure, xray_port=xray_port if is_active else None)
         except Exception as e:
             if is_active:
                 # The selected server must never silently fall back to
