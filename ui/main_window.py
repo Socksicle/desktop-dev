@@ -82,7 +82,7 @@ class RoundedWindow(QWidget):
             spec=self.settings.get("theme_spec", "2021"),
         )
         self._filter_mode = 0
-        self._selected_server_key = None
+        self._selected_server_key = self.settings.get("selected_server_key", None)
 
         self.setWindowTitle("Socksicle")
         configure_main_window(self, 440, 800)
@@ -467,11 +467,17 @@ class RoundedWindow(QWidget):
         for item in self.server_panel._server_items:
             item.radio.update()
 
+    def _save_selected_server_key(self, key: str | None):
+        self._selected_server_key = key
+        if self.settings.get("selected_server_key") != key:
+            self.settings["selected_server_key"] = key
+            self.server_manager.save_settings()
+
     def _on_server_selected(self, idx):
         servers = self._current_servers()
         if 0 <= idx < len(servers):
             selected = servers[idx]
-            self._selected_server_key = server_identity(selected)
+            self._save_selected_server_key(server_identity(selected))
             self.screen_main.card_active.set_server({
                 "name": selected.name,
                 "server": selected.host,
@@ -637,9 +643,9 @@ class RoundedWindow(QWidget):
                         target_idx = i
                         break
                 else:
-                    self._selected_server_key = server_identity(servers[0])
+                    self._save_selected_server_key(server_identity(servers[0]))
             else:
-                self._selected_server_key = server_identity(servers[0])
+                self._save_selected_server_key(server_identity(servers[0]))
             target_srv = servers[target_idx]
             self.server_panel.set_selected_index(target_idx)
             self.screen_main.card_active.set_server({
@@ -783,7 +789,7 @@ class RoundedWindow(QWidget):
         target = server_identity(server)
         for i, s in enumerate(self._current_servers()):
             if server_identity(s) == target:
-                self._selected_server_key = target
+                self._save_selected_server_key(target)
                 self.server_panel.set_selected_index(i)
                 QTimer.singleShot(100, lambda: self.toggle_connection(True))
                 return

@@ -73,7 +73,7 @@ class ServerManager:
                         "fake_hwid": False, "hwid_value": "",
                         "engine": "auto", "ping_method": DEFAULT_PING_METHOD,
                         "tun_mode": False, "theme_preset": "dynamic", "language": "ru",
-                        "bypass_lan": True,
+                        "bypass_lan": True, "selected_server_key": None,
                         "show_active_server_card": False, "show_ip_card": False,
                         "show_flags": False}
 
