@@ -1,6 +1,7 @@
 """Unit tests for vless:// and vmess:// link parsing."""
 import base64
 import json
+from unittest import mock
 import pytest
 
 import sys
@@ -247,6 +248,12 @@ class TestServerModelRoundTrip:
         d_trojan = {"key": raw_trojan, "name": "Trojan", "host": "1.2.3.4", "port": 443, "protocol": "trojan", "security": "tls"}
         s_tr = Server.from_dict(d_trojan)
         assert s_tr.security == "none"
+
+        # 8. TLS pin recovered when parse_link fails
+        with mock.patch("utils.link_parser.parse_link", side_effect=RuntimeError("parse boom")):
+            d_err = {"key": "custom://host:443?pcs=99:88:77", "name": "Err", "host": "1.2.3.4", "port": 443}
+            s_recovered = Server.from_dict(d_err)
+            assert s_recovered.pinned_peer_cert_sha256 == "99:88:77"
 
 
 # --- Trojan and TUIC tests ---

@@ -408,17 +408,17 @@ def setup_sigint_handler(app, window=None):
             def _cleanup():
                 try:
                     signal.set_wakeup_fd(old_fd)
-                except Exception:
-                    pass
+                except (ValueError, OSError) as e:
+                    log.debug("Failed to restore signal wakeup fd: %s", e)
                 try:
                     notifier.setEnabled(False)
-                except Exception:
-                    pass
+                except (RuntimeError, AttributeError) as e:
+                    log.debug("Failed to disable socket notifier: %s", e)
                 for s in (rsock, wsock):
                     try:
                         s.close()
-                    except Exception:
-                        pass
+                    except OSError as e:
+                        log.debug("Failed to close signal wakeup socket: %s", e)
 
             if hasattr(app, "aboutToQuit") and hasattr(app.aboutToQuit, "connect"):
                 app.aboutToQuit.connect(_cleanup)

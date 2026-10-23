@@ -166,7 +166,7 @@ class Server:
             alpn = []
         key = data.get('key', '')
         if key and '://' in key:
-            if not pcs and ('pcs=' in key or 'pinSHA256=' in key or 'pinnedPeerCertSha256=' in key):
+            if not pcs and ('pcs=' in key or 'pinSHA256=' in key or 'pinnedPeerCertSha256=' in key or 'pinned_peer_cert_sha256=' in key):
                 try:
                     from .link_parser import parse_link
                     parsed = parse_link(key)
@@ -181,8 +181,22 @@ class Server:
                             xhttp_mode = parsed.xhttp_mode
                         if not alpn and getattr(parsed, 'alpn', None):
                             alpn = list(parsed.alpn)
-                except Exception:
-                    pass
+                except Exception as e:
+                    log.warning("Failed to parse link while restoring TLS pin from key: %s", e)
+                if not pcs:
+                    try:
+                        from urllib.parse import parse_qs, unquote
+                        if '?' in key:
+                            q = key.split('?', 1)[1].split('#', 1)[0]
+                            qp = parse_qs(q)
+                            for pin_k in ('pcs', 'pinSHA256', 'pinnedPeerCertSha256', 'pinned_peer_cert_sha256'):
+                                if pin_k in qp and qp[pin_k]:
+                                    pcs = unquote(qp[pin_k][0].strip())
+                                    break
+                    except Exception as e:
+                        log.warning("Failed to extract TLS pin parameter from query string: %s", e)
+                if not pcs:
+                    log.warning("Server key specifies TLS pinning but pin could not be restored: %s", key)
             elif sec == 'tls' and 'security=none' in key:
                 sec = 'none'
             if (xhttp_mode == 'auto' or not alpn) and ('mode=' in key or 'alpn=' in key):
@@ -197,8 +211,8 @@ class Server:
                             xhttp_mode = qp['mode'][0]
                         if not alpn and 'alpn' in qp:
                             alpn = [p.strip() for p in qp['alpn'][0].split(',') if p.strip()]
-                except Exception:
-                    pass
+                except Exception as e:
+                    log.debug("Failed to extract mode/alpn parameters from query string: %s", e)
 
         return cls(
             key=key,
