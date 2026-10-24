@@ -29,6 +29,9 @@ STRINGS = {
     "servers.search_empty_hint": "换个关键词再试试",
     # Tray
     "tray.show_hide": "显示 / 隐藏",
+    "tray.mode": "模式",
+    "tray.mode_proxy": "系统代理",
+    "tray.mode_tun": "TUN 模式",
     "tray.servers": "服务器",
     "tray.disconnect": "断开连接",
     "tray.quit": "退出",

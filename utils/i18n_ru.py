@@ -29,6 +29,9 @@ STRINGS = {
     "servers.search_empty_hint": "Попробуйте изменить поисковый запрос",
     # Tray
     "tray.show_hide": "Показать/Скрыть",
+    "tray.mode": "Режим",
+    "tray.mode_proxy": "Системный прокси",
+    "tray.mode_tun": "Режим TUN",
     "tray.servers": "Серверы",
     "tray.disconnect": "Отключить",
     "tray.quit": "Выйти",

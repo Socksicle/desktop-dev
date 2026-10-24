@@ -29,6 +29,9 @@ STRINGS = {
     "servers.search_empty_hint": "Try a different search query",
     # Tray
     "tray.show_hide": "Show/Hide",
+    "tray.mode": "Mode",
+    "tray.mode_proxy": "System Proxy",
+    "tray.mode_tun": "TUN Mode",
     "tray.servers": "Servers",
     "tray.disconnect": "Disconnect",
     "tray.quit": "Quit",

@@ -97,6 +97,11 @@ class RoundedWindow(QWidget):
         self.tray_manager.quitRequested.connect(self.quit_app)
         self.tray_manager.connectRequested.connect(self._on_connect_from_tray)
         self.tray_manager.disconnectRequested.connect(self._on_disconnect_from_tray)
+        self.tray_manager.tunModeRequested.connect(self._on_tun_toggled)
+        self.tray_manager.set_tun_mode(self.settings.get("tun_mode", False))
+        if self._selected_server_key:
+            self.tray_manager.set_selected_server(self._selected_server_key)
+        self.tray_manager.update_status(is_connected=False)
 
         self.subscription_manager = SubscriptionManager(self.settings)
         self.connection_manager = ConnectionManager(self.settings)
@@ -351,6 +356,8 @@ class RoundedWindow(QWidget):
         elif key == "tun_mode":
             self._apply_tun_mode(val)
             self.header_bar.set_tun_mode(val, animate=True)
+            if hasattr(self, "tray_manager") and self.tray_manager:
+                self.tray_manager.set_tun_mode(val)
 
         self.connection_manager.apply_settings(self.settings)
 
@@ -366,9 +373,12 @@ class RoundedWindow(QWidget):
     def _on_tun_toggled(self, on: bool):
         self.settings["tun_mode"] = bool(on)
         self.server_manager.save_settings()
+        self.header_bar.set_tun_mode(bool(on), animate=True)
         self.screen_settings.set_tun_mode(bool(on))
         self._apply_tun_mode(bool(on))
         self.connection_manager.apply_settings(self.settings)
+        if hasattr(self, "tray_manager") and self.tray_manager:
+            self.tray_manager.set_tun_mode(bool(on))
 
     def on_vpn_switch_clicked(self):
         self.toggle_connection()
@@ -429,9 +439,19 @@ class RoundedWindow(QWidget):
     def on_status_changed(self, msg, err):
         if not self.connection_manager.is_connected and not self.connection_manager.is_connecting:
             self._ping_all_generation += 1
-        self.tray_manager.set_disconnect_enabled(
-            self.connection_manager.is_connected or self.connection_manager.is_connecting
-        )
+        is_conn = self.connection_manager.is_connected
+        is_connecting = self.connection_manager.is_connecting or self.connection_manager.is_reconnecting or "Reconnecting" in msg
+        curr_srv = self.connection_manager.current_server
+        srv_name = curr_srv.name if curr_srv else None
+        if hasattr(self, "tray_manager") and self.tray_manager:
+            self.tray_manager.set_disconnect_enabled(is_conn or is_connecting)
+            self.tray_manager.update_status(
+                is_connected=is_conn,
+                server_name=srv_name,
+                is_connecting=is_connecting and not is_conn
+            )
+            if curr_srv:
+                self.tray_manager.set_selected_server(curr_srv)
         if err:
             self.screen_main.set_status(tr("status.error"), False, is_error=True)
             self.notification_manager.notify_connection_error(msg)
@@ -460,6 +480,17 @@ class RoundedWindow(QWidget):
             self.screen_main.set_status(tr("status.connected"), True)
         elif not self.connection_manager.is_connecting and not self.connection_manager.is_reconnecting:
             self.screen_main.set_status(tr("status.disconnected"), False)
+        if hasattr(self, "tray_manager") and self.tray_manager:
+            curr_srv = self.connection_manager.current_server
+            srv_name = curr_srv.name if curr_srv else None
+            is_connecting = self.connection_manager.is_connecting or self.connection_manager.is_reconnecting
+            self.tray_manager.update_status(
+                is_connected=bool(conn),
+                server_name=srv_name,
+                is_connecting=is_connecting and not bool(conn)
+            )
+            if curr_srv:
+                self.tray_manager.set_selected_server(curr_srv)
         for item in self.server_panel._server_items:
             item.radio.update()
 
@@ -468,6 +499,8 @@ class RoundedWindow(QWidget):
         if self.settings.get("selected_server_key") != key:
             self.settings["selected_server_key"] = key
             self.server_manager.save_settings()
+        if hasattr(self, "tray_manager") and self.tray_manager:
+            self.tray_manager.set_selected_server(key)
 
     def _on_server_selected(self, idx):
         servers = self._current_servers()

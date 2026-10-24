@@ -29,6 +29,9 @@ STRINGS = {
     "servers.search_empty_hint": "נסה שאילתת חיפוש אחרת",
     # Tray
     "tray.show_hide": "הצג/הסתר",
+    "tray.mode": "מצב",
+    "tray.mode_proxy": "פרוקסי מערכת",
+    "tray.mode_tun": "מצב TUN",
     "tray.servers": "שרתים",
     "tray.disconnect": "התנתק",
     "tray.quit": "יציאה",
