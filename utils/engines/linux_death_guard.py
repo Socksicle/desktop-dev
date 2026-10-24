@@ -26,13 +26,6 @@ except Exception:
 if target_pid <= 1:
     sys.exit(0)
 
-try:
-    import ctypes
-    libc = ctypes.CDLL(None, use_errno=True)
-    libc.prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG = 1
-except Exception:
-    pass
-
 def _kill_target():
     try:
         os.kill(target_pid, signal.SIGTERM)
@@ -40,14 +33,6 @@ def _kill_target():
         os.kill(target_pid, signal.SIGKILL)
     except OSError:
         pass
-
-def _on_signal(signum, frame):
-    _kill_target()
-    sys.exit(0)
-
-signal.signal(signal.SIGTERM, _on_signal)
-if hasattr(signal, "SIGHUP"):
-    signal.signal(signal.SIGHUP, _on_signal)
 
 while True:
     try:
@@ -112,8 +97,6 @@ def start_linux_death_guard(proc: Any) -> LinuxDeathGuard | None:
         os.set_inheritable(r_fd, True)
         os.set_inheritable(w_fd, False)
 
-        from .base import set_pdeathsig
-
         cmd = [
             sys.executable, "-u", "-c",
             _GUARD_SCRIPT,
@@ -125,7 +108,6 @@ def start_linux_death_guard(proc: Any) -> LinuxDeathGuard | None:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             close_fds=True,
-            preexec_fn=set_pdeathsig,
         )
         os.close(r_fd)
         return LinuxDeathGuard(proc=guard_proc, write_fd=w_fd, target_pid=pid)

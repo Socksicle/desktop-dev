@@ -104,3 +104,34 @@ class LinuxDeathGuardTest(unittest.TestCase):
             self.assertEqual(guard.proc.poll(), 0)
         finally:
             guard.stop()
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Requires Linux")
+    def test_guard_survives_launcher_thread_exit(self):
+        import threading
+        target = subprocess.Popen(["sleep", "60"])
+        guard = None
+
+        def launcher():
+            nonlocal guard
+            guard = start_linux_death_guard(target)
+
+        t = threading.Thread(target=launcher)
+        t.start()
+        t.join()
+
+        self.assertIsNotNone(guard)
+        try:
+            # Let worker thread finish and confirm neither target nor guard died
+            time.sleep(0.3)
+            self.assertIsNone(target.poll())
+            self.assertIsNone(guard.proc.poll())
+
+            # Now close write end and verify target is still terminated on pipe close
+            os.close(guard.write_fd)
+            guard.write_fd = None
+            target.wait(timeout=3)
+            self.assertIsNotNone(target.poll())
+        finally:
+            if target.poll() is None:
+                target.kill()
+            guard.stop()

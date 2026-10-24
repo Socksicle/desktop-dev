@@ -384,7 +384,7 @@ class PdeathsigAndProcessLifecycleTest(unittest.TestCase):
              mock.patch("sys.platform", "linux"), \
              mock.patch("subprocess.Popen", return_value=fake_proc) as popen_mock:
             self.assertTrue(engine.start(server))
-            kwargs = popen_mock.call_args[1]
+            kwargs = popen_mock.call_args_list[0][1]
             self.assertEqual(kwargs["preexec_fn"], set_pdeathsig)
             self.assertTrue(kwargs["close_fds"])
             engine.teardown()
