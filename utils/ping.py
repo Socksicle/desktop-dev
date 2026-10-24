@@ -482,6 +482,7 @@ async def async_ping_server_job(
     protocol: Any = None,
     timeout: float | None = None,
     url: str | None = None,
+    proxy_ready: bool | None = None,
 ) -> tuple[int, float]:
     """Asynchronously probe a single server and return (index, latency_ms or SENTINEL)."""
     try:
@@ -489,9 +490,12 @@ async def async_ping_server_job(
         is_quic_proto = proto_val == "hysteria2"
         eff_timeout = float(timeout) if timeout is not None else PING_TIMEOUTS.get(method, 3.0)
 
+        if proxy_ready is None and socks5_port is not None:
+            proxy_ready = await async_socks5_proxy_ready(socks5_port, timeout=0.5)
+
         if is_quic_proto:
             # 1. If SOCKS5 is connected, test HTTP through tunnel
-            if socks5_port is not None and await async_socks5_proxy_ready(socks5_port, timeout=0.5):
+            if proxy_ready and socks5_port is not None:
                 ms = await async_http_ping_via_socks5_once(
                     host, socks5_port,
                     timeout=eff_timeout,
@@ -511,13 +515,13 @@ async def async_ping_server_job(
             res = await Thp.async_probe(host, int(port), timeout_sec=eff_timeout, probe_path=probe_path)
             ms = float(res.thp_score_ms) if res.quality != ProbeQuality.FAILED else None
         elif method == "tcp_connect":
-            if socks5_port is not None and await async_socks5_proxy_ready(socks5_port, timeout=0.5):
+            if proxy_ready and socks5_port is not None:
                 _, _, probe_port, _ = parse_ping_url(url)
                 ms = await async_tcp_connect_ping_via_socks5(
                     host, socks5_port, timeout=eff_timeout, port=probe_port)
             else:
                 ms = await async_direct_tcp_ping(host, port, timeout=eff_timeout)
-        elif socks5_port is not None and await async_socks5_proxy_ready(socks5_port, timeout=0.5):
+        elif proxy_ready and socks5_port is not None:
             ms = await async_http_ping_via_socks5_once(
                 host, socks5_port,
                 timeout=eff_timeout,
@@ -562,6 +566,10 @@ async def async_ping_all(
     if not servers:
         return results
 
+    proxy_ready = False
+    if socks5_port is not None:
+        proxy_ready = await async_socks5_proxy_ready(socks5_port, timeout=0.5)
+
     sem = asyncio.Semaphore(max(1, concurrency))
 
     async def _ping_one(idx: int, srv: Any):
@@ -577,6 +585,7 @@ async def async_ping_all(
                     protocol=protocol,
                     timeout=timeout,
                     url=url,
+                    proxy_ready=proxy_ready,
                 )
         results[idx] = ms
         if callback is not None:

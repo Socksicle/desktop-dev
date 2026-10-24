@@ -506,6 +506,45 @@ def test_async_ping_jobs_and_batch():
         srv2.close()
 
 
+def test_async_ping_all_checks_proxy_ready_once_per_batch(monkeypatch):
+    check_count = 0
+
+    async def fake_proxy_ready(port, timeout=0.5):
+        nonlocal check_count
+        check_count += 1
+        return True
+
+    async def fake_http_ping(*args, **kwargs):
+        return 25.0
+
+    monkeypatch.setattr("utils.ping.async_socks5_proxy_ready", fake_proxy_ready)
+    monkeypatch.setattr("utils.ping.async_http_ping_via_socks5_once", fake_http_ping)
+
+    servers = [
+        {"host": "1.1.1.1", "port": 443},
+        {"host": "2.2.2.2", "port": 443},
+        {"host": "3.3.3.3", "port": 443},
+    ]
+    res = asyncio.run(async_ping_all(
+        servers,
+        method="http_head",
+        socks5_port=10808,
+        timeout=1.0,
+    ))
+    assert len(res) == 3
+    assert all(ms == 25.0 for ms in res.values())
+    assert check_count == 1
+
+    # Backward compatibility: async_ping_server_job with proxy_ready=None still checks
+    check_count = 0
+    idx, ms = asyncio.run(async_ping_server_job(
+        0, "1.1.1.1", 443, method="http_head", socks5_port=10808, timeout=1.0,
+    ))
+    assert idx == 0
+    assert ms == 25.0
+    assert check_count == 1
+
+
 def test_async_batch_ping_job_execution_and_options(qapp, monkeypatch):
     srv1 = _Socks5TestServer()
     srv2 = _Socks5TestServer()
