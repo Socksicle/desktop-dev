@@ -521,23 +521,13 @@ def apply_language_from_settings(settings: dict | None = None) -> str:
     return set_language(settings.get("language"))
 
 
-def acquire_single_instance_lock():
-    """Acquire the app-wide single-instance lock (QLockFile in the user config dir).
-
-    Returns the QLockFile that the caller must keep referenced for the
-    process lifetime, or None when another Socksicle instance already holds
-    it. QLockFile detects and removes lock files left by crashed instances.
-    """
-    from PySide6.QtCore import QLockFile
-
-    from utils.platform_utils import get_config_dir
-
-    lock = QLockFile(str(get_config_dir() / "single_instance.lock"))
-    if lock.tryLock(0):
-        log.info("Single-instance lock acquired: %s", lock.fileName())
-        return lock
-    log.warning("Second Socksicle instance refused: lock %s is already held", lock.fileName())
-    return None
+from utils.single_instance import (
+    acquire_single_instance_lock,
+    get_single_instance_name,
+    notify_running_instance,
+    setup_single_instance_server,
+    SingleInstanceServer,
+)
 
 
 def install_native_handlers(app, window):

@@ -18,6 +18,8 @@ from utils.startup_utils import (  # noqa: E402
     find_usable_backend,
     initialize,
     install_native_handlers,
+    notify_running_instance,
+    setup_single_instance_server,
     show_already_running,
     show_backend_missing,
 )
@@ -103,10 +105,16 @@ def main(argv=None):
     app.setDesktopFileName(desktop_file_name())
 
     if instance_lock is None:
+        if not args.minimized and notify_running_instance():
+            logging.getLogger("startup").info("Existing instance notified to activate; exiting.")
+            sys.exit(0)
+        if args.minimized:
+            sys.exit(0)
         apply_language_from_settings()
         show_already_running()
         sys.exit(0)
     app._instance_lock = instance_lock  # holds the lock until process exit
+    single_instance_server = setup_single_instance_server(app)
 
     configure_pixmap_cache()
     _apply_platform_style(app)
@@ -124,6 +132,14 @@ def main(argv=None):
 
     window = RoundedWindow()
     install_native_handlers(app, window)
+
+    if single_instance_server is not None:
+        try:
+            single_instance_server.activated.connect(window.show_and_activate)
+            if single_instance_server.activation_requested:
+                window.show_and_activate()
+        except Exception as e:
+            logging.getLogger("startup").debug("Failed to connect single-instance activation: %s", e)
 
     if args.minimized:
         if QSystemTrayIcon.isSystemTrayAvailable():

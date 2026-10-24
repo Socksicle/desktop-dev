@@ -956,6 +956,32 @@ class RoundedWindow(QWidget):
         else:
             self.quit_app()
 
+    def show_and_activate(self):
+        """Restore from tray/taskbar and bring the window to the foreground."""
+        if self.isMinimized():
+            self.setWindowState(
+                self.windowState() & ~Qt.WindowState.WindowMinimized | Qt.WindowState.WindowActive
+            )
+            self.showNormal()
+        if not self.isVisible():
+            self.show()
+        self.raise_()
+        self.activateWindow()
+        if sys.platform == "win32":
+            try:
+                import ctypes
+                hwnd = int(self.winId())
+                ctypes.windll.user32.SetForegroundWindow(hwnd)
+            except Exception as e:
+                log.debug("SetForegroundWindow failed: %s", e)
+        active_modal = QApplication.activeModalWidget()
+        if active_modal:
+            try:
+                active_modal.raise_()
+                active_modal.activateWindow()
+            except Exception as e:
+                log.debug("Failed to activate modal widget: %s", e)
+
     def _toggle_visibility(self):
         if self.isVisible():
             self.hide()
