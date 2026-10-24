@@ -346,6 +346,9 @@ def test_subscription_ui_and_management_flow(qapp, monkeypatch, tmp_path):
         theme=theme,
     )
     assert hasattr(card, "btn_more") and card.btn_more.property("iconName") == "more_vert"
+    assert card.btn_ping.width() == 36 and card.btn_ping.height() == 36
+    assert card.btn_refresh.width() == 36 and card.btn_refresh.height() == 36
+    assert card.btn_more.width() == 36 and card.btn_more.height() == 36
     card.update_group("Test Group", "🌐", is_direct=False, is_pinned=True)
     assert card.is_pinned is True
 

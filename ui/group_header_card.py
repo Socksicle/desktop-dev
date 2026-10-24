@@ -44,7 +44,7 @@ class GroupHeaderCard(QFrame):
     """Subscription group header card (item_subscription_group.xml).
 
     Layout inside the card: chevron 22px -> icon tile 36px -> name 14.5px bold
-    + subtitle 11.5px muted -> right actions 32x32 (ping / refresh / edit).
+    + subtitle 11.5px muted -> right actions 36x36 (ping / refresh / edit).
 
     The outer margins (0, 6, 0, 12) reproduce the Android item margins: header
     bottom margin 12dp, node top margin 6dp (list spacing supplies the rest).
@@ -139,7 +139,7 @@ class GroupHeaderCard(QFrame):
 
     def _action_button(self, icon_name: str, tooltip: str, fallback: str = "") -> QPushButton:
         btn = QPushButton(fallback)
-        btn.setFixedSize(32, 32)
+        btn.setFixedSize(36, 36)
         btn.setFocusPolicy(Qt.NoFocus)
         btn.setCursor(Qt.PointingHandCursor)
         btn.setToolTip(tooltip)
@@ -347,8 +347,8 @@ class GroupHeaderCard(QFrame):
                 color: {muted_hex};
                 background: transparent;
                 border: none;
-                border-radius: 16px;
-                font-size: 14px;
+                border-radius: 18px;
+                font-size: 15px;
                 outline: none;
             }}
             QPushButton:hover {{
