@@ -3,6 +3,7 @@ import http.client
 import ipaddress
 import logging
 import socket
+import time
 import urllib.error
 import urllib.request
 from urllib.parse import urlparse
@@ -15,6 +16,7 @@ MAX_SUBSCRIPTION_BYTES = 2 * 1024 * 1024
 _READ_CHUNK_SIZE = 64 * 1024
 MAX_SUBSCRIPTION_REDIRECTS = 5
 MAX_SUBSCRIPTION_NODES = 5000
+MAX_SUBSCRIPTION_READ_TIMEOUT = 15.0
 
 
 class _BlockedSubscription(ValueError):
@@ -159,7 +161,7 @@ def _open_subscription_request(req, timeout=10):
         _SafeRedirectHandler, _PinnedHTTPSHandler).open(req, timeout=timeout)
 
 
-def _read_limited_body(response):
+def _read_limited_body(response, timeout=MAX_SUBSCRIPTION_READ_TIMEOUT):
     try:
         declared = response.headers.get("Content-Length")
     except AttributeError:
@@ -170,8 +172,12 @@ def _read_limited_body(response):
         over_limit = False
     if over_limit:
         raise _BlockedSubscription(tr("sub.body_too_big"))
+    deadline = time.monotonic() + timeout
     body = bytearray()
     while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError(tr("sub.net_timeout"))
         chunk = response.read(_READ_CHUNK_SIZE)
         if not chunk:
             break

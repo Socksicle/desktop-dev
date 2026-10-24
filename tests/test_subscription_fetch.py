@@ -170,6 +170,26 @@ def test_read_limited_body_chunked():
         sf._read_limited_body(resp_big)
 
 
+def test_read_limited_body_slowloris_timeout():
+    import time
+
+    class SlowlorisResp:
+        headers = {}
+
+        def __init__(self):
+            self.count = 0
+
+        def read(self, size=-1):
+            self.count += 1
+            time.sleep(0.02)
+            return b"x"
+
+    resp = SlowlorisResp()
+    with pytest.raises(TimeoutError):
+        sf._read_limited_body(resp, timeout=0.05)
+
+
+
 def test_redirect_cross_origin_strips_xhwid(monkeypatch):
     import socket as std_socket
 
