@@ -343,14 +343,17 @@ class ConnectionManager(QObject):
         self.probe_timer.stop()
         self.ping_timer.stop()
 
-    def disconnect(self):
-        """Disconnect at any stage: failed start, crash, or mid-connect."""
-        self._probing_in_flight = False
+    def _disable_killswitch(self):
         try:
             from .killswitch import KillSwitchManager
             KillSwitchManager.get_instance().disable()
         except Exception as e:
-            log.debug("Kill switch disable failed on disconnect: %s", e)
+            log.debug("Kill switch disable failed: %s", e)
+
+    def disconnect(self):
+        """Disconnect at any stage: failed start, crash, or mid-connect."""
+        self._probing_in_flight = False
+        self._disable_killswitch()
         self.stopTimersRequested.emit()
         self.state = DISCONNECTED
         self.is_connecting = False
@@ -440,11 +443,7 @@ class ConnectionManager(QObject):
 
     def _fail(self, msg):
         self._probing_in_flight = False
-        try:
-            from .killswitch import KillSwitchManager
-            KillSwitchManager.get_instance().disable()
-        except (ImportError, AttributeError, OSError, RuntimeError) as e:
-            log.debug("Kill switch disable failed on probe failure: %s", e)
+        self._disable_killswitch()
         self.probe_timer.stop()
         self.ping_timer.stop()
         self.state = DISCONNECTED
@@ -455,6 +454,7 @@ class ConnectionManager(QObject):
     def _handle_process_stopped(self):
         self._probing_in_flight = False
         if self.state == CONNECTING:
+            self._disable_killswitch()
             self.probe_timer.stop()
             self._engine.teardown()
             self.state = DISCONNECTED
@@ -483,6 +483,7 @@ class ConnectionManager(QObject):
                     n=self._auto_reconnect_attempts, max=self.MAX_AUTO_RECONNECTS), False)
                 QTimer.singleShot(150, lambda s=last_server: self.toggle(s, True))
             else:
+                self._disable_killswitch()
                 self.is_connecting = False
                 self._last_connected_server = None
                 self._auto_reconnect_attempts = 0
@@ -497,6 +498,7 @@ class ConnectionManager(QObject):
             if self.state == CONNECTED and self._last_connected_server and self._auto_reconnect_attempts < self.MAX_AUTO_RECONNECTS:
                 pass
             else:
+                self._disable_killswitch()
                 self.probe_timer.stop()
                 self.ping_timer.stop()
                 self.state = DISCONNECTED

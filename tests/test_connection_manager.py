@@ -461,5 +461,48 @@ def test_connection_manager_hot_switch_without_disconnect(qapp):
     assert mgr._last_connected_server == s2
 
 
+def test_process_stopped_killswitch_handling(qapp):
+    from utils.killswitch import KillSwitchManager
+
+    # 1. Connected engine crashes and exhausts reconnects -> must disable killswitch
+    mgr = ConnectionManager()
+    server = Server(name="Test", host="1.2.3.4", port=443)
+    mgr.state = CONNECTED
+    mgr._last_connected_server = server
+    mgr._auto_reconnect_attempts = mgr.MAX_AUTO_RECONNECTS
+
+    with mock.patch.object(KillSwitchManager, "get_instance") as mock_get_ks:
+        mock_ks = mock.Mock()
+        mock_get_ks.return_value = mock_ks
+        mgr._handle_process_stopped()
+        mock_ks.disable.assert_called_once()
+    assert mgr.state == DISCONNECTED
+    assert mgr.is_connecting is False
+
+    # 2. Reconnecting keeps killswitch active to avoid leak during reconnect
+    mgr = ConnectionManager()
+    mgr.state = CONNECTED
+    mgr._last_connected_server = server
+    mgr._auto_reconnect_attempts = 0
+
+    with mock.patch.object(KillSwitchManager, "get_instance") as mock_get_ks, \
+         mock.patch("PySide6.QtCore.QTimer.singleShot"):
+        mock_ks = mock.Mock()
+        mock_get_ks.return_value = mock_ks
+        mgr._handle_process_stopped()
+        mock_ks.disable.assert_not_called()
+    assert mgr.is_connecting is True
+
+    # 3. Crash during connecting cleans up killswitch
+    mgr = ConnectionManager()
+    mgr.state = CONNECTING
+    with mock.patch.object(KillSwitchManager, "get_instance") as mock_get_ks:
+        mock_ks = mock.Mock()
+        mock_get_ks.return_value = mock_ks
+        mgr._handle_process_stopped()
+        mock_ks.disable.assert_called_once()
+    assert mgr.state == DISCONNECTED
+
+
 if __name__ == "__main__":
     unittest.main()
