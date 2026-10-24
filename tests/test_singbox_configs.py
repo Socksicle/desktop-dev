@@ -626,6 +626,15 @@ class SingBoxTunConfigTest(unittest.TestCase):
         self.assertIn("1.1.1.1/32", tun_in["route_exclude_address"])
         self.assertIn("2.2.2.2/32", tun_in["route_exclude_address"])
 
+    def test_duplicate_host_deduplication(self):
+        s1 = _FakeServer(protocol=ProxyProtocol.SHADOWSOCKS, host="shared.example.com", port=8381, password="p", method="aes-256-gcm", key="s1")
+        s2 = _FakeServer(protocol=ProxyProtocol.SHADOWSOCKS, host="shared.example.com", port=8382, password="p", method="aes-256-gcm", key="s2")
+        s3 = _FakeServer(protocol=ProxyProtocol.SHADOWSOCKS, host="shared.example.com", port=8383, password="p", method="aes-256-gcm", key="s3")
+        cfg = _generate_config(server=s1, local_port=1080, available_servers=[s1, s2, s3])
+        domain_rules = [r for r in cfg["route"]["rules"] if "domain" in r]
+        self.assertEqual(len(domain_rules), 1)
+        self.assertEqual(domain_rules[0]["domain"], ["shared.example.com"])
+
     def test_tun_mode_xhttp_xray_bridge_and_proxy_ip_block(self):
         s_xh = _FakeServer(
             protocol=ProxyProtocol.VLESS, host="172.66.146.49", port=443,

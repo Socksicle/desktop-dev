@@ -267,10 +267,10 @@ def _generate_config(
 
     server_outbounds: list[dict] = []
     node_tags: list[str] = []
-    server_ip_cidrs: list[str] = []
-    server_domains: list[str] = []
-    blocked_ip_cidrs: list[str] = []
-    blocked_domains: list[str] = []
+    server_ip_cidrs: dict[str, None] = {}
+    server_domains: dict[str, None] = {}
+    blocked_ip_cidrs: dict[str, None] = {}
+    blocked_domains: dict[str, None] = {}
     tag_map: dict[str, str] = {}
 
     for candidate in candidates:
@@ -309,16 +309,14 @@ def _generate_config(
         try:
             ip = ipaddress.ip_address(host)
         except ValueError:
-            if host not in server_domains:
-                server_domains.append(host)
-            if tun_mode and is_xhttp and host not in blocked_domains:
-                blocked_domains.append(host)
+            server_domains.setdefault(host, None)
+            if tun_mode and is_xhttp:
+                blocked_domains.setdefault(host, None)
         else:
             cidr = f"{host}/32" if ip.version == 4 else f"{host}/128"
-            if cidr not in server_ip_cidrs:
-                server_ip_cidrs.append(cidr)
-            if tun_mode and is_xhttp and cidr not in blocked_ip_cidrs:
-                blocked_ip_cidrs.append(cidr)
+            server_ip_cidrs.setdefault(cidr, None)
+            if tun_mode and is_xhttp:
+                blocked_ip_cidrs.setdefault(cidr, None)
 
     if server_tag_map_out is not None:
         server_tag_map_out.clear()
@@ -369,9 +367,9 @@ def _generate_config(
         rules.append({"protocol": "dns", "action": "route", "outbound": "proxy"})
     rules.append({"port": 123, "action": "route", "outbound": "direct"})
     if blocked_ip_cidrs:
-        rules.append({"ip_cidr": blocked_ip_cidrs, "action": "reject"})
+        rules.append({"ip_cidr": list(blocked_ip_cidrs), "action": "reject"})
     if blocked_domains:
-        rules.append({"domain": blocked_domains, "action": "reject"})
+        rules.append({"domain": list(blocked_domains), "action": "reject"})
     unblocked_ips = [c for c in server_ip_cidrs if c not in blocked_ip_cidrs]
     unblocked_domains = [d for d in server_domains if d not in blocked_domains]
     if unblocked_ips:
@@ -385,7 +383,7 @@ def _generate_config(
 
     inbounds: list[dict] = []
     if tun_mode:
-        exclude_cidrs = list(server_ip_cidrs) if server_ip_cidrs else []
+        exclude_cidrs = list(server_ip_cidrs)
         if bypass_lan:
             for cidr in LAN_CIDRS:
                 if cidr not in exclude_cidrs:
