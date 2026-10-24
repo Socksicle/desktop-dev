@@ -52,6 +52,16 @@ class SingleInstanceLockTest(unittest.TestCase):
         self.assertIsNotNone(reacquired)
         reacquired.unlock()
 
+    def test_single_instance_removes_stale_lock_after_crash(self):
+        # Simulate a stale lock file left behind by a dead process
+        lock_path = self.root / "single_instance.lock"
+        lock_path.write_text("9999999\nfake_app\nfake_host\n", encoding="utf-8")
+
+        lock = acquire_single_instance_lock(self.root)
+        self.assertIsNotNone(lock)
+        self.assertTrue(lock_path.exists())
+        lock.unlock()
+
 
 def test_server_and_client_notification(qapp, tmp_path):
     server_name = f"test_socksicle_ipc_{tmp_path.name}"

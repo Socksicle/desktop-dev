@@ -48,6 +48,16 @@ def acquire_single_instance_lock(
     if lock.tryLock(timeout_ms):
         log.info("Single-instance lock acquired: %s", lock.fileName())
         return lock
+
+    # If tryLock failed, check if the lock is stale (e.g. from an abnormal termination/crash).
+    # removeStaleLockFile() checks whether the process holding the lock is still running;
+    # if dead, it removes the stale lock file and returns True.
+    if lock.removeStaleLockFile():
+        log.info("Removed stale single-instance lock: %s", lock.fileName())
+        if lock.tryLock(timeout_ms):
+            log.info("Single-instance lock acquired after removing stale lock: %s", lock.fileName())
+            return lock
+
     log.warning("Second Socksicle instance refused: lock %s is already held", lock.fileName())
     return None
 

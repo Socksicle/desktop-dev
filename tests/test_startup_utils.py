@@ -159,7 +159,14 @@ class SingleInstanceLockTest(unittest.TestCase):
             # Can reacquire after release
             again = startup_utils.acquire_single_instance_lock()
             self.assertIsNotNone(again)
-            self.addCleanup(again.unlock)
+            again.unlock()
+
+            # Stale lock file from crashed process is removed and acquired
+            stale_file = self.root / "single_instance.lock"
+            stale_file.write_text("9999999\nfake_app\nfake_host\n", encoding="utf-8")
+            from_stale = startup_utils.acquire_single_instance_lock()
+            self.assertIsNotNone(from_stale)
+            self.addCleanup(from_stale.unlock)
 
     def test_already_running_dialog_and_language_settings(self):
         box = mock.MagicMock()
