@@ -29,7 +29,10 @@ def get_single_instance_name(config_dir: Path | None = None) -> str:
     return f"socksicle_instance_{h}"
 
 
-def acquire_single_instance_lock(config_dir: Path | None = None) -> QLockFile | None:
+def acquire_single_instance_lock(
+    config_dir: Path | None = None,
+    timeout_ms: int = 0,
+) -> QLockFile | None:
     """Acquire the app-wide single-instance lock (QLockFile in the user config dir).
 
     Returns the QLockFile that the caller must keep referenced for the
@@ -42,7 +45,7 @@ def acquire_single_instance_lock(config_dir: Path | None = None) -> QLockFile | 
         config_dir = platform_utils.get_config_dir()
     lock_path = Path(config_dir) / "single_instance.lock"
     lock = QLockFile(str(lock_path))
-    if lock.tryLock(0):
+    if lock.tryLock(timeout_ms):
         log.info("Single-instance lock acquired: %s", lock.fileName())
         return lock
     log.warning("Second Socksicle instance refused: lock %s is already held", lock.fileName())

@@ -42,7 +42,10 @@ def test_platform_admin_and_elevation():
              mock.patch.object(platform_utils.sys, "exit", exit_mock):
             with pytest.raises(SystemExit):
                 platform_utils.elevate_restart()
-            popen.assert_called_once_with(["pkexec", "/usr/bin/python3", argv[0], "--flag"])
+            popen.assert_called_once_with(
+                ["pkexec", "/usr/bin/python3", argv[0], "--flag", "--restarted"],
+                cwd=str(platform_utils.get_app_dir()),
+            )
 
         # Case 3b: pkexec fails, fallback to sudo
         calls = []
@@ -70,6 +73,54 @@ def test_platform_admin_and_elevation():
              mock.patch.object(platform_utils.sys, "exit") as exit_unused:
             assert platform_utils.elevate_restart() is False
             popen.assert_not_called()
+            exit_unused.assert_not_called()
+
+    # 4. Windows elevate_restart: script mode and frozen mode
+    with mock.patch("utils.platform_utils.sys.platform", "win32"), \
+         mock.patch("utils.platform_utils.is_windows", return_value=True):
+        shell32 = mock.MagicMock()
+        shell32.ShellExecuteW.return_value = 42
+        ctypes_mock = mock.MagicMock()
+        ctypes_mock.windll.shell32 = shell32
+
+        # 4a: Script mode
+        with mock.patch.dict("sys.modules", {"ctypes": ctypes_mock}), \
+             mock.patch("utils.platform_utils.is_frozen", return_value=False), \
+             mock.patch.object(platform_utils.sys, "executable", "C:\\Python\\python.exe"), \
+             mock.patch.object(platform_utils.sys, "argv", ["C:\\path\\main.py", "--debug"]), \
+             mock.patch.object(platform_utils.sys, "exit", exit_mock):
+            with pytest.raises(SystemExit):
+                platform_utils.elevate_restart()
+            shell32.ShellExecuteW.assert_called_with(
+                None, "runas", "C:\\Python\\python.exe",
+                '"C:\\path\\main.py" "--debug" "--restarted"',
+                str(platform_utils.get_app_dir()), 1
+            )
+
+        # 4b: Frozen mode (Nuitka / compiled exe) - sys.argv[0] must NOT be duplicated in parameters!
+        shell32.reset_mock()
+        with mock.patch.dict("sys.modules", {"ctypes": ctypes_mock}), \
+             mock.patch("utils.platform_utils.is_frozen", return_value=True), \
+             mock.patch.object(platform_utils.sys, "executable", "C:\\Program Files\\Socksicle\\Socksicle.exe"), \
+             mock.patch.object(platform_utils.sys, "argv", ["C:\\Program Files\\Socksicle\\Socksicle.exe", "--debug"]), \
+             mock.patch.object(platform_utils.sys, "exit", exit_mock):
+            with pytest.raises(SystemExit):
+                platform_utils.elevate_restart()
+            shell32.ShellExecuteW.assert_called_with(
+                None, "runas", "C:\\Program Files\\Socksicle\\Socksicle.exe",
+                '"--debug" "--restarted"',
+                str(platform_utils.get_app_dir()), 1
+            )
+
+        # 4c: User cancels UAC (ret <= 32) -> returns False, does not exit
+        shell32.reset_mock()
+        shell32.ShellExecuteW.return_value = 5  # SE_ERR_ACCESSDENIED
+        with mock.patch.dict("sys.modules", {"ctypes": ctypes_mock}), \
+             mock.patch("utils.platform_utils.is_frozen", return_value=True), \
+             mock.patch.object(platform_utils.sys, "executable", "C:\\Program Files\\Socksicle\\Socksicle.exe"), \
+             mock.patch.object(platform_utils.sys, "argv", ["C:\\Program Files\\Socksicle\\Socksicle.exe"]), \
+             mock.patch.object(platform_utils.sys, "exit") as exit_unused:
+            assert platform_utils.elevate_restart() is False
             exit_unused.assert_not_called()
 
 

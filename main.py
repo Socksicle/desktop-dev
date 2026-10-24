@@ -84,6 +84,11 @@ def parse_args(argv=None):
         action="store_true",
         help="Run the sing-box core with full debug logging",
     )
+    parser.add_argument(
+        "--restarted",
+        action="store_true",
+        help="Internal flag indicating application was restarted with elevation",
+    )
     args, _ = parser.parse_known_args(argv if argv is not None else sys.argv[1:])
     return args
 
@@ -98,7 +103,10 @@ def main(argv=None):
 
     # Single-instance guard: refuse a second instance before it can race on
     # local port binds, PID markers, or settings.json writes.
-    instance_lock = acquire_single_instance_lock()
+    # If restarted with elevation, allow up to 2 seconds for the closing parent
+    # process to release the lock file.
+    lock_timeout_ms = 2000 if getattr(args, "restarted", False) else 0
+    instance_lock = acquire_single_instance_lock(timeout_ms=lock_timeout_ms)
 
     app = QApplication(sys.argv)
     app.setApplicationName("Socksicle")
