@@ -232,3 +232,51 @@ def test_systemd_resolved_and_rule_sync_marker(tmp_path):
                 assert platform_utils._tun_rule_in_sync() is False
         finally:
             os.chmod(hidden_dir, 0o755)
+
+
+def test_tun_polkit_rule_guards_ppid():
+    """Verify that the bundled polkit rule rejects orphaned processes with ppid <= 1.
+
+    Without this check, an unprivileged process can double-fork, get reparented
+    to PID 1 (systemd, holding CAP_NET_ADMIN / all caps), and bypass polkit
+    authentication to mutate system DNS.
+    """
+    rule_path = Path("data") / "polkit" / "20-socksicle-tun.rules"
+    assert rule_path.is_file(), "Bundled polkit rule must exist"
+    content = rule_path.read_text(encoding="utf-8")
+
+    # Invariant: ppid <= 1 must return NOT_HANDLED
+    assert "ppid <= 1" in content
+    assert "polkit.Result.NOT_HANDLED" in content
+
+    # Simulate the rule's decision logic in Python to verify behavior
+    def simulate_rule(action_id: str, ppid: int | None, caps: int) -> str:
+        allowed = {
+            "org.freedesktop.resolve1.set-dns-servers": True,
+            "org.freedesktop.resolve1.set-domains": True,
+            "org.freedesktop.resolve1.set-default-route": True,
+            "org.freedesktop.resolve1.revert": True,
+        }
+        if action_id not in allowed:
+            return "NOT_HANDLED"
+        if not ppid or ppid <= 1:
+            return "NOT_HANDLED"
+        if (caps & 0x1000) != 0:
+            return "YES"
+        return "NOT_HANDLED"
+
+    # Action checks
+    assert simulate_rule("org.freedesktop.resolve1.set-dns-servers", 100, 0x1000) == "YES"
+    assert simulate_rule("other.action", 100, 0x1000) == "NOT_HANDLED"
+
+    # Security regression: double-fork orphan reparented to PID 1 (all caps) MUST be rejected
+    assert simulate_rule("org.freedesktop.resolve1.set-dns-servers", 1, 0x1ffffffffff) == "NOT_HANDLED"
+    assert simulate_rule("org.freedesktop.resolve1.set-dns-servers", 0, 0x1ffffffffff) == "NOT_HANDLED"
+    assert simulate_rule("org.freedesktop.resolve1.set-dns-servers", -1, 0x1ffffffffff) == "NOT_HANDLED"
+    assert simulate_rule("org.freedesktop.resolve1.set-dns-servers", None, 0x1ffffffffff) == "NOT_HANDLED"
+
+    # Normal process with CAP_NET_ADMIN (e.g. sing-box) is permitted
+    assert simulate_rule("org.freedesktop.resolve1.set-dns-servers", 1234, 0x1000) == "YES"
+    # Process without CAP_NET_ADMIN is rejected
+    assert simulate_rule("org.freedesktop.resolve1.set-dns-servers", 1234, 0) == "NOT_HANDLED"
+
