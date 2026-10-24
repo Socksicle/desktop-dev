@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 
 from .header_bar import HeaderBar
 from .tray_manager import TrayManager
+from .notification import NotificationManager
 from .add_server_dialog import AddServerDialog
 from .connection_log_dialog import ConnectionLogDialog
 from .taskbar_view import TaskbarView
@@ -91,6 +92,7 @@ class RoundedWindow(QWidget):
         self.icon_path = str(icon_file) if icon_file.exists() else "icon.svg"
 
         self.tray_manager = TrayManager(self.theme, self.icon_path)
+        self.notification_manager = NotificationManager(self.tray_manager, self.settings)
         self.tray_manager.showHideRequested.connect(self._toggle_visibility)
         self.tray_manager.quitRequested.connect(self.quit_app)
         self.tray_manager.connectRequested.connect(self._on_connect_from_tray)
@@ -401,13 +403,7 @@ class RoundedWindow(QWidget):
                 info.get("flag", "🌐")
             )
             flag = info.get("flag", "🌐") if self.settings.get("show_flags", False) else ""
-            if flag:
-                title = tr("tray.connected_flag").format(flag=flag, ip=info['ip'])
-            else:
-                title = tr("tray.connected_plain").format(ip=info['ip'])
-            self.tray_manager.notify(
-                title,
-                tr("tray.connected_msg").format(ip=info['ip']))
+            self.notification_manager.notify_connected(info.get("ip", ""), flag)
 
     @Slot(str)
     def on_geo_error(self, reason):
@@ -421,7 +417,7 @@ class RoundedWindow(QWidget):
         if self.connection_manager.is_connected:
             self.connection_manager.disconnect()
             self.screen_main.set_status(tr("status.error"), False, is_error=True)
-        self.tray_manager.notify(tr("killswitch.title"), message)
+        self.notification_manager.notify_killswitch_failed(reason)
         MessageBox.warning(self, tr("killswitch.title"), message)
 
     @Slot(object)
@@ -438,7 +434,7 @@ class RoundedWindow(QWidget):
         )
         if err:
             self.screen_main.set_status(tr("status.error"), False, is_error=True)
-            self.tray_manager.notify(tr("status.error"), msg)
+            self.notification_manager.notify_connection_error(msg)
         elif self.connection_manager.is_connected:
             self.screen_main.set_status(tr("status.connected"), True)
             self.screen_main.card_telemetry.start_session()
@@ -551,10 +547,7 @@ class RoundedWindow(QWidget):
                 log.info("Connecting to server index %d...", idx)
                 self.screen_main.set_status(tr("status.connecting"), False, is_connecting=True)
                 is_tun = self.settings.get("tun_mode", False)
-                if is_tun:
-                    self.tray_manager.notify(tr("tray.connecting"), tr("tray.tunnel_for").format(name=server.name))
-                else:
-                    self.tray_manager.notify(tr("tray.connecting"), tr("tray.connect_to").format(name=server.name))
+                self.notification_manager.notify_connecting(server.name, is_tun=is_tun)
 
                 QThreadPool.globalInstance().start(
                     _ToggleJob(self.connection_manager, server, True))
@@ -563,7 +556,7 @@ class RoundedWindow(QWidget):
         else:
             log.info("Disconnecting...")
             self.screen_main.set_status(tr("status.disconnected"), False)
-            self.tray_manager.notify(tr("status.disconnected"), tr("tray.conn_closed"))
+            self.notification_manager.notify_disconnected()
             QThreadPool.globalInstance().start(
                 _ToggleJob(self.connection_manager, None, False))
 
@@ -817,10 +810,7 @@ class RoundedWindow(QWidget):
     @Slot(str, str, str)
     def _on_sub_update_failed(self, sub_name, url, err_msg):
         self._clear_refresh_state()
-        self.tray_manager.notify(
-            tr("tray.sub_error"),
-            tr("tray.sub_error_msg").format(sub=sub_name, err=err_msg)
-        )
+        self.notification_manager.notify_sub_error(sub_name, err_msg)
         MessageBox.warning(
             self,
             tr("dlg.sub_failed_title"),
@@ -833,13 +823,7 @@ class RoundedWindow(QWidget):
         self._clear_refresh_state()
         if success:
             self._refresh_server_list()
-            if new_count > 0:
-                self.tray_manager.notify(
-                    tr("tray.sub_updated"),
-                    trn("tray.nodes_added", new_count).format(n=new_count))
-            elif is_manual:
-                self.tray_manager.notify(
-                    tr("tray.sub_updated"), tr("tray.sub_uptodate"))
+            self.notification_manager.notify_sub_updated(new_count, is_manual=is_manual)
 
     def _on_server_deleted(self, server):
         target = server_identity(server)
@@ -968,7 +952,7 @@ class RoundedWindow(QWidget):
         if self.settings.get("minimize_to_tray", True) and self.tray_manager.tray_available:
             event.ignore()
             self.hide()
-            self.tray_manager.notify("Socksicle", tr("tray.running"))
+            self.notification_manager.notify_tray_minimized()
         else:
             self.quit_app()
 
