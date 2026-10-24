@@ -344,3 +344,26 @@ class TestOptimizations:
         vless_pub = parse_link("vless://uuid@8.8.8.8:443?security=none#Pub")
         assert vless_pub is not None and vless_pub.is_private is False
 
+    def test_link_parser_rejects_out_of_range_ports(self):
+        assert parse_link("vless://uuid@1.2.3.4:0?security=none#S") is None
+        assert parse_link("vless://uuid@1.2.3.4:99999?security=none#S") is None
+        assert parse_link("vless://uuid@[::1]:0?security=none#S") is None
+        assert parse_link("vless://uuid@[::1]:99999?security=none#S") is None
+
+        assert parse_link("hysteria2://pass@1.2.3.4:0#S") is None
+        assert parse_link("hysteria2://pass@1.2.3.4:99999#S") is None
+        assert parse_link("hy2://pass@[::1]:0#S") is None
+        assert parse_link("hy2://pass@[::1]:99999#S") is None
+
+        assert parse_link("trojan://pass@1.2.3.4:0#S") is None
+        assert parse_link("trojan://pass@1.2.3.4:99999#S") is None
+
+        assert parse_link("tuic://uuid:pass@1.2.3.4:0#S") is None
+        assert parse_link("tuic://uuid:pass@1.2.3.4:99999#S") is None
+
+        vmess_zero = _b64_encode_json({"add": "1.2.3.4", "port": 0, "id": "uuid"})
+        assert parse_link(f"vmess://{vmess_zero}") is None
+        vmess_huge = _b64_encode_json({"add": "1.2.3.4", "port": 99999, "id": "uuid"})
+        assert parse_link(f"vmess://{vmess_huge}") is None
+
+

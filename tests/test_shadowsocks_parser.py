@@ -82,8 +82,14 @@ def test_ss_parser_plugins_and_decoding():
     r_aead = decode_ss_link(_make_aead2022_link("2022-blake3-aes-256-gcm", "testPasswordPSK==", "1.2.3.4", 8388, tag="AEAD Server"))
     assert r_aead['method'] == "2022-blake3-aes-256-gcm" and r_aead['password'] == "testPasswordPSK==" and r_aead['tag'] == "AEAD Server"
 
-    # 6. Invalid links return None
-    for invalid in ("http://example.com", "", None, "ss://!!!invalid!!!", "ss://example.com:443#t", "ss://example.com:443"):
+    # 6. Invalid links and out-of-range ports return None
+    for invalid in (
+        "http://example.com", "", None, "ss://!!!invalid!!!", "ss://example.com:443#t", "ss://example.com:443",
+        _make_legacy_link("aes-256-gcm", "pw", "1.2.3.4", 0),
+        _make_legacy_link("aes-256-gcm", "pw", "1.2.3.4", 99999),
+        _make_sip002_link("aes-256-gcm", "pw", "1.2.3.4", 0),
+        _make_sip002_link("aes-256-gcm", "pw", "1.2.3.4", 99999),
+    ):
         assert decode_ss_link(invalid) is None
 
 

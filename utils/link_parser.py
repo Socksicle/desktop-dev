@@ -16,6 +16,16 @@ def _default_name(name):
     return name or tr("server.default_name")
 
 
+def _parse_port(val, default=None) -> int | None:
+    if val is None or val == "":
+        return default
+    try:
+        p = int(val)
+        return p if (1 <= p <= 65535 and not isinstance(val, bool)) else None
+    except (TypeError, ValueError):
+        return None
+
+
 def parse_link(raw_link, default_name=None):
     """Parse a vless://, vmess://, hysteria2://, hy2://, trojan://, or tuic:// link into a Server, or None."""
     if not raw_link:
@@ -97,18 +107,15 @@ def _parse_hysteria2(raw_link, default_name=None):
         if hostport.startswith('[') and ']' in hostport:
             host_part, _, port_part = hostport.partition(']')
             host = host_part[1:]
-            if port_part.startswith(':'):
-                port = int(port_part[1:])
-            else:
-                port = 443
+            port = _parse_port(port_part[1:]) if port_part.startswith(':') else 443
         elif ':' in hostport:
             host, port_str = hostport.rsplit(':', 1)
-            port = int(port_str)
+            port = _parse_port(port_str)
         else:
             host = hostport
             port = 443
 
-        if not host:
+        if not host or port is None:
             return None
 
         params = parse_qs(query_str, keep_blank_values=True)
@@ -185,17 +192,14 @@ def _parse_vless(raw_link, default_name=None):
         if hostport.startswith('[') and ']' in hostport:
             host_part, _, port_part = hostport.partition(']')
             host = host_part[1:]
-            if port_part.startswith(':'):
-                port = int(port_part[1:])
-            else:
-                return None
+            port = _parse_port(port_part[1:]) if port_part.startswith(':') else None
         elif ':' in hostport:
             host, port_str = hostport.rsplit(':', 1)
-            port = int(port_str)
+            port = _parse_port(port_str)
         else:
             return None
 
-        if not host:
+        if not host or port is None:
             return None
 
         params = parse_qs(query_str, keep_blank_values=True)
@@ -261,7 +265,9 @@ def _parse_vmess(raw_link, default_name=None):
 
         name = data.get('ps', '') or default_name
         host = data.get('add', '')
-        port = int(data.get('port') or 443)
+        port = _parse_port(data.get('port'), default=443)
+        if port is None:
+            return None
         uuid = data.get('id', '')
         alter_id = int(data.get('aid') or 0)
         vmess_sec = data.get('scy', 'auto')
@@ -341,18 +347,15 @@ def _parse_trojan(raw_link, default_name=None):
         if hostport.startswith('[') and ']' in hostport:
             host_part, _, port_part = hostport.partition(']')
             host = host_part[1:]
-            if port_part.startswith(':'):
-                port = int(port_part[1:])
-            else:
-                port = 443
+            port = _parse_port(port_part[1:]) if port_part.startswith(':') else 443
         elif ':' in hostport:
             host, port_str = hostport.rsplit(':', 1)
-            port = int(port_str)
+            port = _parse_port(port_str)
         else:
             host = hostport
             port = 443
 
-        if not host:
+        if not host or port is None:
             return None
 
         params = parse_qs(query_str, keep_blank_values=True)
@@ -439,18 +442,15 @@ def _parse_tuic(raw_link, default_name=None):
         if hostport.startswith('[') and ']' in hostport:
             host_part, _, port_part = hostport.partition(']')
             host = host_part[1:]
-            if port_part.startswith(':'):
-                port = int(port_part[1:])
-            else:
-                port = 8443
+            port = _parse_port(port_part[1:]) if port_part.startswith(':') else 8443
         elif ':' in hostport:
             host, port_str = hostport.rsplit(':', 1)
-            port = int(port_str)
+            port = _parse_port(port_str)
         else:
             host = hostport
             port = 8443
 
-        if not host:
+        if not host or port is None:
             return None
 
         params = parse_qs(query_str, keep_blank_values=True)
