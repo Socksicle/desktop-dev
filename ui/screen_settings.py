@@ -845,14 +845,6 @@ class SettingsScreen(QWidget):
         )
         self.engine_combo.currentIndexChanged.connect(self._on_engine_changed)
 
-        self.sw_tun = self._add_toggle_row(
-            conn_layout,
-            tr("set.tun"),
-            tr("set.tun_sub"),
-            self.settings.get("tun_mode", False)
-        )
-        self.sw_tun.toggled.connect(lambda s: self._emit_setting("tun_mode", s))
-
         self.sw_killswitch = self._add_toggle_row(
             conn_layout,
             tr("set.kill"),
@@ -1712,13 +1704,7 @@ class SettingsScreen(QWidget):
         self._emit_setting("auto_start", checked)
 
     def set_tun_mode(self, on: bool):
-        """Sync the switch when TUN is toggled on the main screen.
-
-        The Connection section (and sw_tun) may not be built yet; when it is
-        built later it reads the (already updated) tun_mode from settings.
-        """
-        if self.sw_tun is not None:
-            self.sw_tun.setChecked(bool(on))
+        pass
 
     def _update_hub_live_values(self):
         pm = self.settings.get("ping_method", "thp")
@@ -1741,12 +1727,7 @@ class SettingsScreen(QWidget):
             parts.append(tr("set.kill"))
         parts.append(engine_str)
         self.hub_row_connection.set_subtitle(", ".join(parts))
-        tun_on = bool(self.settings.get("tun_mode", False))
-        if tun_on:
-            accent = getattr(self.theme, "primary", "#D0BCFF")
-            self.hub_row_connection.set_badge("TUN", bg_color="rgba(255, 255, 255, 0.08)", text_color=accent)
-        else:
-            self.hub_row_connection.hide_badge()
+        self.hub_row_connection.hide_badge()
 
         if hasattr(self, "hub_row_notifications"):
             if not self.settings.get("notifications_enabled", True):
@@ -2027,7 +2008,7 @@ class SettingsScreen(QWidget):
             if group is not None:
                 group.apply_theme(theme)
 
-        for sw in [self.sw_amoled, self.sw_invert_scroll, self.sw_show_server_card, self.sw_show_ip_card, self.sw_show_flags, self.sw_tun, self.sw_killswitch, self.sw_hy2_insecure, self.sw_block_udp, self.sw_bypass_lan, self.sw_tls_fragment, self.sw_mux, self.sw_autostart, self.sw_tray, self.sw_auto_update_subs, self.sw_fake_hwid, self.sw_notif_master, self.sw_notif_connecting, self.sw_notif_connected, self.sw_notif_disconnected, self.sw_notif_connection_error, self.sw_notif_sub_updated, self.sw_notif_sub_error, self.sw_notif_killswitch, self.sw_notif_tray_minimized]:
+        for sw in [self.sw_amoled, self.sw_invert_scroll, self.sw_show_server_card, self.sw_show_ip_card, self.sw_show_flags, self.sw_killswitch, self.sw_hy2_insecure, self.sw_block_udp, self.sw_bypass_lan, self.sw_tls_fragment, self.sw_mux, self.sw_autostart, self.sw_tray, self.sw_auto_update_subs, self.sw_fake_hwid, self.sw_notif_master, self.sw_notif_connecting, self.sw_notif_connected, self.sw_notif_disconnected, self.sw_notif_connection_error, self.sw_notif_sub_updated, self.sw_notif_sub_error, self.sw_notif_killswitch, self.sw_notif_tray_minimized]:
             if sw is not None:
                 sw.apply_theme(theme)
 

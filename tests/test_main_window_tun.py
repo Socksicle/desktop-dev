@@ -266,7 +266,7 @@ def test_header_tun_badge_lifecycle_and_sync(main_win, monkeypatch, tmp_path):
     assert len(switched) == 1
     assert bar.is_checked() is True
     main_win.screen_settings._ensure_section("connection")
-    assert main_win.screen_settings.sw_tun.isChecked() is True
+    assert getattr(main_win.screen_settings, "sw_tun", None) is None
     assert switched[0].engine_type == EngineType.SINGBOX
 
     # 3. Setting change updates header badge

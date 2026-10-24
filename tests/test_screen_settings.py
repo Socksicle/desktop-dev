@@ -52,8 +52,7 @@ def test_settings_screen_hub_layout_navigation_and_live_values():
     # 2. Live values and badges
     assert screen.hub_row_ping.subtitle_text == "HTTP-HEAD, 3 сек, Цифры"
     assert screen.hub_row_connection.subtitle_text == "2080, Kill Switch, xray"
-    assert screen.hub_row_connection.badge_lbl.text() == "TUN"
-    assert screen.hub_row_connection.badge_lbl.isHidden() is False
+    assert screen.hub_row_connection.badge_lbl.isHidden() is True
 
     screen._emit_setting("ping_method", "thp")
     assert "THP" in screen.hub_row_ping.subtitle_text
