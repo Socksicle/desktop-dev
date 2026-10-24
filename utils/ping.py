@@ -37,7 +37,7 @@ PING_PROBE_PORT = 80
 DEFAULT_PING_METHOD = "thp"
 DEFAULT_PING_TIMEOUT = 3.0
 PING_TIMEOUTS = {"thp": 2.5, "tcp_connect": 2.0, "http_head": 3.0, "http_get": 3.0}
-DEFAULT_PING_CONCURRENCY = 20
+DEFAULT_PING_CONCURRENCY = 64
 
 
 def _build_socks5_connect_request(host: str, port: int) -> bytes:

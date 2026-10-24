@@ -565,6 +565,32 @@ def test_async_ping_server_job_bounded_by_eff_timeout(monkeypatch):
     assert elapsed < 0.6
 
 
+def test_async_ping_server_job_silent_socks_bounded_by_single_timeout():
+    silent_srv = _Socks5TestServer(silent=True)
+    working_srv = _Socks5TestServer()
+    try:
+        t0 = time.perf_counter()
+        idx, ms = asyncio.run(async_ping_server_job(
+            1, "example.com", 443, method="http_head", socks5_port=silent_srv.port, timeout=0.25, proxy_ready=True
+        ))
+        elapsed = time.perf_counter() - t0
+        assert idx == 1
+        assert ms == PING_ERROR_SENTINEL
+        # With 4 probe targets, without overall deadline it would take 4x0.25 = 1.0s.
+        # With single overall deadline, it finishes in ~1x timeout (< 0.55s).
+        assert elapsed < 0.55
+
+        # Second working target succeeds
+        idx2, ms2 = asyncio.run(async_ping_server_job(
+            2, "127.0.0.1", 80, method="http_head", socks5_port=working_srv.port, timeout=1.0, proxy_ready=True
+        ))
+        assert idx2 == 2
+        assert ms2 >= 0
+    finally:
+        silent_srv.close()
+        working_srv.close()
+
+
 def test_async_batch_ping_job_execution_and_options(qapp, monkeypatch):
     srv1 = _Socks5TestServer()
     srv2 = _Socks5TestServer()

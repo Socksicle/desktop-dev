@@ -31,7 +31,7 @@ from utils.server_manager import ServerManager
 from utils.server_model import server_identity
 from utils.subscription_manager import SubscriptionManager
 from utils.subscription_store import get_last_fetch_error
-from utils.ping import DEFAULT_PING_METHOD, DEFAULT_PING_TIMEOUT
+from utils.ping import DEFAULT_PING_METHOD, DEFAULT_PING_TIMEOUT, DEFAULT_PING_CONCURRENCY
 from utils.theme import M3Theme
 from utils.platform_utils import get_app_dir
 from utils.window_utils import (
@@ -691,10 +691,15 @@ class RoundedWindow(QWidget):
         method = self.settings.get("ping_method", DEFAULT_PING_METHOD)
         timeout = float(self.settings.get("ping_timeout", DEFAULT_PING_TIMEOUT))
         url = self.settings.get("ping_url") or None
+        try:
+            concurrency = int(self.settings.get("ping_concurrency", DEFAULT_PING_CONCURRENCY))
+        except (ValueError, TypeError):
+            concurrency = DEFAULT_PING_CONCURRENCY
         self.server_panel.ping_all(
             method, self.connection_manager.local_port,
             servers=servers, group_key=key,
-            timeout=timeout, url=url)
+            timeout=timeout, url=url,
+            concurrency=concurrency)
 
     @Slot(str)
     def _on_group_ping_finished(self, key: str):

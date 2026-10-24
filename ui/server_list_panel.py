@@ -14,7 +14,7 @@ from .server_item import ServerItem
 from .group_header_card import GroupHeaderCard
 from .virtual_server_group import VirtualGroup
 from .server_list_virtualizer import ServerListVirtualizer, create_or_update_group_card, WidgetPool
-from utils.ping import AsyncBatchPingJob
+from utils.ping import AsyncBatchPingJob, DEFAULT_PING_CONCURRENCY
 from utils.server_model import server_identity
 from utils.i18n import tr
 from utils.icons import set_label_icon
@@ -488,7 +488,8 @@ class ServerListPanel(QWidget):
                     return
 
     def ping_all(self, method, socks5_port, servers=None, group_key: str = "",
-                 timeout: float | None = None, url: str | None = None):
+                 timeout: float | None = None, url: str | None = None,
+                 concurrency: int | None = None):
         """Ping ``servers`` in the global thread pool (never blocks the UI).
 
         Starts the per-row busy animation up front; each result stops its
@@ -527,6 +528,7 @@ class ServerListPanel(QWidget):
             callback=_on_result,
             method=method,
             socks5_port=socks5_port,
+            concurrency=concurrency if concurrency is not None else DEFAULT_PING_CONCURRENCY,
             timeout=timeout,
             url=url,
         )
