@@ -365,10 +365,11 @@ def install_excepthook(window=None):
 
 
 def setup_sigint_handler(app, window=None):
-    """Ensure Ctrl+C (SIGINT) and console events cleanly quit the application."""
+    """Ensure Ctrl+C (SIGINT) and termination (SIGTERM) cleanly quit the application."""
 
-    def _sigint_handler(signum, frame):
-        log.info("Received SIGINT (Ctrl+C), shutting down...")
+    def _signal_handler(signum, frame):
+        sig_name = "SIGTERM" if signum == getattr(signal, "SIGTERM", None) else "SIGINT"
+        log.info("Received %s, shutting down cleanly...", sig_name)
         if window and hasattr(window, "quit_app") and callable(window.quit_app):
             window.quit_app()
         elif hasattr(app, "quit") and callable(app.quit):
@@ -376,10 +377,13 @@ def setup_sigint_handler(app, window=None):
         else:
             QCoreApplication.quit()
 
-    try:
-        signal.signal(signal.SIGINT, _sigint_handler)
-    except (ValueError, OSError, AttributeError) as e:
-        log.debug("Could not install SIGINT handler: %s", e)
+    for sig in (signal.SIGINT, getattr(signal, "SIGTERM", None)):
+        if sig is None:
+            continue
+        try:
+            signal.signal(sig, _signal_handler)
+        except (ValueError, OSError, AttributeError) as e:
+            log.debug("Could not install %s handler: %s", sig, e)
 
     # In Qt, C++ event loop blocks Python signal evaluation when idling.
     # On POSIX (Linux/macOS), signal.set_wakeup_fd + QSocketNotifier wakes

@@ -1,5 +1,6 @@
 """Unit tests for utils.startup_utils platform-specific pieces."""
 import os
+import signal
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -221,11 +222,21 @@ def test_excepthook_and_sigint_handlers():
 
     # Windows: no polling timer or socket notifier
     app_win = QObject()
-    with mock.patch("signal.signal"), \
+    with mock.patch("signal.signal") as mock_sig, \
          mock.patch.object(startup_utils, "is_windows", return_value=True):
         startup_utils.setup_sigint_handler(app_win, win_mock)
         assert not hasattr(app_win, "_sigint_timer")
         assert not hasattr(app_win, "_sigint_notifier")
+
+        # Verify both SIGINT and SIGTERM were registered
+        registered_signals = [call.args[0] for call in mock_sig.call_args_list]
+        assert signal.SIGINT in registered_signals
+        assert signal.SIGTERM in registered_signals
+
+        # Verify invoking SIGTERM handler triggers clean quit_app()
+        term_handler = [call.args[1] for call in mock_sig.call_args_list if call.args[0] == signal.SIGTERM][0]
+        term_handler(signal.SIGTERM, None)
+        win_mock.quit_app.assert_called_once()
 
 
 def test_autostart_lifecycle_cross_platform(tmp_path):
