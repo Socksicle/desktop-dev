@@ -399,12 +399,8 @@ STRINGS = {
     "opt.interval.24h": "24 hours",
     "ping.thp_help_title": "What is THP?",
     "ping.thp_help_text": (
-        "THP (TCP Handshake Probe) is Socksicle's own check: several TCP connections "
-        "to the server, with no TLS and no HTTP request.\n\n"
-        "The score is the median of successful TCP handshakes. If only some attempts succeed, "
-        "the node is marked unstable; if none succeed, it is marked unreachable. "
-        "The check runs directly, bypassing the tunnel, so the number shows the server's direct latency. "
-        "Hysteria2 nodes do not use THP: they are probed separately via QUIC, "
-        "HTTP through the tunnel, or TCP."
+        "THP (TCP Handshake Probe) is a fast and accurate way to test servers.\n\n"
+        "It directly measures real latency (ping) and connection stability "
+        "without unnecessary network traffic or server overhead."
     ),
 }

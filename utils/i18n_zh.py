@@ -399,11 +399,7 @@ STRINGS = {
     "opt.interval.24h": "24 小时",
     "ping.thp_help_title": "什么是 THP？",
     "ping.thp_help_text": (
-        "THP（TCP Handshake Probe）是 Socksicle 自研的检测方式：对服务器进行多次 "
-        "TCP 连接，不使用 TLS，也不发送 HTTP 请求。\n\n"
-        "得分是成功 TCP 握手耗时的中位数。部分尝试成功时，节点标记为不稳定；"
-        "全部失败时，标记为不可达。"
-        "检测直接进行，不经过隧道，因此数值反映服务器的直连延迟。"
-        "Hysteria2 节点不使用 THP，而是通过 QUIC、经隧道的 HTTP 或 TCP 单独检测。"
+        "THP（TCP 握手探测）是一种快速且准确的服务器测速方式。\n\n"
+        "直接测量到服务器的真实延迟（Ping）与连接稳定性，无多余网络开销。"
     ),
 }
