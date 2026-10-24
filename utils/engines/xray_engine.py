@@ -277,7 +277,10 @@ def _generate_config(server, local_port, custom_dns=None, block_udp: bool = Fals
         "routing": {
             "domainStrategy": "IPIfNonMatch",
             "rules": [
-                *([{"type": "field", "network": "udp", "outboundTag": "blocked"}] if block_udp else []),
+                *([
+                    {"type": "field", "port": "53", "outboundTag": "proxy"},
+                    {"type": "field", "network": "udp", "outboundTag": "blocked"},
+                ] if block_udp else []),
             ],
         }
     }
