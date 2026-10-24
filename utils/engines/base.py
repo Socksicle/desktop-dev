@@ -24,6 +24,11 @@ from .proc_guard import (
     remove_pid_marker,
     write_pid_marker,
 )
+from .linux_death_guard import (
+    start_linux_death_guard,
+    stop_linux_death_guard,
+    LinuxDeathGuard,
+)
 from ..i18n import tr
 
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
@@ -159,6 +164,7 @@ class ProxyEngine(QObject):
         self._config_path: Path | None = None
         self._marker_name: str | None = None
         self._bind_error_reported = False
+        self._death_guard: LinuxDeathGuard | None = None
 
     def find_binary(self) -> Path | None:
         """Locate the engine binary on this system."""
@@ -303,6 +309,7 @@ class ProxyEngine(QObject):
                     **popen_kwargs,
                 )
                 assign_process_to_job(self.process)
+                self._death_guard = start_linux_death_guard(self.process)
                 self._marker_name = self.engine_type.value
                 write_pid_marker(self._marker_name, self.process.pid,
                                  str(binary))
@@ -353,6 +360,10 @@ class ProxyEngine(QObject):
                 was_connected = self.is_connected
                 self.is_connected = False
         if owned:
+            with self._lock:
+                if self._death_guard:
+                    stop_linux_death_guard(self._death_guard)
+                    self._death_guard = None
             self.connectionStateChanged.emit(False)
             if was_connected:
                 log.warning("%s exited unexpectedly (code=%s)",
@@ -438,6 +449,9 @@ class ProxyEngine(QObject):
 
     def teardown(self):
         with self._lock:
+            if self._death_guard:
+                stop_linux_death_guard(self._death_guard)
+                self._death_guard = None
             proc = self.process
             if proc:
                 pid = proc.pid

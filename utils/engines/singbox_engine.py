@@ -32,6 +32,11 @@ from .proc_guard import (
     write_pid_marker,
     remove_pid_marker,
 )
+from .linux_death_guard import (
+    start_linux_death_guard,
+    stop_linux_death_guard,
+    LinuxDeathGuard,
+)
 from . import common
 from .singbox_config import (
     MUX_DEFAULT_PROTOCOL,
@@ -187,6 +192,7 @@ class SingBoxEngine(ProxyEngine):
         self._api_secret: str | None = None
         self._server_tag_map: dict[str, str] = {}
         self._xray_process = None
+        self._xray_death_guard: LinuxDeathGuard | None = None
         self._xray_config_path = None
         self._xray_port: int | None = None
 
@@ -224,6 +230,7 @@ class SingBoxEngine(ProxyEngine):
         try:
             self._xray_process = subprocess.Popen(cmd, **popen_kwargs)
             assign_process_to_job(self._xray_process)
+            self._xray_death_guard = start_linux_death_guard(self._xray_process)
             write_pid_marker("xray-bridge", self._xray_process.pid, str(xray_bin))
             time.sleep(0.1)
             return True
@@ -234,6 +241,9 @@ class SingBoxEngine(ProxyEngine):
 
     def _stop_xray_bridge(self):
         remove_pid_marker("xray-bridge")
+        if self._xray_death_guard:
+            stop_linux_death_guard(self._xray_death_guard)
+            self._xray_death_guard = None
         proc = self._xray_process
         self._xray_process = None
         self._xray_port = None
