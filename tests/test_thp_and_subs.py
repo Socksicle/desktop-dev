@@ -348,3 +348,83 @@ def test_subscription_ui_and_management_flow(qapp, monkeypatch, tmp_path):
     assert hasattr(card, "btn_more") and card.btn_more.property("iconName") == "more_vert"
     card.update_group("Test Group", "🌐", is_direct=False, is_pinned=True)
     assert card.is_pinned is True
+
+
+def test_thp_dns_cache_and_single_flight():
+    from unittest import mock
+    Thp.clear_dns_cache()
+    call_counts = {}
+
+    def mock_getaddrinfo(host, port, *args, **kwargs):
+        call_counts[host] = call_counts.get(host, 0) + 1
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+
+    with mock.patch("socket.getaddrinfo", side_effect=mock_getaddrinfo):
+        # 1. Two probes of the same host -> 1 call
+        fut1 = Thp._resolve_shared("shared-host.com")
+        fut2 = Thp._resolve_shared("shared-host.com")
+        res1 = fut1.result(timeout=2.0)
+        res2 = fut2.result(timeout=2.0)
+        assert res1 == res2
+        assert call_counts["shared-host.com"] == 1
+
+        # 2. Different host -> 2 calls total
+        fut3 = Thp._resolve_shared("other-host.com")
+        res3 = fut3.result(timeout=2.0)
+        assert len(res3) > 0
+        assert call_counts["shared-host.com"] == 1
+        assert call_counts["other-host.com"] == 1
+
+        # 3. After TTL expiration -> another call
+        with Thp._dns_lock:
+            Thp._dns_cache["shared-host.com"] = (time.monotonic() - 1.0, res1)
+
+        fut4 = Thp._resolve_shared("shared-host.com")
+        res4 = fut4.result(timeout=2.0)
+        assert res4 == res1
+        assert call_counts["shared-host.com"] == 2
+    Thp.clear_dns_cache()
+
+
+def test_thp_dns_timeout_does_not_poison_cache():
+    from unittest import mock
+    Thp.clear_dns_cache()
+    resolve_started = threading.Event()
+    resolve_allow = threading.Event()
+    getaddrinfo_calls = 0
+
+    def slow_getaddrinfo(host, port, *args, **kwargs):
+        nonlocal getaddrinfo_calls
+        getaddrinfo_calls += 1
+        resolve_started.set()
+        resolve_allow.wait(timeout=2.0)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+
+    with mock.patch("socket.getaddrinfo", side_effect=slow_getaddrinfo):
+        old_cap = Thp.DNS_RESOLVE_CAP_SEC
+        Thp.DNS_RESOLVE_CAP_SEC = 0.05
+        try:
+            # Probe 1 times out because DNS takes longer than 0.05s
+            res1 = asyncio.run(Thp.async_probe("slow-domain.com", 443, timeout_sec=0.1))
+            assert res1.quality == ProbeQuality.FAILED
+            assert "DNS" in (res1.error_message or "")
+            assert getaddrinfo_calls == 1
+
+            # Allow background getaddrinfo to complete
+            resolve_allow.set()
+
+            # Wait for future in threadpool to complete and cache to be populated
+            for _ in range(50):
+                time.sleep(0.02)
+                with Thp._dns_lock:
+                    if "slow-domain.com" in Thp._dns_cache:
+                        break
+
+            # Probe 2 on the same domain: uses cache without calling getaddrinfo again
+            res2 = asyncio.run(Thp.async_probe("slow-domain.com", 443, timeout_sec=1.0))
+            assert getaddrinfo_calls == 1  # No second call!
+            assert res2.error_message != "DNS timeout"
+            assert "DNS failed" not in (res2.error_message or "")
+        finally:
+            Thp.DNS_RESOLVE_CAP_SEC = old_cap
+            Thp.clear_dns_cache()
