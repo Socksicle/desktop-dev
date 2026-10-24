@@ -401,7 +401,7 @@ def _generate_config(
                 "address": [TUN_ADDRESS],
                 "dns_mode": "hijack",
                 "auto_route": True,
-                "strict_route": False,
+                "strict_route": True,
                 "stack": "mixed",
             }
             if exclude_cidrs:

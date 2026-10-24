@@ -565,13 +565,23 @@ class SingBoxTunConfigTest(unittest.TestCase):
             rest = rules[3:]
         else:
             self.assertTrue(tun_in["interface_name"].startswith("socksicle-"))
-            self.assertFalse(tun_in["strict_route"])
+            self.assertTrue(tun_in["strict_route"])
             rest = config["route"]["rules"][2:]
         self.assertEqual(rest[0]["port"], 123)
         self.assertEqual(rest[1]["ip_cidr"], ["1.2.3.4/32"])
         self.assertEqual(rest[2]["ip_is_private"], True)
         self.assertEqual(config["outbounds"][0]["domain_resolver"], "local-dns")
         self.assertEqual(config["outbounds"][1]["domain_resolver"], "local-dns")
+
+    def test_tun_mode_windows_strict_route(self):
+        server = _FakeServer(protocol=ProxyProtocol.SHADOWSOCKS, host="1.2.3.4", port=8388, method="aes-256-gcm", password="secret")
+        with mock.patch("sys.platform", "win32"):
+            config = _generate_config(server, 1080, tun_mode=True)
+        tun_in = config["inbounds"][0]
+        self.assertEqual(tun_in["type"], "tun")
+        self.assertTrue(tun_in["strict_route"])
+        self.assertTrue(tun_in["auto_route"])
+        self.assertEqual(tun_in["dns_mode"], "hijack")
 
     def test_tun_mode_host_exclusions_and_engine_process_name(self):
         # Domain host
