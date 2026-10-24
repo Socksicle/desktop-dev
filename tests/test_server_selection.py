@@ -225,18 +225,17 @@ def test_server_identity_rules():
 
 def test_hotswap_xhttp_shows_info_dialog(main_win, monkeypatch):
     win = main_win
-    # Connect to regular server
+    # Create servers in the list
     curr_server = Server(key="s1", name="Normal Server", host="1.1.1.1", port=443)
-    win.connection_manager.engine.current_server = curr_server
-    win.connection_manager.state = CONNECTED
-
-    # Create an xhttp server in the list
     xhttp_server = Server(
         key="s_xh", name="XHTTP Server", host="2.2.2.2", port=443,
         protocol=ProxyProtocol.VLESS, transport="xhttp",
     )
-    win.server_manager.manual_servers.append(xhttp_server)
+    win.server_manager.manual_servers.extend([curr_server, xhttp_server])
     win._refresh_server_list()
+
+    win.connection_manager.engine.current_server = curr_server
+    win.connection_manager.state = CONNECTED
 
     infos = []
     toggled = []
@@ -252,4 +251,11 @@ def test_hotswap_xhttp_shows_info_dialog(main_win, monkeypatch):
     # Info dialog must be shown, and toggle_connection must NOT be called
     assert len(infos) == 1
     assert len(toggled) == 0
+
+    # UI selection must NOT fall on xhttp_server; it must remain on curr_server
+    assert win._selected_server_key == server_identity(curr_server)
+    assert "Normal Server" in win.screen_main.card_active.server_name_label.text()
+    curr_idx = next(i for i, s in enumerate(servers) if s.key == "s1")
+    assert win.server_panel.get_selected_index() == curr_idx
+    assert "Xray" in infos[0][2]
 

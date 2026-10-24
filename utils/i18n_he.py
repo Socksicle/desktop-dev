@@ -155,7 +155,7 @@ STRINGS = {
     "dlg.server_expired_title": "פג תוקף השרת",
     "dlg.server_expired_text": "פג תוקף השרת '{name}' ולא ניתן להתחבר אליו.",
     "dlg.hotswap_unsupported_title": "החלפת צומת",
-    "dlg.hotswap_xhttp_text": "החלפה חמה בין צמתים רגילים לצמתים הדורשים XHTTP אינה נתמכת כרגע. יש להתנתק מהשרת הנוכחי תחילה.",
+    "dlg.hotswap_xhttp_text": "החלפה חמה בין צמתים רגילים לצמתים הדורשים Xray אינה נתמכת כרגע. יש להתנתק מהשרת הנוכחי תחילה.",
     "dlg.decrypt_failed": "פענוח קישור השיתוף של TwinSock נכשל: {e}",
     "dlg.sub_failed_title": "שגיאת מנוי",
     "dlg.sub_failed_text": "לא ניתן לעדכן את המנוי «{sub}».\n\n{err}",

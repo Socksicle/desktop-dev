@@ -158,7 +158,7 @@ STRINGS = {
     "dlg.server_expired_title": "服务器已过期",
     "dlg.server_expired_text": "服务器“{name}”已过期，无法连接。",
     "dlg.hotswap_unsupported_title": "切换节点",
-    "dlg.hotswap_xhttp_text": "暂不支持在普通节点与需要 XHTTP 的节点之间热切换。请先断开当前连接。",
+    "dlg.hotswap_xhttp_text": "暂不支持在普通节点与需要 Xray 的节点之间热切换。请先断开当前连接。",
     "dlg.decrypt_failed": "解密 TwinSock 分享链接失败：{e}",
     "dlg.sub_failed_title": "订阅更新失败",
     "dlg.sub_failed_text": "无法更新订阅“{sub}”。\n\n{err}",

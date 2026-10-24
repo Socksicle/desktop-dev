@@ -473,6 +473,34 @@ class RoundedWindow(QWidget):
         servers = self._current_servers()
         if 0 <= idx < len(servers):
             selected = servers[idx]
+            if self.connection_manager.is_connected or self.connection_manager.is_connecting:
+                curr = self.connection_manager.current_server
+                if curr and curr.key == selected.key:
+                    return
+                selected_is_xhttp = (getattr(selected, "transport", "") or "").lower() in ("xhttp", "splithttp")
+                curr_is_xhttp = (getattr(curr, "transport", "") or "").lower() in ("xhttp", "splithttp") if curr else False
+                if selected_is_xhttp or curr_is_xhttp:
+                    if curr:
+                        curr_target = server_identity(curr)
+                        curr_idx = next((i for i, s in enumerate(servers) if server_identity(s) == curr_target), -1)
+                        if curr_idx >= 0:
+                            self.server_panel.set_selected_index(curr_idx)
+                        self._save_selected_server_key(curr_target)
+                        self.screen_main.card_active.set_server({
+                            "name": curr.name,
+                            "server": curr.host,
+                            "server_port": curr.port,
+                            "flag": curr.flag_emoji,
+                            "proto": curr.protocol.value,
+                        })
+                    MessageBox.information(
+                        self,
+                        tr("dlg.hotswap_unsupported_title"),
+                        tr("dlg.hotswap_xhttp_text"),
+                        theme=self.theme,
+                    )
+                    return
+
             self._save_selected_server_key(server_identity(selected))
             self.screen_main.card_active.set_server({
                 "name": selected.name,
@@ -482,19 +510,6 @@ class RoundedWindow(QWidget):
                 "proto": selected.protocol.value,
             })
             if self.connection_manager.is_connected or self.connection_manager.is_connecting:
-                curr = self.connection_manager.current_server
-                if curr and curr.key == selected.key:
-                    return
-                selected_is_xhttp = (getattr(selected, "transport", "") or "").lower() in ("xhttp", "splithttp")
-                curr_is_xhttp = (getattr(curr, "transport", "") or "").lower() in ("xhttp", "splithttp") if curr else False
-                if selected_is_xhttp or curr_is_xhttp:
-                    MessageBox.information(
-                        self,
-                        tr("dlg.hotswap_unsupported_title"),
-                        tr("dlg.hotswap_xhttp_text"),
-                        theme=self.theme,
-                    )
-                    return
                 self.toggle_connection(True)
 
     def toggle_connection(self, connect=None):
@@ -559,6 +574,18 @@ class RoundedWindow(QWidget):
                         selected_is_xhttp = (getattr(server, "transport", "") or "").lower() in ("xhttp", "splithttp")
                         curr_is_xhttp = (getattr(curr, "transport", "") or "").lower() in ("xhttp", "splithttp") if curr else False
                         if selected_is_xhttp or curr_is_xhttp:
+                            curr_target = server_identity(curr)
+                            curr_idx = next((i for i, s in enumerate(servers) if server_identity(s) == curr_target), -1)
+                            if curr_idx >= 0:
+                                self.server_panel.set_selected_index(curr_idx)
+                            self._save_selected_server_key(curr_target)
+                            self.screen_main.card_active.set_server({
+                                "name": curr.name,
+                                "server": curr.host,
+                                "server_port": curr.port,
+                                "flag": curr.flag_emoji,
+                                "proto": curr.protocol.value,
+                            })
                             MessageBox.information(
                                 self,
                                 tr("dlg.hotswap_unsupported_title"),
