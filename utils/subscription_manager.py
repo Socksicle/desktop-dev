@@ -156,7 +156,7 @@ class SubscriptionManager(QObject):
         """Refresh a subscription off the GUI thread; emits `updated` when done."""
         threading.Thread(target=self._update_worker, args=(sub,), daemon=True).start()
 
-    def _update_worker(self, sub, emit_signal=True):
+    def _update_worker(self, sub, emit_signal=True, persist=True):
         """Refresh a subscription; emits `updated` only when emit_signal is True."""
         links, meta = parse_subscription(sub['url'], self._get_sub_settings())
         if not links:
@@ -219,7 +219,8 @@ class SubscriptionManager(QObject):
                     sub[key] = meta[key]
             sub['last_updated'] = time.time()
 
-            save_subscriptions(self._serialize_unlocked())
+            if persist:
+                save_subscriptions(self._serialize_unlocked())
         if emit_signal:
             self.updated.emit(True, new_count)
 
@@ -276,6 +277,29 @@ class SubscriptionManager(QObject):
 
 
 
+    def _start_updates(self, subs):
+        subs = list(subs)
+        if not subs:
+            return
+        workers = [
+            threading.Thread(
+                target=self._update_worker,
+                args=(sub, True, False),   # persist=False
+                daemon=True,
+            )
+            for sub in subs
+        ]
+        for t in workers:
+            t.start()
+
+        def _save_after():
+            for t in workers:
+                t.join()
+            with self._lock:
+                save_subscriptions(self._serialize_unlocked())
+
+        threading.Thread(target=_save_after, daemon=True).start()
+
     def _check_auto_update(self):
         """Periodically check if any subscription needs updating."""
         if not self._settings.get("auto_update_subs", True):
@@ -295,16 +319,10 @@ class SubscriptionManager(QObject):
                 elapsed_hours = (now - last) / 3600
                 if elapsed_hours >= default_interval:
                     due.append(sub)
-        for sub in due:
-            threading.Thread(
-                target=self._update_worker, args=(sub,), daemon=True
-            ).start()
+        self._start_updates(due)
 
     def update_all(self):
         """Update all subscriptions (for app startup)."""
         with self._lock:
             subs = list(self.subscriptions)
-        for sub in subs:
-            threading.Thread(
-                target=self._update_worker, args=(sub,), daemon=True
-            ).start()
+        self._start_updates(subs)

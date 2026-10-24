@@ -360,3 +360,47 @@ def test_subscription_update_all_emits_updated(qapp, tmp_path, monkeypatch):
     assert len(signals) == 1
     assert signals[0] == (True, 1)
     assert len(mgr.subscriptions[0]["servers"]) == 1
+
+
+def test_subscription_update_all_coalesces_save(qapp, tmp_path, monkeypatch):
+    import threading
+    import utils.subscription_manager as sub_mod
+
+    monkeypatch.setattr("utils.subscription_store.get_config_dir", lambda: tmp_path)
+    monkeypatch.setattr(
+        "utils.subscription_manager.parse_subscription",
+        lambda url, settings: (["ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpwYXNz@1.2.3.4:8388#S1"], {}),
+    )
+
+    save_count = 0
+
+    def mock_save_subscriptions(data):
+        nonlocal save_count
+        save_count += 1
+
+    monkeypatch.setattr("utils.subscription_manager.save_subscriptions", mock_save_subscriptions)
+
+    mgr = sub_mod.SubscriptionManager()
+    mgr.subscriptions = [
+        {"name": f"Sub{i}", "url": f"https://example.com/sub{i}", "servers": []}
+        for i in range(1, 4)
+    ]
+
+    threads = []
+    real_thread = threading.Thread
+
+    def tracked_thread(*args, **kwargs):
+        t = real_thread(*args, **kwargs)
+        threads.append(t)
+        return t
+
+    monkeypatch.setattr(sub_mod.threading, "Thread", tracked_thread)
+    mgr._orig_update_all()
+    for t in threads:
+        t.join(timeout=5)
+    qapp.processEvents()
+
+    assert save_count == 1
+    assert len(mgr.subscriptions) == 3
+    for sub in mgr.subscriptions:
+        assert len(sub["servers"]) == 1
