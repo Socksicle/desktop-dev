@@ -51,11 +51,24 @@ class ServerManager:
             twinsock.seal_dict("manual", s.to_dict(), twinsock.SECRET_FIELDS)
             for s in self.manual_servers
         ]
+        tmp_name = None
         try:
-            with open(self.config_file, 'w', encoding="utf-8") as f:
+            with tempfile.NamedTemporaryFile(
+                    mode="w", dir=self.config_dir, delete=False,
+                    encoding="utf-8", suffix=".tmp") as f:
+                tmp_name = f.name
                 json.dump(payload, f)
-        except (OSError, IOError) as e:
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_name, self.config_file)
+        except OSError as e:
             log.error("Failed to save manual servers: %s", e)
+        finally:
+            if tmp_name:
+                try:
+                    os.remove(tmp_name)
+                except OSError:
+                    pass
 
     def load_settings(self):
         settings = None
