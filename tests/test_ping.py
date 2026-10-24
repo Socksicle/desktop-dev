@@ -545,6 +545,26 @@ def test_async_ping_all_checks_proxy_ready_once_per_batch(monkeypatch):
     assert check_count == 1
 
 
+def test_async_ping_server_job_bounded_by_eff_timeout(monkeypatch):
+    import time
+
+    async def slow_probe(*args, **kwargs):
+        await asyncio.sleep(2.0)
+        return 10.0
+
+    monkeypatch.setattr("utils.ping.async_http_ping_via_socks5_once", slow_probe)
+
+    t0 = time.perf_counter()
+    idx, ms = asyncio.run(async_ping_server_job(
+        1, "example.com", 443, method="http_head", socks5_port=10808, timeout=0.2, proxy_ready=True
+    ))
+    elapsed = time.perf_counter() - t0
+
+    assert idx == 1
+    assert ms == PING_ERROR_SENTINEL
+    assert elapsed < 0.6
+
+
 def test_async_batch_ping_job_execution_and_options(qapp, monkeypatch):
     srv1 = _Socks5TestServer()
     srv2 = _Socks5TestServer()

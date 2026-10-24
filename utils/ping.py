@@ -493,49 +493,56 @@ async def async_ping_server_job(
         if proxy_ready is None and socks5_port is not None:
             proxy_ready = await async_socks5_proxy_ready(socks5_port, timeout=0.5)
 
-        if is_quic_proto:
-            # 1. If SOCKS5 is connected, test HTTP through tunnel
-            if proxy_ready and socks5_port is not None:
-                ms = await async_http_ping_via_socks5_once(
+        async def _run_probe() -> float | None:
+            if is_quic_proto:
+                # 1. If SOCKS5 is connected, test HTTP through tunnel
+                if proxy_ready and socks5_port is not None:
+                    ms_val = await async_http_ping_via_socks5_once(
+                        host, socks5_port,
+                        timeout=eff_timeout,
+                        method="HEAD" if method == "http_head" else "GET",
+                        url=url,
+                    )
+                else:
+                    ms_val = None
+                # 2. Try direct QUIC Initial probe (UDP)
+                if ms_val is None:
+                    ms_val = await async_direct_quic_ping(host, port, timeout=eff_timeout)
+                # 3. Fallback to TCP if port is also open
+                if ms_val is None:
+                    ms_val = await async_direct_tcp_ping(host, port, timeout=min(eff_timeout, 1.5))
+                return ms_val
+            elif method == "thp":
+                _, probe_path, _, _ = parse_ping_url(url)
+                res = await Thp.async_probe(host, int(port), timeout_sec=eff_timeout, probe_path=probe_path)
+                return float(res.thp_score_ms) if res.quality != ProbeQuality.FAILED else None
+            elif method == "tcp_connect":
+                if proxy_ready and socks5_port is not None:
+                    _, _, probe_port, _ = parse_ping_url(url)
+                    return await async_tcp_connect_ping_via_socks5(
+                        host, socks5_port, timeout=eff_timeout, port=probe_port)
+                else:
+                    return await async_direct_tcp_ping(host, port, timeout=eff_timeout)
+            elif proxy_ready and socks5_port is not None:
+                return await async_http_ping_via_socks5_once(
                     host, socks5_port,
                     timeout=eff_timeout,
                     method="HEAD" if method == "http_head" else "GET",
                     url=url,
                 )
             else:
-                ms = None
-            # 2. Try direct QUIC Initial probe (UDP)
-            if ms is None:
-                ms = await async_direct_quic_ping(host, port, timeout=eff_timeout)
-            # 3. Fallback to TCP if port is also open
-            if ms is None:
-                ms = await async_direct_tcp_ping(host, port, timeout=min(eff_timeout, 1.5))
-        elif method == "thp":
-            _, probe_path, _, _ = parse_ping_url(url)
-            res = await Thp.async_probe(host, int(port), timeout_sec=eff_timeout, probe_path=probe_path)
-            ms = float(res.thp_score_ms) if res.quality != ProbeQuality.FAILED else None
-        elif method == "tcp_connect":
-            if proxy_ready and socks5_port is not None:
-                _, _, probe_port, _ = parse_ping_url(url)
-                ms = await async_tcp_connect_ping_via_socks5(
-                    host, socks5_port, timeout=eff_timeout, port=probe_port)
-            else:
-                ms = await async_direct_tcp_ping(host, port, timeout=eff_timeout)
-        elif proxy_ready and socks5_port is not None:
-            ms = await async_http_ping_via_socks5_once(
-                host, socks5_port,
-                timeout=eff_timeout,
-                method="HEAD" if method == "http_head" else "GET",
-                url=url,
-            )
-        else:
-            _, probe_path, _, _ = parse_ping_url(url)
-            ms = await async_direct_http_ping(
-                host, port,
-                timeout=eff_timeout,
-                method="HEAD" if method == "http_head" else "GET",
-                path=probe_path,
-            )
+                _, probe_path, _, _ = parse_ping_url(url)
+                return await async_direct_http_ping(
+                    host, port,
+                    timeout=eff_timeout,
+                    method="HEAD" if method == "http_head" else "GET",
+                    path=probe_path,
+                )
+
+        try:
+            ms = await asyncio.wait_for(_run_probe(), timeout=eff_timeout)
+        except (asyncio.TimeoutError, TimeoutError):
+            ms = None
     except Exception as e:
         log.debug("Async ping server (%s:%s) error: %s", host, port, e)
         ms = None
