@@ -1,3 +1,5 @@
+import re
+from pathlib import Path
 from PySide6.QtGui import QGuiApplication, QImage, QWheelEvent
 from PySide6.QtCore import Qt, QPoint, QPointF
 from PySide6.QtTest import QTest
@@ -27,7 +29,13 @@ def test_system_info_and_device_name_retrieval(monkeypatch):
 
     # Real data retrieval
     app_ver = get_real_app_version()
-    assert app_ver == "0.1.1" and "commit" not in app_ver
+    toml_path = Path(__file__).resolve().parent.parent / "pyproject.toml"
+    if toml_path.is_file():
+        m = re.search(r'version\s*=\s*["\']([^"\']+)["\']', toml_path.read_text(encoding="utf-8"))
+        if m:
+            assert app_ver == m.group(1)
+    assert bool(re.match(r"^\d+\.\d+(\.\d+)?", app_ver))
+    assert "commit" not in app_ver
     assert len(get_real_device_name()) > 0
     assert "sing-box" in get_real_core_engine("sing-box")
     assert len(get_real_os_version()) > 0
