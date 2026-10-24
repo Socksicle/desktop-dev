@@ -14,7 +14,7 @@ import subprocess
 import threading
 from .i18n import tr
 from .linux_tun import TUN_INTERFACE_NAME
-from .platform_utils import is_windows, is_linux, is_admin
+from .platform_utils import is_windows, is_linux, is_admin, elevate_restart
 
 log = logging.getLogger("killswitch")
 
@@ -101,10 +101,8 @@ class KillSwitchManager:
         self._active = False
         self._engine_allowed = False
         self.last_error = ""
-        self._registered_atexit = False
-        if not self._registered_atexit:
-            atexit.register(self.cleanup)
-            self._registered_atexit = True
+        self._registered_atexit = True
+        atexit.register(self.cleanup)
 
     @property
     def is_active(self) -> bool:
@@ -112,7 +110,7 @@ class KillSwitchManager:
 
     # ---- public lifecycle -------------------------------------------------
 
-    def clean_stale_rules(self) -> bool:
+    def clean_stale_rules(self, elevate: bool = True) -> bool:
         """Restore the firewall policy and remove leftover rules.
 
         Returns False when the previous policy could not be restored; in that
@@ -122,9 +120,13 @@ class KillSwitchManager:
         if is_windows():
             if not is_admin():
                 if self._state_path().exists():
+                    if elevate and elevate_restart():
+                        return True
+                    self.last_error = tr("killswitch.reason_admin")
                     log.warning(
                         "A previous Kill Switch session left the firewall policy "
                         "blocked; start Socksicle as Administrator to restore it")
+                    return False
                 return True
             log.info("Checking and cleaning stale Socksicle Kill Switch rules...")
             if not self._restore_windows_policy():
@@ -223,7 +225,7 @@ class KillSwitchManager:
         """Teardown handler on application shutdown."""
         with self._lock:
             if self._active or is_admin():
-                if self.clean_stale_rules():
+                if self.clean_stale_rules(elevate=False):
                     self._active = False
 
     # ---- Windows ----------------------------------------------------------

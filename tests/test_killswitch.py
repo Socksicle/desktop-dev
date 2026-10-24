@@ -259,3 +259,42 @@ def test_killswitch_linux_nftables_lifecycle_and_rollback(monkeypatch):
     assert ks_fail.enable("1.2.3.4", 443) is False
     assert ks_fail.last_error
     assert deletes, "partial nftables table was not removed"
+
+
+def test_clean_stale_windows_without_admin(monkeypatch, tmp_path, caplog):
+    monkeypatch.setattr("utils.killswitch.is_admin", lambda: False)
+    monkeypatch.setattr("utils.killswitch.is_windows", lambda: True)
+    monkeypatch.setattr("utils.killswitch.is_linux", lambda: False)
+
+    state_file = tmp_path / "killswitch_state.json"
+    ks = KillSwitchManager()
+    monkeypatch.setattr(ks, "_state_path", lambda: state_file)
+
+    elevate_calls = []
+    monkeypatch.setattr("utils.killswitch.elevate_restart",
+                        lambda: (elevate_calls.append(True), False)[1])
+
+    # 1. No stale state: clean_stale_rules succeeds without elevation
+    assert ks.clean_stale_rules() is True
+    assert not elevate_calls
+
+    # 2. Stale state exists: elevation is attempted
+    state_file.write_text('{"profiles": {"Domain": "Allow"}}', encoding="utf-8")
+    with caplog.at_level("WARNING", logger="killswitch"):
+        # elevate_restart returns False -> clean_stale_rules must return False, not True!
+        assert ks.clean_stale_rules() is False
+    assert len(elevate_calls) == 1
+    assert "start Socksicle as Administrator" in caplog.text
+    assert ks.last_error
+
+    # 3. Successful elevation returns True
+    monkeypatch.setattr("utils.killswitch.elevate_restart",
+                        lambda: (elevate_calls.append(True), True)[1])
+    assert ks.clean_stale_rules() is True
+    assert len(elevate_calls) == 2
+
+    # 4. elevate=False avoids calling elevate_restart
+    elevate_calls.clear()
+    assert ks.clean_stale_rules(elevate=False) is False
+    assert not elevate_calls
+
