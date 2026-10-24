@@ -530,6 +530,7 @@ def test_async_ping_all_checks_proxy_ready_once_per_batch(monkeypatch):
         method="http_head",
         socks5_port=10808,
         timeout=1.0,
+        direct=False,
     ))
     assert len(res) == 3
     assert all(ms == 25.0 for ms in res.values())
@@ -538,11 +539,36 @@ def test_async_ping_all_checks_proxy_ready_once_per_batch(monkeypatch):
     # Backward compatibility: async_ping_server_job with proxy_ready=None still checks
     check_count = 0
     idx, ms = asyncio.run(async_ping_server_job(
-        0, "1.1.1.1", 443, method="http_head", socks5_port=10808, timeout=1.0,
+        0, "1.1.1.1", 443, method="http_head", socks5_port=10808, timeout=1.0, direct=False,
     ))
     assert idx == 0
     assert ms == 25.0
     assert check_count == 1
+
+
+def test_async_ping_all_direct_by_default_ignores_socks5(monkeypatch):
+    """By default, batch pinging of servers must probe each server directly, not through SOCKS5."""
+    probed_hosts = []
+
+    async def fake_direct_http_ping(host, port, timeout=None, method="HEAD", path=None):
+        probed_hosts.append(host)
+        return 12.0
+
+    monkeypatch.setattr("utils.ping.async_direct_http_ping", fake_direct_http_ping)
+    monkeypatch.setattr("utils.ping.async_socks5_proxy_ready", lambda *a, **kw: False)
+
+    servers = [
+        {"host": "1.1.1.1", "port": 443},
+        {"host": "2.2.2.2", "port": 443},
+    ]
+    res = asyncio.run(async_ping_all(
+        servers,
+        method="http_head",
+        socks5_port=10808,
+        timeout=1.0,
+    ))
+    assert probed_hosts == ["1.1.1.1", "2.2.2.2"]
+    assert res == {0: 12.0, 1: 12.0}
 
 
 def test_async_ping_server_job_bounded_by_eff_timeout(monkeypatch):
@@ -556,7 +582,7 @@ def test_async_ping_server_job_bounded_by_eff_timeout(monkeypatch):
 
     t0 = time.perf_counter()
     idx, ms = asyncio.run(async_ping_server_job(
-        1, "example.com", 443, method="http_head", socks5_port=10808, timeout=0.2, proxy_ready=True
+        1, "example.com", 443, method="http_head", socks5_port=10808, timeout=0.2, proxy_ready=True, direct=False
     ))
     elapsed = time.perf_counter() - t0
 
@@ -571,7 +597,7 @@ def test_async_ping_server_job_silent_socks_bounded_by_single_timeout():
     try:
         t0 = time.perf_counter()
         idx, ms = asyncio.run(async_ping_server_job(
-            1, "example.com", 443, method="http_head", socks5_port=silent_srv.port, timeout=0.25, proxy_ready=True
+            1, "example.com", 443, method="http_head", socks5_port=silent_srv.port, timeout=0.25, proxy_ready=True, direct=False
         ))
         elapsed = time.perf_counter() - t0
         assert idx == 1
@@ -582,7 +608,7 @@ def test_async_ping_server_job_silent_socks_bounded_by_single_timeout():
 
         # Second working target succeeds
         idx2, ms2 = asyncio.run(async_ping_server_job(
-            2, "127.0.0.1", 80, method="http_head", socks5_port=working_srv.port, timeout=1.0, proxy_ready=True
+            2, "127.0.0.1", 80, method="http_head", socks5_port=working_srv.port, timeout=1.0, proxy_ready=True, direct=False
         ))
         assert idx2 == 2
         assert ms2 >= 0

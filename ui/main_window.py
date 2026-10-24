@@ -689,7 +689,7 @@ class RoundedWindow(QWidget):
         except (ValueError, TypeError):
             concurrency = DEFAULT_PING_CONCURRENCY
         self.server_panel.ping_all(
-            method, self.connection_manager.local_port,
+            method, None,
             servers=servers, group_key=key,
             timeout=timeout, url=url,
             concurrency=concurrency)

@@ -483,6 +483,7 @@ async def async_ping_server_job(
     timeout: float | None = None,
     url: str | None = None,
     proxy_ready: bool | None = None,
+    direct: bool = True,
 ) -> tuple[int, float]:
     """Asynchronously probe a single server and return (index, latency_ms or SENTINEL)."""
     try:
@@ -490,25 +491,27 @@ async def async_ping_server_job(
         is_quic_proto = proto_val == "hysteria2"
         eff_timeout = float(timeout) if timeout is not None else PING_TIMEOUTS.get(method, 3.0)
 
-        if proxy_ready is None and socks5_port is not None:
+        if not direct and proxy_ready is None and socks5_port is not None:
             proxy_ready = await async_socks5_proxy_ready(socks5_port, timeout=0.5)
 
         async def _run_probe() -> float | None:
-            if is_quic_proto:
-                # 1. If SOCKS5 is connected, test HTTP through tunnel
-                if proxy_ready and socks5_port is not None:
-                    ms_val = await async_http_ping_via_socks5_once(
+            if not direct and proxy_ready and socks5_port is not None:
+                if method == "tcp_connect":
+                    _, _, probe_port, _ = parse_ping_url(url)
+                    return await async_tcp_connect_ping_via_socks5(
+                        host, socks5_port, timeout=eff_timeout, port=probe_port)
+                else:
+                    return await async_http_ping_via_socks5_once(
                         host, socks5_port,
                         timeout=eff_timeout,
                         method="HEAD" if method == "http_head" else "GET",
                         url=url,
                     )
-                else:
-                    ms_val = None
-                # 2. Try direct QUIC Initial probe (UDP)
-                if ms_val is None:
-                    ms_val = await async_direct_quic_ping(host, port, timeout=eff_timeout)
-                # 3. Fallback to TCP if port is also open
+
+            if is_quic_proto:
+                # 1. Try direct QUIC Initial probe (UDP)
+                ms_val = await async_direct_quic_ping(host, port, timeout=eff_timeout)
+                # 2. Fallback to TCP if port is also open
                 if ms_val is None:
                     ms_val = await async_direct_tcp_ping(host, port, timeout=min(eff_timeout, 1.5))
                 return ms_val
@@ -517,19 +520,7 @@ async def async_ping_server_job(
                 res = await Thp.async_probe(host, int(port), timeout_sec=eff_timeout, probe_path=probe_path)
                 return float(res.thp_score_ms) if res.quality != ProbeQuality.FAILED else None
             elif method == "tcp_connect":
-                if proxy_ready and socks5_port is not None:
-                    _, _, probe_port, _ = parse_ping_url(url)
-                    return await async_tcp_connect_ping_via_socks5(
-                        host, socks5_port, timeout=eff_timeout, port=probe_port)
-                else:
-                    return await async_direct_tcp_ping(host, port, timeout=eff_timeout)
-            elif proxy_ready and socks5_port is not None:
-                return await async_http_ping_via_socks5_once(
-                    host, socks5_port,
-                    timeout=eff_timeout,
-                    method="HEAD" if method == "http_head" else "GET",
-                    url=url,
-                )
+                return await async_direct_tcp_ping(host, port, timeout=eff_timeout)
             else:
                 _, probe_path, _, _ = parse_ping_url(url)
                 return await async_direct_http_ping(
@@ -563,6 +554,7 @@ async def async_ping_all(
     concurrency: int = DEFAULT_PING_CONCURRENCY,
     timeout: float | None = None,
     url: str | None = None,
+    direct: bool = True,
 ) -> dict[int, float]:
     """Concurrently ping a list of servers with bounded concurrency via asyncio.
 
@@ -574,7 +566,7 @@ async def async_ping_all(
         return results
 
     proxy_ready = False
-    if socks5_port is not None:
+    if not direct and socks5_port is not None:
         proxy_ready = await async_socks5_proxy_ready(socks5_port, timeout=0.5)
 
     sem = asyncio.Semaphore(max(1, concurrency))
@@ -593,6 +585,7 @@ async def async_ping_all(
                     timeout=timeout,
                     url=url,
                     proxy_ready=proxy_ready,
+                    direct=direct,
                 )
         results[idx] = ms
         if callback is not None:
