@@ -703,6 +703,56 @@ class SingBoxTunConfigTest(unittest.TestCase):
         self.assertTrue(engine._needs_xray_bridge(s_xh))
         self.assertFalse(engine.can_switch_server(s_xh))
 
+    def test_selector_excludes_xhttp_candidates(self):
+        s_tcp1 = _FakeServer(protocol=ProxyProtocol.SHADOWSOCKS, host="1.1.1.1", port=8388, method="aes-256-gcm", password="pass", key="s1")
+        s_xh = _FakeServer(protocol=ProxyProtocol.VLESS, host="2.2.2.2", port=443, transport="xhttp", key="s2")
+        s_tcp2 = _FakeServer(protocol=ProxyProtocol.SHADOWSOCKS, host="3.3.3.3", port=8388, method="aes-256-gcm", password="pass", key="s3")
+
+        tag_map = {}
+        cfg = _generate_config(
+            s_tcp1, 1080, available_servers=[s_tcp1, s_xh, s_tcp2],
+            api_port=9099, api_secret="sec", server_tag_map_out=tag_map
+        )
+        # s_xh must not be in tag_map or selector
+        self.assertNotIn("s2", tag_map)
+        self.assertIn("s1", tag_map)
+        self.assertIn("s3", tag_map)
+        selector = next(o for o in cfg["outbounds"] if o.get("type") == "selector")
+        self.assertEqual(selector["outbounds"], ["node_0", "node_1"])
+
+    def test_singbox_start_cleans_previous_session_before_xray_bridge(self):
+        from unittest.mock import MagicMock, patch
+
+        engine = SingBoxEngine()
+        engine.is_connected = True
+        engine.process = MagicMock()
+        s_xh = _FakeServer(protocol=ProxyProtocol.VLESS, host="2.2.2.2", port=443, transport="xhttp")
+
+        order_of_calls = []
+
+        def fake_disconnect():
+            order_of_calls.append("disconnect")
+            engine.is_connected = False
+            engine.process = None
+
+        def fake_start_xray(server):
+            order_of_calls.append("start_xray")
+            engine._xray_port = 12345
+            return True
+
+        def fake_super_start(server):
+            order_of_calls.append("super_start")
+            return True
+
+        with patch.object(engine, "disconnect_from_server", side_effect=fake_disconnect), \
+             patch.object(engine, "_start_xray_bridge", side_effect=fake_start_xray), \
+             patch.object(SingBoxEngine.__bases__[0], "start", side_effect=fake_super_start):
+            ok = engine.start(s_xh)
+
+        self.assertTrue(ok)
+        self.assertEqual(order_of_calls, ["disconnect", "start_xray", "super_start"])
+        self.assertEqual(engine._xray_port, 12345)
+
     def test_singbox_engine_switch_server(self):
         from unittest.mock import patch, MagicMock
 

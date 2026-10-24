@@ -485,6 +485,16 @@ class RoundedWindow(QWidget):
                 curr = self.connection_manager.current_server
                 if curr and curr.key == selected.key:
                     return
+                selected_is_xhttp = (getattr(selected, "transport", "") or "").lower() in ("xhttp", "splithttp")
+                curr_is_xhttp = (getattr(curr, "transport", "") or "").lower() in ("xhttp", "splithttp") if curr else False
+                if selected_is_xhttp or curr_is_xhttp:
+                    MessageBox.information(
+                        self,
+                        tr("dlg.hotswap_unsupported_title"),
+                        tr("dlg.hotswap_xhttp_text"),
+                        theme=self.theme,
+                    )
+                    return
                 self.toggle_connection(True)
 
     def toggle_connection(self, connect=None):
@@ -543,6 +553,19 @@ class RoundedWindow(QWidget):
                         tr("dlg.server_expired_text").format(name=server.name))
                     self.screen_main.set_status(tr("status.disconnected"), False)
                     return
+                if self.connection_manager.is_connected or self.connection_manager.is_connecting:
+                    curr = self.connection_manager.current_server
+                    if curr and curr.key != server.key:
+                        selected_is_xhttp = (getattr(server, "transport", "") or "").lower() in ("xhttp", "splithttp")
+                        curr_is_xhttp = (getattr(curr, "transport", "") or "").lower() in ("xhttp", "splithttp") if curr else False
+                        if selected_is_xhttp or curr_is_xhttp:
+                            MessageBox.information(
+                                self,
+                                tr("dlg.hotswap_unsupported_title"),
+                                tr("dlg.hotswap_xhttp_text"),
+                                theme=self.theme,
+                            )
+                            return
                 self.connection_manager.set_available_servers(servers)
                 log.info("Connecting to server index %d...", idx)
                 self.screen_main.set_status(tr("status.connecting"), False, is_connecting=True)

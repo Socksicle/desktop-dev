@@ -355,7 +355,10 @@ class SingBoxEngine(ProxyEngine):
 
     def start(self, server):
         with self._lock:
-            if self.available_servers:
+            if self.is_connected or self.process is not None:
+                self.disconnect_from_server()
+
+            if self.available_servers and not self._needs_xray_bridge(server):
                 self._api_port = _find_free_port()
                 self._api_secret = secrets.token_hex(16)
             else:

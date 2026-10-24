@@ -154,6 +154,8 @@ STRINGS = {
     "dlg.tun_text": "מצב TUN דורש הרשאות ניהול רשת (cap_net_admin) עבור קובץ הבינארי של sing-box וכלל Polkit עבור systemd-resolved, המוענקים פעם אחת.\n\nההרשאה בוטלה או נכשלה.\n\nבאפשרותך להעניק את ההרשאות הנדרשות באופן ידני על ידי הרצה:\nsudo setcap cap_net_admin,cap_net_bind_service+eip {binary}\nוהתקנת כלל ה-Polkit (חד-פעמי; מסיר בקשות סיסמה חוזרות בכל חיבור):\nsudo install -m 644 data/polkit/20-socksicle-tun.rules /etc/polkit-1/rules.d/\n\nאו כבה את מצב TUN כדי להשתמש במצב פרוקסי SOCKS5 רגיל.",
     "dlg.server_expired_title": "פג תוקף השרת",
     "dlg.server_expired_text": "פג תוקף השרת '{name}' ולא ניתן להתחבר אליו.",
+    "dlg.hotswap_unsupported_title": "החלפת צומת",
+    "dlg.hotswap_xhttp_text": "החלפה חמה בין צמתים רגילים לצמתים הדורשים XHTTP אינה נתמכת כרגע. יש להתנתק מהשרת הנוכחי תחילה.",
     "dlg.decrypt_failed": "פענוח קישור השיתוף של TwinSock נכשל: {e}",
     "dlg.sub_failed_title": "שגיאת מנוי",
     "dlg.sub_failed_text": "לא ניתן לעדכן את המנוי «{sub}».\n\n{err}",

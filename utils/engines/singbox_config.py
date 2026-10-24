@@ -256,8 +256,15 @@ def _generate_config(
     tunnel or tearing down the TUN adapter.
     """
     mux_block = _build_mux_block(mux_enabled, mux_protocol, mux_max_connections)
-    if available_servers:
-        candidates = list(available_servers)
+    active_transport = (getattr(server, "transport", "tcp") or "tcp").strip().lower()
+    active_is_xhttp = active_transport in ("xhttp", "splithttp")
+
+    if available_servers and not active_is_xhttp:
+        # Exclude xhttp/splithttp nodes so they do not clutter the Clash API selector
+        candidates = [
+            s for s in available_servers
+            if (getattr(s, "transport", "tcp") or "tcp").strip().lower() not in ("xhttp", "splithttp")
+        ]
         active_id = server_identity(server)
         if not any(server_identity(s) == active_id for s in candidates):
             candidates.insert(0, server)

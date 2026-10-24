@@ -157,6 +157,8 @@ STRINGS = {
     "dlg.tun_text": "TUN Mode requires network administration capabilities (cap_net_admin) on the sing-box binary and a Polkit rule for systemd-resolved, granted once.\n\nAuthorization was canceled or failed.\n\nYou can grant the required capabilities manually by running:\nsudo setcap cap_net_admin,cap_net_bind_service+eip {binary}\nand install the Polkit rule (one-time; it removes repeated password prompts on every connect):\nsudo install -m 644 data/polkit/20-socksicle-tun.rules /etc/polkit-1/rules.d/\n\nor disable TUN Mode to use standard SOCKS5 proxy mode.",
     "dlg.server_expired_title": "Server Expired",
     "dlg.server_expired_text": "The server '{name}' has expired and cannot be connected to.",
+    "dlg.hotswap_unsupported_title": "Node Switching",
+    "dlg.hotswap_xhttp_text": "Hot-swapping between regular nodes and nodes requiring XHTTP is not supported yet. Please disconnect from the current server first.",
     "dlg.decrypt_failed": "Failed to decrypt TwinSock share: {e}",
     "dlg.sub_failed_title": "Subscription update failed",
     "dlg.sub_failed_text": "Could not update subscription «{sub}».\n\n{err}",

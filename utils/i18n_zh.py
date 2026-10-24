@@ -157,6 +157,8 @@ STRINGS = {
     "dlg.tun_text": "TUN 模式需要为 sing-box 授予网络管理权限（cap_net_admin），并安装 systemd-resolved 的 Polkit 规则，这些操作只需进行一次。\n\n授权已取消，或未能完成。\n\n你可以手动授予所需权限：\nsudo setcap cap_net_admin,cap_net_bind_service+eip {binary}\n并安装 Polkit 规则（一次性操作，可免去每次连接时的重复密码提示）：\nsudo install -m 644 data/polkit/20-socksicle-tun.rules /etc/polkit-1/rules.d/\n\n或者关闭 TUN 模式，改用普通的 SOCKS5 代理。",
     "dlg.server_expired_title": "服务器已过期",
     "dlg.server_expired_text": "服务器“{name}”已过期，无法连接。",
+    "dlg.hotswap_unsupported_title": "切换节点",
+    "dlg.hotswap_xhttp_text": "暂不支持在普通节点与需要 XHTTP 的节点之间热切换。请先断开当前连接。",
     "dlg.decrypt_failed": "解密 TwinSock 分享链接失败：{e}",
     "dlg.sub_failed_title": "订阅更新失败",
     "dlg.sub_failed_text": "无法更新订阅“{sub}”。\n\n{err}",

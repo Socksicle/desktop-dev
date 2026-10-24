@@ -159,6 +159,8 @@ STRINGS = {
     "dlg.tun_text": "Режиму TUN требуются права администрирования сети (cap_net_admin) для бинарника sing-box и polkit-правило для systemd-resolved, которые выдаются один раз.\n\nАвторизация отклонена или не удалась.\n\nВы можете выдать нужные права вручную командой:\nsudo setcap cap_net_admin,cap_net_bind_service+eip {binary}\nи установить polkit-правило (одноразово, снимает запросы пароля при каждом подключении):\nsudo install -m 644 data/polkit/20-socksicle-tun.rules /etc/polkit-1/rules.d/\n\nили отключите режим TUN для обычного SOCKS5.",
     "dlg.server_expired_title": "Сервер просрочен",
     "dlg.server_expired_text": "Сервер «{name}» просрочен и подключение к нему невозможно.",
+    "dlg.hotswap_unsupported_title": "Переключение узла",
+    "dlg.hotswap_xhttp_text": "Хотсвап между обычными узлами и узлами с XHTTP пока не поддерживается. Для переключения сначала отключитесь от текущего сервера.",
     "dlg.decrypt_failed": "Не удалось расшифровать TwinSock-ссылку: {e}",
     "dlg.sub_failed_title": "Ошибка обновления подписки",
     "dlg.sub_failed_text": "Не удалось обновить подписку «{sub}».\n\n{err}",

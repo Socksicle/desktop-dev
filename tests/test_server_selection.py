@@ -2,6 +2,7 @@ import time
 from types import SimpleNamespace
 import pytest
 
+from utils.connection_manager import CONNECTED
 from utils.server_model import Server, server_identity, ProxyProtocol
 from utils.subscription_manager import SubscriptionManager
 
@@ -220,3 +221,35 @@ def test_server_identity_rules():
                    password="pw", protocol=ProxyProtocol.SHADOWSOCKS)
     assert server_identity(first) == server_identity(second)
     assert server_identity(first) != server_identity(moved)
+
+
+def test_hotswap_xhttp_shows_info_dialog(main_win, monkeypatch):
+    win = main_win
+    # Connect to regular server
+    curr_server = Server(key="s1", name="Normal Server", host="1.1.1.1", port=443)
+    win.connection_manager.engine.current_server = curr_server
+    win.connection_manager.state = CONNECTED
+
+    # Create an xhttp server in the list
+    xhttp_server = Server(
+        key="s_xh", name="XHTTP Server", host="2.2.2.2", port=443,
+        protocol=ProxyProtocol.VLESS, transport="xhttp",
+    )
+    win.server_manager.manual_servers.append(xhttp_server)
+    win._refresh_server_list()
+
+    infos = []
+    toggled = []
+    monkeypatch.setattr("ui.main_window.MessageBox.information", lambda *a, **k: infos.append(a))
+    monkeypatch.setattr(win, "toggle_connection", lambda *a, **k: toggled.append(a))
+
+    # Find index of xhttp server
+    servers = win._current_servers()
+    idx = next(i for i, s in enumerate(servers) if s.key == "s_xh")
+
+    win._on_server_selected(idx)
+
+    # Info dialog must be shown, and toggle_connection must NOT be called
+    assert len(infos) == 1
+    assert len(toggled) == 0
+
