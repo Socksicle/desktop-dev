@@ -209,6 +209,7 @@ STRINGS = {
     "sub.shared_done": "Ссылка подписки скопирована в буфер обмена.",
     "sub.delete_title": "Удаление подписки",
     "sub.delete_confirm": "Вы уверены, что хотите удалить подписку «{name}»?",
+    "sub.no_subscriptions": "Нет добавленных подписок для обновления.",
     # Server rows
     "item.menu_qr": "Показать QR-код",
     "item.menu_delete": "Удалить сервер",

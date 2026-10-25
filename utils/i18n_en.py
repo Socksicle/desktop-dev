@@ -207,6 +207,7 @@ STRINGS = {
     "sub.shared_done": "Subscription link copied to clipboard.",
     "sub.delete_title": "Delete subscription",
     "sub.delete_confirm": "Are you sure you want to delete subscription \u00ab{name}\u00bb?",
+    "sub.no_subscriptions": "No subscriptions configured to update.",
     # Server rows
     "item.menu_qr": "Show QR code",
     "item.menu_delete": "Delete server",

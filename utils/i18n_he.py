@@ -204,6 +204,7 @@ STRINGS = {
     "sub.shared_done": "הקישור הועתק ללוח הגזירים",
     "sub.delete_title": "מחיקת מנוי",
     "sub.delete_confirm": "האם למחוק את המנוי «{name}» ואת כל השרתים שלו?",
+    "sub.no_subscriptions": "אין מנויים מוגדרים לעדכון.",
     # Server item / context menu
     "item.menu_qr": "קוד QR",
     "item.menu_delete": "מחיקה",

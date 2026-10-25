@@ -207,6 +207,7 @@ STRINGS = {
     "sub.shared_done": "订阅链接已复制到剪贴板。",
     "sub.delete_title": "删除订阅",
     "sub.delete_confirm": "确定要删除订阅“{name}”吗？",
+    "sub.no_subscriptions": "没有可更新的订阅。",
     # Server rows
     "item.menu_qr": "显示二维码",
     "item.menu_delete": "删除服务器",

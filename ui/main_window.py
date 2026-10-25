@@ -4,7 +4,7 @@ import time
 
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFrame, QDialog,
-    QApplication, QStackedWidget,
+    QApplication, QStackedWidget, QLineEdit, QTextEdit, QPlainTextEdit,
 )
 from .message_box import MessageBox
 from PySide6.QtCore import (
@@ -15,7 +15,7 @@ from urllib.parse import urlparse
 
 from .header_bar import HeaderBar
 from .tray_manager import TrayManager
-from .notification import NotificationManager
+from .notification import NotificationManager, NotificationType
 from .add_server_dialog import AddServerDialog
 from .connection_log_dialog import ConnectionLogDialog
 from .taskbar_view import TaskbarView
@@ -145,8 +145,15 @@ class RoundedWindow(QWidget):
 
         self.header_bar = HeaderBar(self.theme, self.container)
         self.header_bar.closeRequested.connect(self.close)
-        shortcut = QShortcut(QKeySequence("Ctrl+F"), self)
-        shortcut.activated.connect(self._toggle_search_bar)
+        # Power-user shortcuts
+        self._shortcut_search = QShortcut(QKeySequence("Ctrl+F"), self)
+        self._shortcut_search.activated.connect(self._toggle_search_bar)
+        self._shortcut_toggle = QShortcut(QKeySequence("Ctrl+X"), self)
+        self._shortcut_toggle.activated.connect(self._on_toggle_connection_shortcut)
+        self._shortcut_import = QShortcut(QKeySequence("Ctrl+V"), self)
+        self._shortcut_import.activated.connect(self._on_auto_import_shortcut)
+        self._shortcut_refresh = QShortcut(QKeySequence("Ctrl+R"), self)
+        self._shortcut_refresh.activated.connect(self._on_refresh_subscription_shortcut)
         self.inner_layout.addWidget(self.header_bar)
 
         self.screen_stack = QStackedWidget()
@@ -238,7 +245,68 @@ class RoundedWindow(QWidget):
         self.container.clearMask()
 
     def _toggle_search_bar(self):
+        if self.taskbar.is_search_open():
+            focused = QApplication.focusWidget() or self.focusWidget()
+            if focused is not self.taskbar.capsule.search_input:
+                self.taskbar.capsule.search_input.setFocus()
+                self.taskbar.capsule.search_input.selectAll()
+                return
         self.taskbar.toggle_search()
+
+    def _on_toggle_connection_shortcut(self):
+        focused = QApplication.focusWidget() or self.focusWidget()
+        if isinstance(focused, (QLineEdit, QTextEdit, QPlainTextEdit)) and not focused.isReadOnly():
+            focused.cut()
+            return
+        self.toggle_connection()
+
+    def _on_auto_import_shortcut(self):
+        focused = QApplication.focusWidget() or self.focusWidget()
+        if isinstance(focused, (QLineEdit, QTextEdit, QPlainTextEdit)) and not focused.isReadOnly():
+            focused.paste()
+            return
+        if self.screen_stack.currentIndex() != 0:
+            self.taskbar.select_tab(0)
+        self.auto_import_from_clipboard()
+
+    def _on_refresh_subscription_shortcut(self):
+        focused = QApplication.focusWidget() or self.focusWidget()
+        if isinstance(focused, (QLineEdit, QTextEdit, QPlainTextEdit)):
+            return
+        self.refresh_active_subscription()
+
+    def refresh_active_subscription(self):
+        if self._refreshing_key is not None:
+            return
+        subs = self.subscription_manager.subscriptions
+        if not subs:
+            self.notification_manager.notify(
+                NotificationType.SUB_ERROR,
+                tr("dlg.info"),
+                tr("sub.no_subscriptions"),
+            )
+            return
+
+        target_sub = None
+        curr_srv = self.connection_manager.current_server
+        if curr_srv:
+            target_key = getattr(curr_srv, "key", None)
+            for s in subs:
+                if any(getattr(srv, "key", None) == target_key for srv in s.get("servers", [])):
+                    target_sub = s.get("name")
+                    break
+
+        if not target_sub and self._selected_server_key:
+            for s in subs:
+                if any(server_identity(srv) == self._selected_server_key for srv in s.get("servers", [])):
+                    target_sub = s.get("name")
+                    break
+
+        if not target_sub:
+            target_sub = subs[0].get("name")
+
+        if target_sub:
+            self._refresh_subscription(target_sub)
 
     def _on_search_text(self, text: str):
         self.server_panel.set_query(text or "")
@@ -918,26 +986,31 @@ class RoundedWindow(QWidget):
         MessageBox.information(
             self, tr("dlg.info"), tr("dlg.delete_sub_info"))
 
-    def show_add_dialog(self):
-        d = AddServerDialog(self, self.theme)
-        if d.exec() != QDialog.Accepted:
-            return
-        raw = d.get_server_key()
+    def auto_import_from_clipboard(self):
+        clipboard = QApplication.clipboard()
+        text = clipboard.text().strip() if clipboard else ""
+        return self.import_from_text(text, is_clipboard=True)
+
+    def import_from_text(self, raw: str, is_clipboard: bool = False) -> bool:
         if not raw:
             MessageBox.warning(
-                self, tr("dlg.empty_link_title"), tr("dlg.empty_link_text"))
-            return
+                self, tr("dlg.empty_link_title"), tr("dlg.empty_link_text"),
+                theme=self.theme,
+            )
+            return False
         link = raw
         metadata = {}
-        if link.startswith(("tws3://", "tws3.")):
+        if isinstance(link, str) and link.startswith(("tws3://", "tws3.")):
             share_key = self.server_manager.get_share_key()
             try:
                 link, metadata = twinsock.decrypt_share_payload(share_key, raw)
             except (twinsock.VaultError, ValueError) as e:
                 MessageBox.warning(
                     self, "TwinSock",
-                    tr("dlg.decrypt_failed").format(e=e))
-                return
+                    tr("dlg.decrypt_failed").format(e=e),
+                    theme=self.theme,
+                )
+                return False
 
         lock_export = metadata.get("lock_export", False)
         expires_at = metadata.get("expires_at")
@@ -956,6 +1029,7 @@ class RoundedWindow(QWidget):
 
         imported_servers_count = 0
         imported_subs_count = 0
+        last_imported_srv = None
         attempted_urls = []
 
         for single_link in links_to_import:
@@ -973,29 +1047,56 @@ class RoundedWindow(QWidget):
                     expires_at=expires_at
                 )
                 if srv:
+                    last_imported_srv = srv
                     imported_servers_count += 1
 
         if imported_subs_count > 0 or imported_servers_count > 0:
+            if last_imported_srv:
+                self._save_selected_server_key(server_identity(last_imported_srv))
             self._refresh_server_list()
+            if is_clipboard:
+                if imported_servers_count > 0 and imported_subs_count > 0:
+                    msg = f"{trn('tray.nodes_added', imported_servers_count).format(n=imported_servers_count)} {tr('tray.sub_updated')}"
+                elif imported_servers_count > 0:
+                    msg = trn("tray.nodes_added", imported_servers_count).format(n=imported_servers_count)
+                else:
+                    msg = tr("tray.sub_updated")
+                self.notification_manager.notify(
+                    NotificationType.SUB_UPDATED,
+                    tr("dlg.success"),
+                    msg,
+                )
 
         if imported_servers_count == 0 and imported_subs_count == 0:
             err = next((get_last_fetch_error(u) for u in attempted_urls if get_last_fetch_error(u)), None)
             if err:
                 MessageBox.warning(
                     self, tr("dlg.load_failed_title"),
-                    tr("dlg.load_failed_text").format(err=err)
+                    tr("dlg.load_failed_text").format(err=err),
+                    theme=self.theme,
                 )
             else:
                 MessageBox.warning(
                     self, tr("dlg.bad_link_title"),
-                    tr("dlg.bad_link_text")
+                    tr("dlg.bad_link_text"),
+                    theme=self.theme,
                 )
-            return
+            return False
 
         if is_expired:
             MessageBox.information(
                 self, tr("dlg.expired_title"),
-                tr("dlg.expired_text"))
+                tr("dlg.expired_text"),
+                theme=self.theme,
+            )
+
+        return True
+
+    def show_add_dialog(self):
+        d = AddServerDialog(self, self.theme)
+        if d.exec() != QDialog.Accepted:
+            return
+        self.import_from_text(d.get_server_key(), is_clipboard=False)
 
     def apply_theme_styles(self, refresh: bool = True):
         app = QApplication.instance()
