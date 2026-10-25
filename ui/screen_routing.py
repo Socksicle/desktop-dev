@@ -1,8 +1,8 @@
 """Routing Screen: Per-App, Domain, and IP traffic management."""
 
-from PySide6.QtCore import Qt, Signal, Slot
+from PySide6.QtCore import Qt, Signal, Slot, QSize
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame, QSizePolicy
 )
 
 from ui.add_routing_rule_dialog import AddRoutingRuleDialog
@@ -16,6 +16,20 @@ from utils.routing_rules import (
     ACTION_DIRECT, ACTION_PROXY, ACTION_BLOCK,
     load_routing_rules, save_routing_rules
 )
+
+
+class _WrappingLabel(QLabel):
+    """A QLabel with wordWrap that does not force parent layout width expansion."""
+
+    def __init__(self, text: str = "", parent=None):
+        super().__init__(text, parent)
+        self.setWordWrap(True)
+
+    def sizeHint(self) -> QSize:
+        return QSize(50, super().sizeHint().height())
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(50, 16)
 
 
 class RoutingRuleRow(QFrame):
@@ -52,6 +66,8 @@ class RoutingRuleRow(QFrame):
 
         self.lbl_title = QLabel(rule.name or rule.value)
         self.lbl_title.setStyleSheet("font-size: 13px; font-weight: bold; color: #E6E0E9; background: transparent;")
+        self.lbl_title.setMinimumWidth(0)
+        self.lbl_title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         text_lay.addWidget(self.lbl_title)
 
         type_text = tr("routing.dlg_app_tab") if rule.target_type == RULE_TYPE_APP else (
@@ -60,6 +76,8 @@ class RoutingRuleRow(QFrame):
         sub_display = f"{type_text} • {rule.value}" if rule.name != rule.value else type_text
         self.lbl_sub = QLabel(sub_display)
         self.lbl_sub.setStyleSheet("font-size: 11px; color: #938F99; background: transparent;")
+        self.lbl_sub.setMinimumWidth(0)
+        self.lbl_sub.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         text_lay.addWidget(self.lbl_sub)
         row_lay.addLayout(text_lay, stretch=1)
 
@@ -164,13 +182,13 @@ class RoutingScreenView(QWidget):
 
         info_lay = QVBoxLayout()
         info_lay.setSpacing(2)
-        lbl_desc = QLabel(tr("routing.desc"))
+        lbl_desc = _WrappingLabel(tr("routing.desc"))
         lbl_desc.setStyleSheet("font-size: 12px; color: #938F99; background: transparent;")
-        lbl_desc.setWordWrap(True)
         info_lay.addWidget(lbl_desc)
         header_row.addLayout(info_lay, stretch=1)
 
         btn_add = QPushButton(f"+ {tr('routing.add_rule')}", self)
+        btn_add.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         btn_add.setCursor(Qt.PointingHandCursor)
         btn_add.setStyleSheet(
             "QPushButton { background: #D0BCFF; color: #381E72; border: none; "
@@ -203,10 +221,24 @@ class RoutingScreenView(QWidget):
         lay.addLayout(self.rules_container)
 
         # 4. Empty state
-        self.lbl_empty = QLabel(f"{tr('routing.empty_title')}\n{tr('routing.empty_sub')}")
-        self.lbl_empty.setAlignment(Qt.AlignCenter)
-        self.lbl_empty.setStyleSheet("font-size: 12px; color: #938F99; padding: 24px; background: transparent;")
-        lay.addWidget(self.lbl_empty)
+        self.empty_widget = QWidget(self)
+        empty_lay = QVBoxLayout(self.empty_widget)
+        empty_lay.setContentsMargins(12, 28, 12, 28)
+        empty_lay.setSpacing(6)
+        empty_lay.setAlignment(Qt.AlignCenter)
+
+        self.lbl_empty_title = _WrappingLabel(tr("routing.empty_title"), self.empty_widget)
+        self.lbl_empty_title.setAlignment(Qt.AlignCenter)
+        self.lbl_empty_title.setStyleSheet("font-size: 13px; font-weight: bold; color: #E6E0E9; background: transparent;")
+        empty_lay.addWidget(self.lbl_empty_title)
+
+        self.lbl_empty_sub = _WrappingLabel(tr("routing.empty_sub"), self.empty_widget)
+        self.lbl_empty_sub.setAlignment(Qt.AlignCenter)
+        self.lbl_empty_sub.setStyleSheet("font-size: 12px; color: #938F99; background: transparent;")
+        empty_lay.addWidget(self.lbl_empty_sub)
+
+        self.lbl_empty = self.empty_widget
+        lay.addWidget(self.empty_widget)
 
         self._update_filter_pill_styles()
 
