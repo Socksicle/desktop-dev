@@ -435,6 +435,7 @@ class SingBoxEngine(ProxyEngine):
             mux_protocol=self.mux_protocol,
             mux_max_connections=self.mux_max_connections,
             xray_port=self._xray_port,
+            routing_rules=getattr(self, "routing_rules", None),
         )
 
     def build_args(self, server):

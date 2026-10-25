@@ -159,6 +159,7 @@ class ProxyEngine(QObject):
         self.process = None
         self.local_port = DEFAULT_LOCAL_PORT
         self.is_connected = False
+        self.routing_rules: list = []
         self.current_server = None
         self.last_exit_code = None
         self._config_path: Path | None = None

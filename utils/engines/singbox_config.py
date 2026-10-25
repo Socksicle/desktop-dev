@@ -248,6 +248,7 @@ def _generate_config(
     mux_max_connections: int = MUX_MAX_CONNECTIONS_DEFAULT,
     xray_port: int | None = None,
     bypass_lan: bool = True,
+    routing_rules: list | None = None,
 ) -> dict:
     """Generate a sing-box 1.14 JSON config.
 
@@ -385,6 +386,9 @@ def _generate_config(
         rules.append({"domain": unblocked_domains, "action": "route", "outbound": "direct"})
     if bypass_lan:
         rules.append({"ip_is_private": True, "action": "route", "outbound": "direct"})
+    if routing_rules:
+        from utils.routing_rules import build_singbox_rules
+        rules.extend(build_singbox_rules(routing_rules, tun_mode=tun_mode))
     if block_udp:
         rules.append({"network": "udp", "action": "reject"})
 

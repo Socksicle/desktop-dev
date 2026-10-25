@@ -242,7 +242,8 @@ _XRAY_OUTBOUND_BUILDERS = {
 }
 
 
-def _generate_config(server, local_port, custom_dns=None, block_udp: bool = False) -> dict:
+def _generate_config(server, local_port, custom_dns=None, block_udp: bool = False,
+                     routing_rules: list | None = None) -> dict:
     """Generate xray JSON config for a single proxy server.
 
     ``block_udp`` drops internet UDP traffic via a blackhole outbound
@@ -300,6 +301,15 @@ def _generate_config(server, local_port, custom_dns=None, block_udp: bool = Fals
         cfg["dns"] = {
             "servers": [dns_server, "localhost"]
         }
+
+    if routing_rules:
+        from utils.routing_rules import build_xray_rules
+        extra_rules = build_xray_rules(routing_rules)
+        cfg["routing"]["rules"].extend(extra_rules)
+        if any(r.get("outboundTag") == "blocked" for r in extra_rules):
+            if not any(o.get("tag") == "blocked" for o in cfg["outbounds"]):
+                cfg["outbounds"].append({"tag": "blocked", "protocol": "blackhole"})
+
     return cfg
 
 
@@ -319,7 +329,8 @@ class XrayEngine(ProxyEngine):
 
     def build_config(self, server):
         return _generate_config(server, self.local_port, custom_dns=self.custom_dns,
-                                block_udp=self.block_udp)
+                                block_udp=self.block_udp,
+                                routing_rules=getattr(self, "routing_rules", None))
 
     def build_args(self, server):
         return super().build_args(server, ["run", "-c"], "xray-")

@@ -602,6 +602,15 @@ class SettingsScreen(QWidget):
         self.hub_row_connection.clicked.connect(lambda: self.open_section("connection", tr("set.hub_connection")))
         net_layout.addWidget(self.hub_row_connection)
 
+        self.hub_row_routing = HubRow(
+            "hub_routing", tr("set.hub_routing"),
+            tr("set.hub_routing_sub"),
+            self.theme, self.group_network,
+            position="middle", role="primary"
+        )
+        self.hub_row_routing.clicked.connect(lambda: self.open_section("routing", tr("set.hub_routing")))
+        net_layout.addWidget(self.hub_row_routing)
+
         self.hub_row_tunnel = HubRow(
             "hub_tunnel", tr("set.hub_tunnel"),
             tr("set.hub_tunnel_sub"),
@@ -682,6 +691,9 @@ class SettingsScreen(QWidget):
 
         self.card_connection = self._create_card(tr("set.hub_connection"))
         self.content_layout.addWidget(self.card_connection)
+
+        self.card_routing = self._create_card(tr("set.hub_routing"))
+        self.content_layout.addWidget(self.card_routing)
 
         self.card_tunnel = self._create_card(tr("set.hub_tunnel"))
         self.content_layout.addWidget(self.card_tunnel)
@@ -903,6 +915,15 @@ class SettingsScreen(QWidget):
         self.edit_custom_dns.textChanged.connect(self._on_custom_dns_changed)
         self.edit_custom_dns.setVisible(current_provider == "custom")
         conn_layout.addWidget(self.edit_custom_dns)
+
+    def _build_routing(self):
+        from ui.screen_routing import RoutingScreenView
+        routing_layout = QVBoxLayout(self.card_routing)
+        routing_layout.setContentsMargins(16, 16, 16, 16)
+        routing_layout.setSpacing(14)
+        self.routing_view = RoutingScreenView(self.settings, theme=self.theme, parent=self.card_routing)
+        self.routing_view.rulesChanged.connect(lambda r: self._emit_setting("routing_rules", r))
+        routing_layout.addWidget(self.routing_view)
 
     def _build_tunnel(self):
         tunnel_layout = QVBoxLayout(self.card_tunnel)
@@ -1368,6 +1389,7 @@ class SettingsScreen(QWidget):
         self.card_hub.show()
         self.card_appearance.hide()
         self.card_connection.hide()
+        self.card_routing.hide()
         self.card_tunnel.hide()
         self.card_ping.hide()
         self.card_subs.hide()
@@ -1385,6 +1407,7 @@ class SettingsScreen(QWidget):
         self.card_hub.hide()
         self.card_appearance.setVisible(section_name == "appearance")
         self.card_connection.setVisible(section_name == "connection")
+        self.card_routing.setVisible(section_name == "routing")
         self.card_tunnel.setVisible(section_name == "tunnel")
         self.card_ping.setVisible(section_name == "ping")
         self.card_subs.setVisible(section_name == "subs")
@@ -1744,6 +1767,14 @@ class SettingsScreen(QWidget):
         self.hub_row_connection.set_subtitle(", ".join(parts))
         self.hub_row_connection.hide_badge()
 
+        if hasattr(self, "hub_row_routing"):
+            rules = self.settings.get("routing_rules", [])
+            active_count = sum(1 for r in rules if r.get("enabled", True))
+            if active_count > 0:
+                self.hub_row_routing.set_subtitle(tr("routing.active_rules").format(count=active_count))
+            else:
+                self.hub_row_routing.set_subtitle(tr("set.hub_routing_sub"))
+
         if hasattr(self, "hub_row_notifications"):
             if not self.settings.get("notifications_enabled", True):
                 self.hub_row_notifications.set_subtitle(tr("set.notify_status_off"))
@@ -2016,7 +2047,7 @@ class SettingsScreen(QWidget):
 
         self._update_hub_live_values()
 
-        for row in [self.hub_row_appearance, self.hub_row_notifications, self.hub_row_connection, self.hub_row_tunnel, self.hub_row_ping, self.hub_row_subs, self.hub_row_system]:
+        for row in [self.hub_row_appearance, self.hub_row_notifications, self.hub_row_connection, self.hub_row_routing, self.hub_row_tunnel, self.hub_row_ping, self.hub_row_subs, self.hub_row_system]:
             row.apply_theme(theme)
 
         for group in [self.group_ping_methods, self.group_ping_display]:

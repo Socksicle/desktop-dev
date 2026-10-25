@@ -151,6 +151,8 @@ class ConnectionManager(QObject):
             self._engine.block_udp = bool(self._settings.get("block_udp", False))
         if hasattr(self._engine, "bypass_lan"):
             self._engine.bypass_lan = bool(self._settings.get("bypass_lan", True))
+        if hasattr(self._engine, "routing_rules"):
+            self._engine.routing_rules = self._settings.get("routing_rules", [])
         if hasattr(self._engine, "tls_fragment"):
             self._engine.tls_fragment = bool(self._settings.get("tls_fragment", False))
         if hasattr(self._engine, "mux_enabled"):
@@ -211,7 +213,7 @@ class ConnectionManager(QObject):
         # with it and the replacement silently falls back to defaults.
         for attr in ("custom_dns", "hy2_insecure", "block_udp", "tun_mode",
                      "bypass_lan", "tls_fragment", "mux_enabled", "mux_protocol",
-                     "mux_max_connections"):
+                     "mux_max_connections", "routing_rules"):
             if hasattr(old, attr) and hasattr(engine, attr):
                 setattr(engine, attr, getattr(old, attr))
         if hasattr(self._engine, "set_available_servers") and hasattr(self, "_available_servers"):
