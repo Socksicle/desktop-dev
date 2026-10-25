@@ -327,6 +327,7 @@ STRINGS = {
     "set.send_hwid": "שלח HWID (TwinSock key)",
     "set.send_hwid_sub": "שלח מפתח בכותרת X-hwid בעת עדכון מנויים",
     "set.language_label": "שפה",
+    "set.server_sort_label": "מיון שרתים",
     "set.port_title": "פורט מקומי SOCKS5",
     "set.port_sub": "פורט פרוקסי מקומי ב-127.0.0.1 (ייכנס לתוקף לאחר חיבור מחדש)",
     "set.logs_btn": "יומן אירועים (לוגים)",
@@ -400,6 +401,11 @@ STRINGS = {
     "opt.interval.6h": "6 שעות",
     "opt.interval.12h": "12 שעות",
     "opt.interval.24h": "24 שעות",
+    "opt.sort.default": "ברירת מחדל",
+    "opt.sort.ping": "לפי פינג",
+    "opt.sort.name": "לפי שם",
+    "opt.sort.protocol": "לפי פרוטוקול",
+    "opt.sort.country": "לפי מדינה",
     "ping.thp_help_title": "מה זה THP?",
     "ping.thp_help_text": (
         "THP (TCP Handshake Probe) היא בדיקה מהירה ומדויקת לבדיקת שרתים.\n\n"

@@ -330,6 +330,7 @@ STRINGS = {
     "set.send_hwid": "Send HWID (TwinSock key)",
     "set.send_hwid_sub": "Send key in X-hwid header when updating subscriptions",
     "set.language_label": "Language",
+    "set.server_sort_label": "Server sorting",
     "set.port_title": "Local SOCKS5 port",
     "set.port_sub": "Local 127.0.0.1 proxy port (applies after reconnect)",
     "set.logs_btn": "Event log",
@@ -403,6 +404,11 @@ STRINGS = {
     "opt.interval.6h": "6 hours",
     "opt.interval.12h": "12 hours",
     "opt.interval.24h": "24 hours",
+    "opt.sort.default": "Default",
+    "opt.sort.ping": "By ping",
+    "opt.sort.name": "By alphabet",
+    "opt.sort.protocol": "By protocol",
+    "opt.sort.country": "By country",
     "ping.thp_help_title": "What is THP?",
     "ping.thp_help_text": (
         "THP (TCP Handshake Probe) is a fast and accurate way to test servers.\n\n"

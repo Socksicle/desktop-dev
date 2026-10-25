@@ -104,3 +104,11 @@ LANGUAGE_OPTIONS: list[tuple[str, str]] = [
     ("en", "English"),
     ("zh", "中文"),
 ]
+
+SERVER_SORT_OPTIONS: list[tuple[str, str]] = [
+    ("default", "opt.sort.default"),
+    ("ping", "opt.sort.ping"),
+    ("name", "opt.sort.name"),
+    ("protocol", "opt.sort.protocol"),
+    ("country", "opt.sort.country"),
+]

@@ -230,3 +230,64 @@ def filter_servers(servers: Iterable[Any], query: ParsedSearchQuery | str) -> li
     if query.is_empty:
         return list(servers)
     return [s for s in servers if matches_server(s, query)]
+
+
+def sort_servers(servers: Iterable[Any], sort_mode: str | None) -> list[Any]:
+    """Sort *servers* according to *sort_mode*.
+
+    Supported modes:
+    - 'ping': Lowest ping first; un-pinged and unreachable sent to the bottom.
+    - 'name' / 'alphabet': Alphabetical ascending by server name (case-insensitive).
+    - 'protocol': Grouped by protocol name, secondary sort by name.
+    - 'country': Grouped by country code, secondary sort by name.
+    - 'default' / None / 'none': Keep original order.
+    """
+    mode = (sort_mode or "default").strip().lower()
+    items = list(servers)
+    if mode in ("default", "none", "", "original"):
+        return items
+
+    if mode == "ping":
+        def ping_key(s):
+            is_exp = bool(getattr(s, "is_expired", False))
+            p = getattr(s, "_last_ping", None)
+            name_val = (getattr(s, "name", "") or "").lower()
+            if not is_exp and p is not None and p >= 0:
+                # Active reachable nodes with measured latency
+                return (0, float(p), name_val)
+            elif not is_exp and p is not None and p < 0:
+                # Unreachable / timeout (-1)
+                return (1, 0.0, name_val)
+            elif not is_exp and p is None:
+                # No result yet (un-pinged)
+                return (2, 0.0, name_val)
+            else:
+                # Expired nodes
+                return (3, 0.0, name_val)
+
+        return sorted(items, key=ping_key)
+
+    if mode in ("name", "alphabet"):
+        return sorted(items, key=lambda s: (getattr(s, "name", "") or "").lower())
+
+    if mode == "protocol":
+        def proto_key(s):
+            proto_val = getattr(getattr(s, "protocol", None), "value", str(getattr(s, "protocol", "") or "")).lower()
+            name_val = (getattr(s, "name", "") or "").lower()
+            return (proto_val, name_val)
+
+        return sorted(items, key=proto_key)
+
+    if mode == "country":
+        def country_key(s):
+            code = (getattr(s, "country_code", "") or "").upper()
+            if code in ("", "UN"):
+                _, detected_code = detect_flag(getattr(s, "name", ""), getattr(s, "host", ""))
+                code = detected_code.upper()
+            name_val = (getattr(s, "name", "") or "").lower()
+            tier = 1 if code in ("", "UN") else 0
+            return (tier, code, name_val)
+
+        return sorted(items, key=country_key)
+
+    return items

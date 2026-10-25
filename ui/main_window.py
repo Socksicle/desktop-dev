@@ -30,6 +30,7 @@ from utils.connection_manager import ConnectionManager
 from utils.i18n import set_language, tr, trn
 from utils.server_manager import ServerManager
 from utils.server_model import server_identity
+from utils.server_filter import sort_servers
 from utils.subscription_manager import SubscriptionManager
 from utils.subscription_store import get_last_fetch_error
 from utils.ping import DEFAULT_PING_METHOD, DEFAULT_PING_TIMEOUT, DEFAULT_PING_CONCURRENCY
@@ -418,6 +419,8 @@ class RoundedWindow(QWidget):
             )
         elif key == "show_flags":
             self.screen_main.set_show_flags(bool(val))
+        elif key == "server_sort":
+            self._refresh_server_list()
         elif key == "engine":
             if not self.settings.get("tun_mode", False):
                 self.connection_manager.switch_engine(get_current_engine(self.settings))
@@ -715,6 +718,7 @@ class RoundedWindow(QWidget):
         """Return group cards in stable order for the server list."""
         mode = self._filter_mode
         collapsed = self.settings.get("collapsed_groups", []) or []
+        sort_mode = self.settings.get("server_sort", "default")
         groups = []
 
         if mode in (0, 2) and self.manual_servers:
@@ -725,7 +729,7 @@ class RoundedWindow(QWidget):
                 "subtitle": "",
                 "is_direct": True,
                 "collapsed": "__manual__" in collapsed,
-                "servers": list(self.manual_servers),
+                "servers": sort_servers(self.manual_servers, sort_mode),
             })
 
         if mode in (0, 1):
@@ -741,7 +745,7 @@ class RoundedWindow(QWidget):
                     "is_direct": False,
                     "is_pinned": bool(sub.get("is_pinned", False)),
                     "collapsed": name in collapsed,
-                    "servers": list(sub.get("servers", [])),
+                    "servers": sort_servers(sub.get("servers", []), sort_mode),
                 })
         return groups
 
@@ -849,6 +853,8 @@ class RoundedWindow(QWidget):
     def _on_group_ping_finished(self, key: str):
         self._pinging_keys.discard(key)
         self._set_card_pinging(key, False)
+        if self.settings.get("server_sort", "default") == "ping":
+            self._refresh_server_list()
 
     def _set_group_refresh_enabled(self, enabled: bool):
         for card in self.server_panel._group_cards:

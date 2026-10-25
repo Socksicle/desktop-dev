@@ -332,6 +332,7 @@ STRINGS = {
     "set.send_hwid": "Отправлять HWID (TwinSock key)",
     "set.send_hwid_sub": "Передавать ключ в заголовке X-hwid при запросе подписок",
     "set.language_label": "Язык",
+    "set.server_sort_label": "Сортировка серверов",
     "set.port_title": "Локальный порт SOCKS5",
     "set.port_sub": "Порт локального прокси 127.0.0.1 (применяется после переподключения)",
     "set.logs_btn": "Журнал событий (Логи)",
@@ -405,6 +406,11 @@ STRINGS = {
     "opt.interval.6h": "6 часов",
     "opt.interval.12h": "12 часов",
     "opt.interval.24h": "24 часа",
+    "opt.sort.default": "По умолчанию",
+    "opt.sort.ping": "По пингу",
+    "opt.sort.name": "По алфавиту",
+    "opt.sort.protocol": "По протоколу",
+    "opt.sort.country": "По стране",
     "ping.thp_help_title": "Что такое THP?",
     "ping.thp_help_text": (
         "THP (TCP Handshake Probe) — быстрый и точный способ проверки серверов.\n\n"

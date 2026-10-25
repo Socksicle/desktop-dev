@@ -25,6 +25,7 @@ from .settings_options import (
     PING_TIMEOUT_DEFAULT,
     PING_TIMEOUT_MAX,
     PING_TIMEOUT_MIN,
+    SERVER_SORT_OPTIONS,
     THEME_SPEC_OPTIONS,
     THEME_SWATCHES,
     USER_AGENT_OPTIONS,
@@ -534,6 +535,7 @@ class SettingsScreen(QWidget):
         self.container_update_interval = None
         self.auto_update_interval_combo = None
         self.sw_fake_hwid = None
+        self.sort_combo = None
         self.lang_combo = None
         self.lbl_lang_hint = None
         self.port_spin = None
@@ -815,6 +817,14 @@ class SettingsScreen(QWidget):
             visible=False,
         )
         self.sw_show_flags.toggled.connect(lambda s: self._emit_setting("show_flags", s))
+
+        self.sort_combo = self._add_combo_row(
+            app_layout,
+            tr("set.server_sort_label"),
+            [(val, tr(label_key)) for val, label_key in SERVER_SORT_OPTIONS],
+            self.settings.get("server_sort", "default"),
+        )
+        self.sort_combo.currentIndexChanged.connect(self._on_server_sort_changed)
 
         self.lang_combo = self._add_combo_row(
             app_layout,
@@ -1650,6 +1660,11 @@ class SettingsScreen(QWidget):
         val = self.engine_combo.itemData(idx)
         if val:
             self._emit_setting("engine", val)
+
+    def _on_server_sort_changed(self, idx: int):
+        val = self.sort_combo.itemData(idx)
+        if val:
+            self._emit_setting("server_sort", val)
 
     def _on_language_changed(self, idx: int):
         val = self.lang_combo.itemData(idx)

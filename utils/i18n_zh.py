@@ -330,6 +330,7 @@ STRINGS = {
     "set.send_hwid": "发送 HWID (TwinSock key)",
     "set.send_hwid_sub": "更新订阅时在 X-hwid 请求头中发送密钥",
     "set.language_label": "语言",
+    "set.server_sort_label": "服务器排序",
     "set.port_title": "本地 SOCKS5 端口",
     "set.port_sub": "本地 127.0.0.1 代理端口（重新连接后生效）",
     "set.logs_btn": "事件日志",
@@ -403,6 +404,11 @@ STRINGS = {
     "opt.interval.6h": "6 小时",
     "opt.interval.12h": "12 小时",
     "opt.interval.24h": "24 小时",
+    "opt.sort.default": "默认",
+    "opt.sort.ping": "按延迟",
+    "opt.sort.name": "按名称",
+    "opt.sort.protocol": "按协议",
+    "opt.sort.country": "按国家",
     "ping.thp_help_title": "什么是 THP？",
     "ping.thp_help_text": (
         "THP（TCP 握手探测）是一种快速且准确的服务器测速方式。\n\n"
