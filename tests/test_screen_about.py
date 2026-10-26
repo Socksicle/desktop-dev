@@ -42,6 +42,22 @@ def test_system_info_and_device_name_retrieval(monkeypatch):
     assert len(get_real_hwid()) > 0
 
 
+def test_app_version_does_not_probe_cwd(tmp_path, monkeypatch):
+    from utils import platform_utils
+    platform_utils.get_real_app_version.cache_clear()
+    fake_cwd = tmp_path / "foreign_project"
+    fake_cwd.mkdir()
+    (fake_cwd / "pyproject.toml").write_text('version = "99.99.99"\n', encoding="utf-8")
+    monkeypatch.chdir(fake_cwd)
+    # Ensure neither get_app_dir nor package root resolves to fake_cwd
+    monkeypatch.setattr(platform_utils, "get_app_dir", lambda: tmp_path / "nonexistent")
+    try:
+        ver = platform_utils.get_real_app_version()
+        assert ver != "99.99.99"
+    finally:
+        platform_utils.get_real_app_version.cache_clear()
+
+
 def test_screen_about_full_flow(qapp):
     theme = M3Theme(preset_key="lavender")
     settings = {"engine": "sing-box", "hwid_value": "ABCDEF1234567890"}
