@@ -90,11 +90,16 @@ jobs:
             --noinclude-unittest-mode=nofollow `
             --noinclude-qt-plugins=qml,accessible `
             --nofollow-import-to=PySide6.QtWebEngine,PySide6.QtQml,PySide6.QtQuick,PySide6.QtSql,PySide6.QtMultimedia,unittest,pydoc,tkinter `
+            --include-package=cryptography `
+            --include-package=qrcode `
+            --include-package=PIL `
+            --include-module=PIL.ImageQt `
             --windows-console-mode=disable `
             --windows-icon-from-ico=icon.ico `
             --output-dir=dist `
             --output-filename=Socksicle.exe `
             --include-data-dir=assets=assets `
+            --include-data-dir=data=data `
             --include-data-files=icon.svg=icon.svg `
             --include-data-files=icon.ico=icon.ico `
             --include-data-files=pyproject.toml=pyproject.toml `
@@ -267,9 +272,14 @@ jobs:
             --noinclude-unittest-mode=nofollow \
             --noinclude-qt-plugins=qml,accessible \
             --nofollow-import-to=PySide6.QtWebEngine,PySide6.QtQml,PySide6.QtQuick,PySide6.QtSql,PySide6.QtMultimedia,unittest,pydoc,tkinter \
+            --include-package=cryptography \
+            --include-package=qrcode \
+            --include-package=PIL \
+            --include-module=PIL.ImageQt \
             --output-dir=dist \
             --output-filename=socksicle \
             --include-data-dir=assets=assets \
+            --include-data-dir=data=data \
             --include-data-files=icon.svg=icon.svg \
             --include-data-files=pyproject.toml=pyproject.toml \
             main.py

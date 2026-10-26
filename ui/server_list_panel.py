@@ -192,13 +192,6 @@ class ServerListPanel(QWidget):
                 elif w is not None:
                     w.deleteLater()
                 else:
-                    if item is not getattr(self, "_bottom_spacer", None):
-                        if shiboken6 is not None:
-                            try:
-                                if shiboken6.isValid(item):
-                                    shiboken6.delete(item)
-                            except (RuntimeError, TypeError) as e:
-                                log.debug("Failed to delete C++ wrapper for layout item: %s", e)
                     del item
 
             pool = WidgetPool(detached_items, detached_cards)

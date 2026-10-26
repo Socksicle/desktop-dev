@@ -156,9 +156,34 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         return new_req
 
 
+def _create_ssl_context():
+    """Create TLS context with verified system CA bundle fallback on Linux."""
+    import os
+    import ssl
+    ctx = ssl.create_default_context()
+    if os.name == "posix":
+        ca_candidates = (
+            "/etc/ssl/certs/ca-certificates.crt",
+            "/etc/pki/tls/certs/ca-bundle.crt",
+            "/etc/ssl/ca-bundle.pem",
+            "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+            "/etc/ssl/cert.pem",
+        )
+        for ca_path in ca_candidates:
+            if os.path.isfile(ca_path):
+                try:
+                    ctx.load_verify_locations(cafile=ca_path)
+                    break
+                except Exception:
+                    pass
+    return ctx
+
+
 def _open_subscription_request(req, timeout=10):
     return urllib.request.build_opener(
-        _SafeRedirectHandler, _PinnedHTTPSHandler).open(req, timeout=timeout)
+        _SafeRedirectHandler,
+        _PinnedHTTPSHandler(context=_create_ssl_context())
+    ).open(req, timeout=timeout)
 
 
 def _read_limited_body(response, timeout=MAX_SUBSCRIPTION_READ_TIMEOUT):

@@ -280,6 +280,12 @@ def format_subscription_error(e: Exception) -> str:
     if isinstance(e, TimeoutError):
         return tr("sub.net_timeout")
 
+    import http.client
+    if isinstance(e, http.client.HTTPException):
+        if isinstance(e, http.client.RemoteDisconnected):
+            return tr("sub.net_refused")
+        return tr("sub.net_error").format(reason=str(e) or e.__class__.__name__)
+
     return str(e)
 
 
@@ -400,6 +406,13 @@ def parse_subscription(url, settings=None):
             _last_fetch_errors.pop(next(iter(_last_fetch_errors)), None)
         _last_fetch_errors[url] = err_msg
         return [], {"error": err_msg}
+    except Exception as e:
+        err_msg = format_subscription_error(e)
+        log.error("Unexpected subscription error for host %s: %s", _safe_url_host(url), e)
+        if len(_last_fetch_errors) >= 50:
+            _last_fetch_errors.pop(next(iter(_last_fetch_errors)), None)
+        _last_fetch_errors[url] = err_msg
+        return [], {"error": err_msg}
 
 
 def _seal_subscription(sub):
@@ -407,9 +420,17 @@ def _seal_subscription(sub):
     servers = []
     for s in d.get("servers", []):
         s_dict = s.to_dict() if hasattr(s, "to_dict") else dict(s)
-        servers.append(twinsock.seal_dict("subscriptions", s_dict, twinsock.SECRET_FIELDS))
+        try:
+            sealed_s = twinsock.seal_dict("subscriptions", s_dict, twinsock.SECRET_FIELDS)
+        except Exception as e:
+            log.warning("Failed to seal subscription server secrets: %s", e)
+            sealed_s = s_dict
+        servers.append(sealed_s)
     d["servers"] = servers
-    d["url"] = twinsock.encrypt_field("subscriptions", d.get("url", ""))
+    try:
+        d["url"] = twinsock.encrypt_field("subscriptions", d.get("url", ""))
+    except Exception as e:
+        log.warning("Failed to encrypt subscription URL: %s", e)
     return d
 
 
@@ -447,11 +468,17 @@ def load_subscriptions():
     for d in raw:
         if not isinstance(d, dict):
             continue
-        d = twinsock.unseal_dict("subscriptions", d, ("url",))
+        try:
+            d = twinsock.unseal_dict("subscriptions", d, ("url",))
+        except Exception as e:
+            log.warning("Failed to unseal subscription metadata: %s", e)
         servers = []
         for s in d.get("servers", []):
             if isinstance(s, dict):
-                s = twinsock.unseal_dict("subscriptions", s, twinsock.SECRET_FIELDS)
+                try:
+                    s = twinsock.unseal_dict("subscriptions", s, twinsock.SECRET_FIELDS)
+                except Exception as e:
+                    log.warning("Failed to unseal subscription node secrets: %s", e)
             servers.append(s)
         d["servers"] = servers
         subs.append(d)

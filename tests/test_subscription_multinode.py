@@ -406,3 +406,46 @@ def test_subscription_update_all_coalesces_save(qapp, tmp_path, monkeypatch):
     assert len(mgr.subscriptions) == 3
     for sub in mgr.subscriptions:
         assert len(sub["servers"]) == 1
+
+
+def test_http_client_exceptions_handled_gracefully(monkeypatch):
+    import http.client
+
+    def mock_broken_open(req, timeout=10):
+        raise http.client.RemoteDisconnected("Remote end closed connection without response")
+
+    monkeypatch.setattr("utils.subscription_store._open_subscription_request", mock_broken_open)
+    links, meta = sm.parse_subscription("https://example.com/broken-sub")
+    assert links == []
+    assert "error" in meta
+    assert len(meta["error"]) > 0
+
+
+def test_seal_unseal_graceful_on_token_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(sm, "get_config_dir", lambda: tmp_path)
+    # Subscription with server
+    srv = Server(name="TestNode", host="93.184.216.34", port=443, protocol=ProxyProtocol.SHADOWSOCKS, password="secret")
+    sub = {
+        "name": "ResilientSub",
+        "url": "https://example.com/resilient",
+        "servers": [srv],
+    }
+    # Seal and save
+    sm.save_subscriptions([sub])
+    loaded = sm.load_subscriptions()
+    assert len(loaded) == 1
+    assert loaded[0]["name"] == "ResilientSub"
+    assert len(loaded[0]["servers"]) == 1
+
+    # Simulate twinsock failure during unseal
+    import utils.twinsock as tw
+    orig_unseal = tw.unseal_dict
+
+    def broken_unseal(*args, **kwargs):
+        raise ValueError("Simulated cryptographic corruption")
+
+    monkeypatch.setattr(tw, "unseal_dict", broken_unseal)
+    # Should not crash, returns loaded data with fallback
+    loaded_corrupt = sm.load_subscriptions()
+    assert len(loaded_corrupt) == 1
+

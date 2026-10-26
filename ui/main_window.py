@@ -1051,19 +1051,25 @@ class RoundedWindow(QWidget):
             if single_link.startswith("http://") or single_link.startswith("https://"):
                 attempted_urls.append(single_link)
                 name = urlparse(single_link).hostname or urlparse(single_link).netloc or tr("sub.default_name")
-                if self.subscription_manager.add(
-                        name, single_link, lock_export=lock_export,
-                        expires_at=expires_at, use_remote_title=True):
-                    imported_subs_count += 1
+                try:
+                    if self.subscription_manager.add(
+                            name, single_link, lock_export=lock_export,
+                            expires_at=expires_at, use_remote_title=True):
+                        imported_subs_count += 1
+                except Exception as e:
+                    log.error("Failed to add subscription %s: %s", single_link, e)
             else:
-                srv = self.server_manager.add_from_link(
-                    single_link,
-                    lock_export=lock_export,
-                    expires_at=expires_at
-                )
-                if srv:
-                    last_imported_srv = srv
-                    imported_servers_count += 1
+                try:
+                    srv = self.server_manager.add_from_link(
+                        single_link,
+                        lock_export=lock_export,
+                        expires_at=expires_at
+                    )
+                    if srv:
+                        last_imported_srv = srv
+                        imported_servers_count += 1
+                except Exception as e:
+                    log.error("Failed to add server link %s: %s", single_link, e)
 
         if imported_subs_count > 0 or imported_servers_count > 0:
             if last_imported_srv:

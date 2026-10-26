@@ -94,6 +94,16 @@ def parse_args(argv=None):
 
 
 def main(argv=None):
+    if sys.stdout is None:
+        try:
+            sys.stdout = open(os.devnull, "w", encoding="utf-8")
+        except OSError:
+            pass
+    if sys.stderr is None:
+        try:
+            sys.stderr = open(os.devnull, "w", encoding="utf-8")
+        except OSError:
+            pass
     args = parse_args(argv)
     if args.debug:
         from utils.engines import singbox_config
