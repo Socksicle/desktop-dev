@@ -40,6 +40,10 @@ class RoutingRule:
     action: str = ACTION_DIRECT
     enabled: bool = True
 
+    def __post_init__(self):
+        if not self.id:
+            self.id = uuid.uuid4().hex[:8]
+
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
@@ -123,10 +127,15 @@ def load_routing_rules(settings: dict[str, Any]) -> list[RoutingRule]:
     """Load and deserialize routing rules from settings dict."""
     raw = settings.get("routing_rules") or []
     rules = []
+    seen_ids: set[str] = set()
     if isinstance(raw, list):
         for item in raw:
             if isinstance(item, dict):
-                rules.append(RoutingRule.from_dict(item))
+                rule = RoutingRule.from_dict(item)
+                if not rule.id or rule.id in seen_ids:
+                    rule.id = uuid.uuid4().hex[:8]
+                seen_ids.add(rule.id)
+                rules.append(rule)
     return rules
 
 

@@ -148,7 +148,7 @@ def test_settings_screen_notifications_hub_and_navigation():
     # 1. HubRow verification
     assert hasattr(screen, "hub_row_notifications")
     assert screen.hub_row_notifications.position == "middle"
-    assert screen.hub_row_notifications.role == "warning"
+    assert screen.hub_row_notifications.role == "primary"
     assert screen.hub_row_notifications.icon_name == "hub_notifications"
     assert screen.hub_row_notifications.subtitle_text == tr("set.notify_status_on")
 
@@ -234,3 +234,24 @@ def test_settings_screen_notifications_toggles_and_live_values():
     assert screen.sw_notif_killswitch.isChecked() is True
     assert screen.sw_notif_tray_minimized.isChecked() is True
     assert screen.hub_row_notifications.subtitle_text == tr("set.notify_status_on")
+
+
+def test_sub_update_failed_modal_suppression(qapp, monkeypatch):
+    from ui.main_window import RoundedWindow
+    from ui.message_box import MessageBox
+    monkeypatch.setattr("ui.main_window.RoundedWindow._ensure_backend", lambda self: True)
+    win = RoundedWindow()
+
+    msg_mock = mock.MagicMock()
+    monkeypatch.setattr(MessageBox, "warning", msg_mock)
+
+    # 1. Background failure (_refreshing_key is None): MessageBox.warning MUST NOT be called
+    win._refreshing_key = None
+    win._on_sub_update_failed("AutoSub", "https://example.com/sub", "404 Not Found")
+    assert msg_mock.call_count == 0
+
+    # 2. Manual failure (_refreshing_key is set): MessageBox.warning IS called
+    win._refreshing_key = "ManualSub"
+    win._on_sub_update_failed("ManualSub", "https://example.com/sub", "404 Not Found")
+    assert msg_mock.call_count == 1
+    assert "ManualSub" in msg_mock.call_args[0][2]

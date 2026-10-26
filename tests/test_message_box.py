@@ -175,3 +175,17 @@ def test_message_box_overlay(qapp, theme):
     dlg2.mousePressEvent(press)
     assert dlg2._result_button == MessageBox.Cancel
 
+    # 3. Duplicate overlay deduplication (does not stack identical dialogs)
+    dlg3 = MessageBox(parent=parent, title="Duplicate Title", text="Duplicate Text",
+                      buttons=MessageBox.Ok, theme=theme)
+    dlg3.show()
+    MessageBox._active_overlays.append(dlg3)
+    try:
+        # Calling warning with same title and text returns Ok and does not create another dialog
+        res = MessageBox.warning(parent, "Duplicate Title", "Duplicate Text", theme=theme)
+        assert res == MessageBox.Ok
+    finally:
+        if dlg3 in MessageBox._active_overlays:
+            MessageBox._active_overlays.remove(dlg3)
+
+

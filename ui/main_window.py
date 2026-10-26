@@ -345,6 +345,9 @@ class RoundedWindow(QWidget):
             spec=self.settings.get("theme_spec", "2021"),
         )
         end = theme_tokens(probe)
+        self._target_preset_key = probe.preset_key
+        self._target_is_amoled = probe.is_amoled
+        self._target_spec = probe.spec
         self.theme.preset_key = probe.preset_key
         self.theme.is_amoled = probe.is_amoled
         self.theme.spec = probe.spec
@@ -396,6 +399,10 @@ class RoundedWindow(QWidget):
 
     @Slot()
     def _on_theme_transition_finished(self):
+        if hasattr(self, "_target_preset_key"):
+            self.theme.preset_key = self._target_preset_key
+            self.theme.is_amoled = getattr(self, "_target_is_amoled", False)
+            self.theme.spec = getattr(self, "_target_spec", "2021")
         if self._theme_target_tokens:
             apply_theme_tokens(self.theme, self._theme_target_tokens)
             self._theme_target_tokens = {}
@@ -966,13 +973,15 @@ class RoundedWindow(QWidget):
 
     @Slot(str, str, str)
     def _on_sub_update_failed(self, sub_name, url, err_msg):
+        is_manual = self._refreshing_key is not None
         self._clear_refresh_state()
         self.notification_manager.notify_sub_error(sub_name, err_msg)
-        MessageBox.warning(
-            self,
-            tr("dlg.sub_failed_title"),
-            tr("dlg.sub_failed_text").format(sub=sub_name, err=err_msg, url=url)
-        )
+        if is_manual:
+            MessageBox.warning(
+                self,
+                tr("dlg.sub_failed_title"),
+                tr("dlg.sub_failed_text").format(sub=sub_name, err=err_msg, url=url)
+            )
 
     @Slot(bool, int)
     def _on_sub_updated(self, success, new_count):

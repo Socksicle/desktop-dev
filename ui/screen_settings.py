@@ -3,14 +3,16 @@ import logging
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QFrame, QComboBox, QSpinBox, QPushButton, QLineEdit, QSizePolicy,
-    QColorDialog, QAbstractItemView,
+    QColorDialog, QAbstractItemView, QApplication,
 )
-from PySide6.QtCore import Qt, Signal, QPointF, QSize
-from PySide6.QtGui import QPainter, QColor, QBrush, QPen, QPalette
+from PySide6.QtCore import Qt, Signal, QPointF, QSize, Property, QPropertyAnimation
+from PySide6.QtGui import QPainter, QColor, QBrush, QPen, QPalette, QPainterPath
 
 from .toggle_switch import AnimatedToggleSwitch
 from .m3_scroll_area import M3ScrollArea
 from .chevron_view import ChevronView
+from .slide_container import SlideDeck
+from .anim_utils import fluid_easing
 from .settings_options import (
     AUTO_UPDATE_INTERVAL_OPTIONS,
     DNS_OPTIONS,
@@ -453,9 +455,42 @@ class OptionCardGroup(QWidget):
 
 
 class _SettingsComboBox(QComboBox):
-    """QComboBox whose popup window is frameless and 100% transparent outside the item view."""
+    """QComboBox whose popup window is frameless with an animated M3 vector chevron."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._chevron_angle = 0.0
+        self._chevron_color = QColor("#938F99")
+        self._anim = QPropertyAnimation(self, b"chevron_angle", self)
+        self._anim.setDuration(200)
+        self._anim.setEasingCurve(fluid_easing())
+        self._anim.finished.connect(self._on_anim_finished)
+
+    def get_chevron_angle(self) -> float:
+        return self._chevron_angle
+
+    def set_chevron_angle(self, val: float):
+        self._chevron_angle = float(val)
+        self.update()
+
+    chevron_angle = Property(float, get_chevron_angle, set_chevron_angle)
+
+    def set_chevron_color(self, color):
+        self._chevron_color = QColor(color)
+        self.update()
+
+    def _on_anim_finished(self):
+        if self._chevron_angle >= 359.0:
+            self._chevron_angle = 0.0
+            self.update()
 
     def showPopup(self):
+        self._anim.stop()
+        start = self._chevron_angle if self._chevron_angle < 180.0 else 0.0
+        self._anim.setStartValue(start)
+        self._anim.setEndValue(180.0)
+        self._anim.start()
+
         view = self.view()
         popup_win = view.window()
         popup_win.setObjectName("comboPopupContainer")
@@ -473,6 +508,35 @@ class _SettingsComboBox(QComboBox):
             popup_win.layout().setContentsMargins(0, 0, 0, 0)
             popup_win.layout().setSpacing(0)
         super().showPopup()
+
+    def hidePopup(self):
+        super().hidePopup()
+        self._anim.stop()
+        start = self._chevron_angle
+        target = 360.0 if start >= 170.0 else 0.0
+        self._anim.setStartValue(start)
+        self._anim.setEndValue(target)
+        self._anim.start()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        cx = self.width() - 18.0
+        cy = self.height() / 2.0
+
+        p.save()
+        p.translate(cx, cy)
+        p.rotate(self._chevron_angle)
+        path = QPainterPath(QPointF(-4.5, -2.5))
+        path.lineTo(0.0, 2.5)
+        path.lineTo(4.5, -2.5)
+
+        pen = QPen(self._chevron_color, 2.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+        p.setPen(pen)
+        p.setBrush(Qt.NoBrush)
+        p.drawPath(path)
+        p.restore()
 
 
 class SettingsScreen(QWidget):
@@ -556,7 +620,7 @@ class SettingsScreen(QWidget):
         self.btn_back = QPushButton(self.header_widget)
         self.btn_back.setFixedSize(36, 36)
         self.btn_back.setCursor(Qt.PointingHandCursor)
-        self.btn_back.clicked.connect(self.show_hub)
+        self.btn_back.clicked.connect(lambda: self.show_hub(True))
         self.btn_back.hide()
         header_lay.addWidget(self.btn_back)
 
@@ -663,7 +727,7 @@ class SettingsScreen(QWidget):
             "hub_notifications", tr("set.hub_notifications"),
             tr("set.hub_notifications_sub"),
             self.theme, self.group_app,
-            position="middle", role="warning"
+            position="middle", role="primary"
         )
         self.hub_row_notifications.clicked.connect(lambda: self.open_section("notifications", tr("set.hub_notifications")))
         app_layout.addWidget(self.hub_row_notifications)
@@ -678,41 +742,36 @@ class SettingsScreen(QWidget):
         app_layout.addWidget(self.hub_row_system)
 
         hub_layout.addWidget(self.group_app)
+        hub_layout.addStretch(1)
 
         self._update_hub_live_values()
 
-        self.content_layout.addWidget(self.card_hub)
-
         self.card_appearance = self._create_card(tr("set.hub_appearance"))
-        self.content_layout.addWidget(self.card_appearance)
-
         self.card_notifications = self._create_card(tr("set.hub_notifications"))
-        self.content_layout.addWidget(self.card_notifications)
-
         self.card_connection = self._create_card(tr("set.hub_connection"))
-        self.content_layout.addWidget(self.card_connection)
-
         self.card_routing = self._create_card(tr("set.hub_routing"))
-        self.content_layout.addWidget(self.card_routing)
-
         self.card_tunnel = self._create_card(tr("set.hub_tunnel"))
-        self.content_layout.addWidget(self.card_tunnel)
-
         self.card_ping = self._create_card(tr("set.hub_ping"))
-        self.content_layout.addWidget(self.card_ping)
-
         self.card_subs = self._create_card(tr("set.hub_subs"))
-        self.content_layout.addWidget(self.card_subs)
-
         self.card_system = self._create_card(tr("set.hub_system"))
-        self.content_layout.addWidget(self.card_system)
 
+        self.deck = SlideDeck(content)
+        self.deck.setObjectName("settingsDeck")
+        self.deck.setStyleSheet("background: transparent; border: none;")
+        self.content_layout.addWidget(self.deck)
         self.content_layout.addStretch(1)
+
+        for card in [
+            self.card_hub, self.card_appearance, self.card_notifications,
+            self.card_connection, self.card_routing, self.card_tunnel,
+            self.card_ping, self.card_subs, self.card_system,
+        ]:
+            self.deck.add_card(card)
 
         self.scroll_area.setWidget(content)
         root_layout.addWidget(self.scroll_area)
 
-        self.show_hub()
+        self.show_hub(animated=False)
 
     def _ensure_section(self, section_name: str):
         """Build a sub-screen section on first open and theme it."""
@@ -725,14 +784,8 @@ class SettingsScreen(QWidget):
         self._built_sections.add(section_name)
         self.apply_theme(self.theme)
 
-    def _get_dynamic_swatch_colors(self, theme=None) -> list[str]:
+    def _get_dynamic_swatch_colors(self) -> list[str]:
         global _CACHED_DYNAMIC_SWATCH_COLORS
-        t = theme if (theme is not None and getattr(theme, "preset_key", "") == "dynamic") else getattr(self, "theme", None)
-        if t is not None and getattr(t, "preset_key", "") == "dynamic" and hasattr(t, "get_swatch_quadrant_colors"):
-            cols = t.get_swatch_quadrant_colors()
-            if cols and len(cols) >= 4:
-                _CACHED_DYNAMIC_SWATCH_COLORS = list(cols)
-                return cols
         if _CACHED_DYNAMIC_SWATCH_COLORS and len(_CACHED_DYNAMIC_SWATCH_COLORS) >= 4:
             return list(_CACHED_DYNAMIC_SWATCH_COLORS)
         try:
@@ -850,6 +903,7 @@ class SettingsScreen(QWidget):
         self.lbl_lang_hint.setStyleSheet("font-size: 11px; color: #938F99; background: transparent;")
         self.lbl_lang_hint.setWordWrap(True)
         app_layout.addWidget(self.lbl_lang_hint)
+        app_layout.addStretch(1)
 
     def _build_connection(self):
         conn_layout = QVBoxLayout(self.card_connection)
@@ -915,15 +969,17 @@ class SettingsScreen(QWidget):
         self.edit_custom_dns.textChanged.connect(self._on_custom_dns_changed)
         self.edit_custom_dns.setVisible(current_provider == "custom")
         conn_layout.addWidget(self.edit_custom_dns)
+        conn_layout.addStretch(1)
 
     def _build_routing(self):
         from ui.screen_routing import RoutingScreenView
+        self.card_routing.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         routing_layout = QVBoxLayout(self.card_routing)
         routing_layout.setContentsMargins(16, 16, 16, 16)
         routing_layout.setSpacing(14)
         self.routing_view = RoutingScreenView(self.settings, theme=self.theme, parent=self.card_routing)
         self.routing_view.rulesChanged.connect(lambda r: self._emit_setting("routing_rules", r))
-        routing_layout.addWidget(self.routing_view)
+        routing_layout.addWidget(self.routing_view, stretch=1)
 
     def _build_tunnel(self):
         tunnel_layout = QVBoxLayout(self.card_tunnel)
@@ -1007,6 +1063,7 @@ class SettingsScreen(QWidget):
         self.mux_settings.setVisible(
             bool(self.settings.get("mux_enabled", False)))
         tunnel_layout.addWidget(self.mux_settings)
+        tunnel_layout.addStretch(1)
 
     def _mux_max_connections(self) -> int:
         try:
@@ -1075,6 +1132,7 @@ class SettingsScreen(QWidget):
             self.settings.get("user_agent_key", "socksicle")
         )
         self.ua_combo.currentIndexChanged.connect(self._on_ua_changed)
+        subs_layout.addStretch(1)
 
     def _on_auto_update_subs_toggled(self, enabled: bool):
         if self.container_update_interval is not None:
@@ -1181,6 +1239,7 @@ class SettingsScreen(QWidget):
         self.edit_ping_url.setText(self.settings.get("ping_url", "https://connectivitycheck.gstatic.com/generate_204"))
         self.edit_ping_url.textChanged.connect(lambda u: self._emit_setting("ping_url", u.strip()))
         ping_layout.addWidget(self.edit_ping_url)
+        ping_layout.addStretch(1)
 
     def _build_notifications(self):
         notif_layout = QVBoxLayout(self.card_notifications)
@@ -1282,6 +1341,7 @@ class SettingsScreen(QWidget):
         )
 
         notif_layout.addWidget(self.notif_types_box)
+        notif_layout.addStretch(1)
 
     def _on_notif_child_toggled(self, key: str, checked: bool):
         if self._syncing_notif_switches:
@@ -1378,47 +1438,68 @@ class SettingsScreen(QWidget):
         self.btn_logs.clicked.connect(self.showLogsRequested.emit)
         self._set_logs_icon()
         sys_layout.addWidget(self.btn_logs)
+        sys_layout.addStretch(1)
 
-    def show_hub(self):
-        """Show main Settings Hub menu and hide sub-screen section cards."""
+    def _get_active_card(self) -> QWidget:
+        if self._active_section is None:
+            return self.card_hub
+        return getattr(self, f"card_{self._active_section}", self.card_hub)
+
+    def _hide_all_cards_except(self, visible_card: QWidget):
+        if hasattr(self, "deck") and self.deck is not None:
+            self.deck.show_card(visible_card)
+        else:
+            cards = [
+                self.card_hub, self.card_appearance, self.card_notifications,
+                self.card_connection, self.card_routing, self.card_tunnel,
+                self.card_ping, self.card_subs, self.card_system,
+            ]
+            for c in cards:
+                c.setVisible(c is visible_card)
+
+    def show_hub(self, animated: bool = True):
+        """Show main Settings Hub menu and slide back from sub-screen section."""
+        if not isinstance(animated, bool):
+            animated = True
+        curr_card = self._get_active_card()
         self._active_section = None
+        self._update_hub_live_values()
+        self.scroll_area.verticalScrollBar().setValue(0)
+
         self.header_widget.hide()
         self.btn_back.hide()
         self.title_label.setText(tr("nav.settings"))
-        self._update_hub_live_values()
-        self.card_hub.show()
-        self.card_appearance.hide()
-        self.card_connection.hide()
-        self.card_routing.hide()
-        self.card_tunnel.hide()
-        self.card_ping.hide()
-        self.card_subs.hide()
-        self.card_notifications.hide()
-        self.card_system.hide()
-        self.scroll_area.verticalScrollBar().setValue(0)
 
-    def open_section(self, section_name: str, title_text: str):
-        """Open a standalone sub-screen section matching Android openSettingsSection."""
+        if not hasattr(self, "deck") or self.deck is None or curr_card is self.card_hub:
+            self._hide_all_cards_except(self.card_hub)
+            return
+
+        self.deck.transition_to(curr_card, self.card_hub, forward=False, animated=animated)
+
+    def open_section(self, section_name: str, title_text: str, animated: bool = True):
+        """Open a standalone sub-screen section with smooth slide transition."""
         self._ensure_section(section_name)
+        target_card = getattr(self, f"card_{section_name}", None)
+        if not target_card:
+            return
+
+        curr_card = self._get_active_card()
         self._active_section = section_name
         self.header_widget.show()
         self.btn_back.show()
         self.title_label.setText(title_text)
-        self.card_hub.hide()
-        self.card_appearance.setVisible(section_name == "appearance")
-        self.card_connection.setVisible(section_name == "connection")
-        self.card_routing.setVisible(section_name == "routing")
-        self.card_tunnel.setVisible(section_name == "tunnel")
-        self.card_ping.setVisible(section_name == "ping")
-        self.card_subs.setVisible(section_name == "subs")
-        self.card_notifications.setVisible(section_name == "notifications")
-        self.card_system.setVisible(section_name == "system")
         self.scroll_area.verticalScrollBar().setValue(0)
+
+        if not hasattr(self, "deck") or self.deck is None or curr_card is target_card:
+            self._hide_all_cards_except(target_card)
+            return
+
+        self.deck.transition_to(curr_card, target_card, forward=True, animated=animated)
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Escape:
             if self._active_section is not None:
-                self.show_hub()
+                self.show_hub(animated=True)
                 event.accept()
                 return
         super().keyPressEvent(event)
@@ -1432,6 +1513,7 @@ class SettingsScreen(QWidget):
     def _add_toggle_row(self, parent_layout: QVBoxLayout, title: str, subtitle: str, checked: bool, visible: bool = True) -> AnimatedToggleSwitch:
         row_widget = QWidget()
         row_widget.setStyleSheet("border: none; background: transparent;")
+        row_widget.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         row = QHBoxLayout(row_widget)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(12)
@@ -1511,14 +1593,13 @@ class SettingsScreen(QWidget):
                 subcontrol-position: top right;
                 width: 32px;
                 border: none;
+                background: transparent;
             }}
-            QComboBox::down-arrow {{
-                {SettingsScreen._arrow_rule("arrow_drop_down", muted_hex)}
-                margin-right: 8px;
-            }}
-            QComboBox::down-arrow:on {{
-                {SettingsScreen._arrow_rule("arrow_drop_down", accent_hex)}
-                margin-right: 8px;
+            QComboBox::down-arrow, QComboBox::down-arrow:on {{
+                image: none;
+                width: 0px;
+                height: 0px;
+                border: none;
             }}
             #comboPopupContainer {{
                 background: transparent;
@@ -1579,6 +1660,8 @@ class SettingsScreen(QWidget):
         t = theme or self.theme
         if t:
             combo.setStyleSheet(self._combobox_stylesheet(t))
+            if hasattr(combo, "set_chevron_color"):
+                combo.set_chevron_color(getattr(t, "outline", "#938F99"))
             view = combo.view()
             popup_win = view.window()
             popup_win.setObjectName("comboPopupContainer")
@@ -1833,24 +1916,35 @@ class SettingsScreen(QWidget):
         for card in [
             getattr(self, "card_appearance", None),
             getattr(self, "card_connection", None),
+            getattr(self, "card_routing", None),
             getattr(self, "card_tunnel", None),
             getattr(self, "card_ping", None),
             getattr(self, "card_subs", None),
+            getattr(self, "card_notifications", None),
             getattr(self, "card_system", None),
         ]:
             if card is not None and card.isVisible():
                 card.setStyleSheet(fast_card_style)
 
+        for cb in self.findChildren(_SettingsComboBox):
+            if cb.isVisible():
+                self._style_combobox(cb, theme)
+
+        if hasattr(self, "card_hub") and self.card_hub.isVisible():
+            for row in [
+                self.hub_row_appearance, self.hub_row_notifications, self.hub_row_connection,
+                self.hub_row_routing, self.hub_row_tunnel, self.hub_row_ping,
+                self.hub_row_subs, self.hub_row_system
+            ]:
+                row.apply_theme(theme)
+
+        if hasattr(self, "routing_view") and self.routing_view:
+            self.routing_view.apply_theme_fast(theme)
+
         if hasattr(self, "title_label") and self.title_label:
             self.title_label.setStyleSheet(f"color: {text_hex}; font-size: 20px; font-weight: bold; background: transparent; border: none;")
         if hasattr(self, "btn_back") and self.btn_back:
             self.btn_back.setStyleSheet(f"background-color: {surface_high}; color: {text_hex}; border: none; border-radius: 18px; font-size: 18px; font-weight: bold;")
-
-        if getattr(theme, "preset_key", "") == "dynamic" and hasattr(theme, "get_swatch_quadrant_colors"):
-            fast_dyn_colors = theme.get_swatch_quadrant_colors()
-            for btn in getattr(self, "_swatches", []):
-                if btn.is_dynamic:
-                    btn.set_dynamic_colors(fast_dyn_colors)
 
     def apply_theme(self, theme):
         self.theme = theme
@@ -1878,7 +1972,9 @@ class SettingsScreen(QWidget):
         """
         for card in [
             getattr(self, "card_appearance", None),
+            getattr(self, "card_notifications", None),
             getattr(self, "card_connection", None),
+            getattr(self, "card_routing", None),
             getattr(self, "card_tunnel", None),
             getattr(self, "card_ping", None),
             getattr(self, "card_subs", None),
@@ -2061,7 +2157,15 @@ class SettingsScreen(QWidget):
         for cb in self.findChildren(QComboBox):
             self._style_combobox(cb, theme)
 
-        dyn_colors = self._get_dynamic_swatch_colors(theme)
+        if hasattr(self, "routing_view") and self.routing_view:
+            self.routing_view.apply_theme(theme)
+
+        if getattr(theme, "preset_key", "") == "dynamic" and hasattr(theme, "get_swatch_quadrant_colors"):
+            cols = theme.get_swatch_quadrant_colors()
+            if cols and len(cols) >= 4:
+                global _CACHED_DYNAMIC_SWATCH_COLORS
+                _CACHED_DYNAMIC_SWATCH_COLORS = list(cols)
+        dyn_colors = self._get_dynamic_swatch_colors()
         for btn in getattr(self, "_swatches", []):
             if btn.is_dynamic:
                 btn.set_dynamic_colors(dyn_colors)

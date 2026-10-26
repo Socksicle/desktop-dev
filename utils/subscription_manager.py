@@ -161,6 +161,10 @@ class SubscriptionManager(QObject):
         links, meta = parse_subscription(sub['url'], self._get_sub_settings())
         if not links:
             err_msg = meta.get('error') or get_last_fetch_error(sub.get('url')) or tr("sub.fetch_failed")
+            with self._lock:
+                sub['last_updated'] = time.time()
+                if persist:
+                    save_subscriptions(self._serialize_unlocked())
             self.updateFailed.emit(sub.get('name', 'Subscription'), sub.get('url', ''), err_msg)
             if emit_signal:
                 self.updated.emit(False, 0)

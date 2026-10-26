@@ -213,3 +213,234 @@ def test_settings_screen_routing_section(qapp):
     screen.open_section("routing", "Маршрутизация")
     assert not screen.card_routing.isHidden()
     assert screen.card_hub.isHidden()
+
+    # Change theme and verify propagation
+    new_theme = M3Theme(preset_key="ocean")
+    screen.apply_theme(new_theme)
+    assert screen.routing_view.theme == new_theme
+    assert screen.routing_view.filter_bar.theme == new_theme
+
+
+def test_segmented_pill_bar(qapp):
+    from ui.segmented_pill_bar import SegmentedPillBar
+    from utils.theme import M3Theme
+
+    theme = M3Theme(preset_key="coral")
+    bar = SegmentedPillBar(["Tab1", "Tab2", "Tab3"], theme=theme)
+    bar.resize(300, 34)
+
+    assert bar.current_index() == 0
+    signals = []
+    bar.currentChanged.connect(signals.append)
+
+    bar.set_current_index(1, animated=False)
+    assert bar.current_index() == 1
+    assert signals == [1]
+
+    # Theme update
+    emerald = M3Theme(preset_key="emerald")
+    bar.apply_theme(emerald)
+    assert bar._color_indicator.name().lower() == emerald.primary.lower()
+
+
+def test_routing_screen_empty_state_and_theme(qapp):
+    from ui.screen_routing import RoutingScreenView
+    from utils.theme import M3Theme
+
+    theme = M3Theme(preset_key="ocean")
+    settings = {"routing_rules": []}
+    view = RoutingScreenView(settings, theme=theme)
+
+    # Empty state should be visible when rules list is empty
+    assert not view.empty_widget.isHidden()
+    # Check that labels do not have 50px forced width constraint
+    assert view.lbl_empty_title.wordWrap() is True
+    assert view.lbl_empty_sub.wordWrap() is True
+    assert view.lbl_empty_title.sizeHint().width() > 50
+
+    # Switch filters
+    view.filter_bar.set_current_index(1, animated=False)
+    assert view._filter_type == RULE_TYPE_APP
+
+
+def test_add_routing_rule_dialog(qapp):
+    from ui.add_routing_rule_dialog import AddRoutingRuleDialog
+    from utils.theme import M3Theme
+
+    theme = M3Theme(preset_key="emerald")
+    dlg = AddRoutingRuleDialog(theme=theme)
+
+    assert dlg.tab_bar.current_index() == 0
+    assert dlg.stack.currentIndex() == 0
+
+    # Switch to Domain tab
+    dlg.tab_bar.set_current_index(1, animated=False)
+    assert dlg._current_type == RULE_TYPE_DOMAIN
+    assert dlg.stack.currentIndex() == 1
+
+    # Switch to IP tab
+    dlg.tab_bar.set_current_index(2, animated=False)
+    assert dlg._current_type == RULE_TYPE_IP
+    assert dlg.stack.currentIndex() == 2
+
+    # Verify theme applied and not hardcoded to purple
+    coral = M3Theme(preset_key="coral")
+    dlg.apply_theme(coral)
+    assert coral.primary.lower() in dlg.btn_save.styleSheet().lower()
+    # Check that Save button has explicit border-radius: 18px and height 36
+    assert "border-radius: 18px" in dlg.btn_save.styleSheet()
+    assert dlg.btn_save.height() == 36
+    # Check action title is centered
+    assert dlg.act_title.alignment() == Qt.AlignCenter
+
+
+def test_segmented_pill_bar_rapid_clicks(qapp):
+    from ui.segmented_pill_bar import SegmentedPillBar
+
+    bar = SegmentedPillBar(["A", "B", "C"])
+    events = []
+    bar.currentChanged.connect(events.append)
+
+    # First change
+    bar.set_current_index(1, animated=False)
+    assert events == [1]
+
+    # Redundant / spam calls to the same tab
+    bar.set_current_index(1, animated=True)
+    bar.set_current_index(1, animated=True)
+    bar.set_current_index(1, animated=False)
+    assert events == [1]  # No duplicate signals emitted
+
+
+def test_slide_container_sizing_and_transitions(qapp):
+    from ui.slide_container import SlideContainer
+    from PySide6.QtWidgets import QLabel, QFrame
+
+    container = SlideContainer()
+    p0 = QFrame()
+    p0.setFixedHeight(100)
+    p1 = QFrame()
+    p1.setFixedHeight(250)
+    container.addWidget(p0)
+    container.addWidget(p1)
+    container.resize(300, 100)
+    container.show()
+
+    assert container.count() == 2
+    assert container.currentIndex() == 0
+    assert container.currentWidget() == p0
+
+    # Switching index changes current widget and sizes
+    container.slide_to_index(1, animated=False)
+    assert container.currentIndex() == 1
+    assert container.currentWidget() == p1
+    assert p1.isVisible()
+    assert not p0.isVisible()
+
+    # Out of bounds and rapid switch safety
+    container.slide_to_index(-1)
+    assert container.currentIndex() == 1
+    container.slide_to_index(100)
+    assert container.currentIndex() == 1
+    container.slide_to_index(0)
+    assert container.currentIndex() == 0
+
+
+
+def test_settings_screen_card_routing_theme(qapp):
+    from ui.screen_settings import SettingsScreen
+    from utils.theme import M3Theme
+
+    theme = M3Theme(preset_key="emerald")
+    settings = {"routing_rules": []}
+    view = SettingsScreen(settings, theme=theme)
+    view.apply_theme(theme)
+
+    card_routing_css = view.card_routing.styleSheet().lower()
+    assert theme.surface_container.lower() in card_routing_css
+
+
+def test_routing_rule_auto_id_and_load_dedup():
+    # Empty ID auto-generates
+    r1 = RoutingRule("", RULE_TYPE_APP, "chrome")
+    assert bool(r1.id)
+    assert len(r1.id) >= 6
+
+    # Loading corrupted rules with empty IDs assigns distinct unique IDs
+    raw_settings = {
+        "routing_rules": [
+            {"id": "", "target_type": "domain", "value": "site1.com", "action": "proxy"},
+            {"id": "", "target_type": "domain", "value": "site2.com", "action": "direct"},
+            {"id": "duplicate_id", "target_type": "ip", "value": "1.1.1.1", "action": "block"},
+            {"id": "duplicate_id", "target_type": "ip", "value": "2.2.2.2", "action": "direct"},
+        ]
+    }
+    loaded = load_routing_rules(raw_settings)
+    assert len(loaded) == 4
+    ids = [r.id for r in loaded]
+    assert len(set(ids)) == 4
+    assert all(bool(i) for i in ids)
+
+
+def test_routing_screen_rule_deletion_isolated(qapp):
+    from ui.screen_routing import RoutingScreenView
+
+    settings = {
+        "routing_rules": [
+            {"id": "rule_a", "target_type": "app", "value": "app_a", "action": "proxy", "enabled": True},
+            {"id": "rule_b", "target_type": "app", "value": "app_b", "action": "direct", "enabled": True},
+            {"id": "rule_c", "target_type": "domain", "value": "site_c.com", "action": "block", "enabled": True},
+        ]
+    }
+    view = RoutingScreenView(settings)
+    assert len(view._rules) == 3
+
+    # Delete only rule_b
+    view._on_rule_deleted("rule_b")
+    assert len(view._rules) == 2
+    remaining_ids = [r.id for r in view._rules]
+    assert remaining_ids == ["rule_a", "rule_c"]
+
+
+def test_add_routing_rule_dialog_action_bar(qapp):
+    from ui.add_routing_rule_dialog import AddRoutingRuleDialog
+
+    dlg = AddRoutingRuleDialog()
+    assert dlg.act_bar is not None
+    assert dlg.act_bar.current_index() == 1  # Default proxy
+
+    # Switch to direct
+    dlg.act_bar.set_current_index(0, animated=False)
+    assert dlg.act_bar.current_index() == 0
+
+    # Fill domain and save
+    dlg.tab_bar.set_current_index(1, animated=False)
+    dlg.domain_edit.setText("test.example.com")
+
+    saved_rules = []
+    dlg.ruleCreated.connect(saved_rules.append)
+    dlg._on_save()
+
+    assert len(saved_rules) == 1
+    rule = saved_rules[0]
+    assert rule.action == ACTION_DIRECT
+    assert rule.value == "test.example.com"
+    assert bool(rule.id)
+
+
+def test_routing_rule_row_app_subtitle(qapp):
+    from ui.screen_routing import RoutingRuleRow
+    from utils.i18n import tr
+
+    app_rule = RoutingRule("1", RULE_TYPE_APP, "telegram-desktop", name="Telegram")
+    row = RoutingRuleRow(app_rule)
+    assert row.lbl_sub.text() == tr("routing.dlg_app_tab")
+
+    domain_rule = RoutingRule("2", RULE_TYPE_DOMAIN, "youtube.com", name="YouTube")
+    row_dom = RoutingRuleRow(domain_rule)
+    assert "•" in row_dom.lbl_sub.text()
+    assert "youtube.com" in row_dom.lbl_sub.text()
+
+
+
+

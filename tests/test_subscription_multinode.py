@@ -223,11 +223,13 @@ def test_subscription_fetch_and_manager_errors(tmp_path, monkeypatch):
     sub_mgr = SubscriptionManager()
     failed_signals = []
     sub_mgr.updateFailed.connect(lambda name, url, err: failed_signals.append((name, url, err)))
-    sub_mgr._update_worker({"name": "ZoomTx", "url": "https://zoomtx.shop:8000/sub", "servers": []}, emit_signal=True)
+    sub_dict = {"name": "ZoomTx", "url": "https://zoomtx.shop:8000/sub", "servers": []}
+    sub_mgr._update_worker(sub_dict, emit_signal=True)
     assert len(failed_signals) == 1
     assert failed_signals[0][0] == "ZoomTx"
     assert failed_signals[0][1] == "https://zoomtx.shop:8000/sub"
     assert "404" in failed_signals[0][2]
+    assert sub_dict.get("last_updated", 0) > 0
 
     # 6. HTTP 200 with zero links and no error emits updateFailed
     failed_signals.clear()

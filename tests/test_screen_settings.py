@@ -417,3 +417,83 @@ def test_subscription_section_and_user_agent_presets(monkeypatch):
     monkeypatch.setattr(pu, "is_windows", lambda: False)
     monkeypatch.setattr(pu, "is_linux", lambda: True)
     assert pu.get_socksicle_user_agent() == "socksicle/1.2.3/linux"
+
+
+def test_settings_combobox_animated_chevron():
+    from ui.screen_settings import _SettingsComboBox
+
+    combo = _SettingsComboBox()
+    combo.addItems(["A", "B", "C"])
+    assert combo.get_chevron_angle() == 0.0
+
+    # Angle setter and property
+    combo.set_chevron_angle(90.0)
+    assert combo.chevron_angle == 90.0
+
+    # Animation completion reset
+    combo.set_chevron_angle(360.0)
+    combo._on_anim_finished()
+    assert combo.get_chevron_angle() == 0.0
+
+
+def test_settings_deck_transitions_and_geometries(qapp):
+    from ui.slide_container import SlideDeck
+    from PySide6.QtWidgets import QWidget, QFrame, QVBoxLayout, QLabel
+
+    parent = QWidget()
+    parent.resize(440, 800)
+    parent.show()
+    deck = SlideDeck(parent)
+    deck.setFixedWidth(408)
+    deck.show()
+
+    c1 = QFrame(deck)
+    lay1 = QVBoxLayout(c1)
+    lay1.setContentsMargins(0, 0, 0, 0)
+    lbl1 = QLabel(c1)
+    lbl1.setFixedHeight(600)
+    lay1.addWidget(lbl1)
+
+    c2 = QFrame(deck)
+    lay2 = QVBoxLayout(c2)
+    lay2.setContentsMargins(0, 0, 0, 0)
+    lbl2 = QLabel(c2)
+    lbl2.setFixedHeight(250)
+    lay2.addWidget(lbl2)
+
+    deck.add_card(c1)
+    deck.add_card(c2)
+
+    # Initial show
+    deck.show_card(c1)
+    assert deck.height() == 600
+    assert c1.isVisible() is True
+    assert c2.isHidden() is True
+    assert c1.width() == 408
+
+    # Offscreen / non-animated transition
+    deck.transition_to(c1, c2, forward=True, animated=False)
+    assert deck.height() == 250
+    assert c1.isHidden() is True
+    assert c2.isVisible() is True
+    assert c2.pos().x() == 0
+
+    # Animated progress step checks (test direct property interpolation)
+    deck.show_card(c1)
+    deck._card_a = c1
+    deck._card_b = c2
+    deck._h_start = 600
+    deck._h_end = 250
+    deck._forward = True
+    deck.set_slide_progress(0.5)
+    assert deck.height() == int(round(600 + 0.5 * (250 - 600)))
+    assert c1.pos().x() == -204
+    assert c2.pos().x() == 204
+
+    # Rapid interruption
+    deck.transition_to(c2, c1, forward=False, animated=False)
+    assert deck.height() == 600
+    assert c1.isVisible() is True
+    assert c2.isHidden() is True
+
+

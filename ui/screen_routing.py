@@ -1,11 +1,14 @@
 """Routing Screen: Per-App, Domain, and IP traffic management."""
 
-from PySide6.QtCore import Qt, Signal, Slot, QSize
+from PySide6.QtCore import Qt, Signal, Slot, QPropertyAnimation
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame, QSizePolicy
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame,
+    QSizePolicy, QGraphicsOpacityEffect
 )
 
 from ui.add_routing_rule_dialog import AddRoutingRuleDialog
+from ui.segmented_pill_bar import SegmentedPillBar
 from ui.toggle_switch import AnimatedToggleSwitch
 from utils.i18n import tr
 from utils.icon_resolver import (
@@ -18,18 +21,11 @@ from utils.routing_rules import (
 )
 
 
-class _WrappingLabel(QLabel):
-    """A QLabel with wordWrap that does not force parent layout width expansion."""
-
-    def __init__(self, text: str = "", parent=None):
-        super().__init__(text, parent)
-        self.setWordWrap(True)
-
-    def sizeHint(self) -> QSize:
-        return QSize(50, super().sizeHint().height())
-
-    def minimumSizeHint(self) -> QSize:
-        return QSize(50, 16)
+def _color_alpha(color_val, alpha: float) -> str:
+    c = QColor(color_val)
+    if not c.isValid():
+        return f"rgba(208, 188, 255, {alpha})"
+    return f"rgba({c.red()}, {c.green()}, {c.blue()}, {alpha})"
 
 
 class RoutingRuleRow(QFrame):
@@ -44,18 +40,18 @@ class RoutingRuleRow(QFrame):
         self.rule = rule
         self.theme = theme
 
-        self.setFixedHeight(58)
-        self.setStyleSheet(
-            "RoutingRuleRow { background: rgba(255,255,255,0.035); border: none; border-radius: 12px; } "
-            "RoutingRuleRow:hover { background: rgba(255,255,255,0.06); }"
-        )
+        self.setFixedHeight(60)
+        self._setup_ui()
+        if theme:
+            self.apply_theme(theme)
 
+    def _setup_ui(self):
         row_lay = QHBoxLayout(self)
-        row_lay.setContentsMargins(10, 8, 12, 8)
+        row_lay.setContentsMargins(12, 9, 14, 9)
         row_lay.setSpacing(12)
 
         # 1. Squircle icon
-        self.icon_widget = SquircleIconWidget(size=40, radius=10, parent=self)
+        self.icon_widget = SquircleIconWidget(size=40, radius=11, parent=self)
         self._load_icon()
         row_lay.addWidget(self.icon_widget, 0, Qt.AlignVCenter)
 
@@ -64,24 +60,26 @@ class RoutingRuleRow(QFrame):
         text_lay.setSpacing(2)
         text_lay.setAlignment(Qt.AlignVCenter)
 
-        self.lbl_title = QLabel(rule.name or rule.value)
-        self.lbl_title.setStyleSheet("font-size: 13px; font-weight: bold; color: #E6E0E9; background: transparent;")
+        self.lbl_title = QLabel(self.rule.name or self.rule.value, self)
+        self.lbl_title.setStyleSheet("font-size: 13px; font-weight: bold; background: transparent;")
         self.lbl_title.setMinimumWidth(0)
         self.lbl_title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         text_lay.addWidget(self.lbl_title)
 
-        type_text = tr("routing.dlg_app_tab") if rule.target_type == RULE_TYPE_APP else (
-            tr("routing.dlg_domain_tab") if rule.target_type == RULE_TYPE_DOMAIN else tr("routing.dlg_ip_tab")
+        type_text = tr("routing.dlg_app_tab") if self.rule.target_type == RULE_TYPE_APP else (
+            tr("routing.dlg_domain_tab") if self.rule.target_type == RULE_TYPE_DOMAIN else tr("routing.dlg_ip_tab")
         )
-        sub_display = f"{type_text} • {rule.value}" if rule.name != rule.value else type_text
-        self.lbl_sub = QLabel(sub_display)
-        self.lbl_sub.setStyleSheet("font-size: 11px; color: #938F99; background: transparent;")
+        sub_display = type_text if self.rule.target_type == RULE_TYPE_APP else (
+            f"{type_text} • {self.rule.value}" if self.rule.name != self.rule.value else type_text
+        )
+        self.lbl_sub = QLabel(sub_display, self)
+        self.lbl_sub.setStyleSheet("font-size: 11px; background: transparent;")
         self.lbl_sub.setMinimumWidth(0)
         self.lbl_sub.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         text_lay.addWidget(self.lbl_sub)
         row_lay.addLayout(text_lay, stretch=1)
 
-        # 3. Action pill button (clean badge, no emoji)
+        # 3. Action pill button
         self.btn_action = QPushButton(self)
         self.btn_action.setCursor(Qt.PointingHandCursor)
         self.btn_action.setFixedHeight(28)
@@ -91,20 +89,51 @@ class RoutingRuleRow(QFrame):
 
         # 4. Toggle switch
         self.switch_enabled = AnimatedToggleSwitch(parent=self)
-        self.switch_enabled.setChecked(rule.enabled)
+        self.switch_enabled.setChecked(self.rule.enabled)
         self.switch_enabled.toggled.connect(lambda s: self.toggled.emit(self.rule.id, s))
         row_lay.addWidget(self.switch_enabled, 0, Qt.AlignVCenter)
 
         # 5. Delete button
         self.btn_delete = QPushButton("✕", self)
-        self.btn_delete.setFixedSize(26, 26)
+        self.btn_delete.setFixedSize(28, 28)
         self.btn_delete.setCursor(Qt.PointingHandCursor)
-        self.btn_delete.setStyleSheet(
-            "QPushButton { background: transparent; color: #938F99; border: none; font-size: 13px; font-weight: bold; border-radius: 13px; } "
-            "QPushButton:hover { background: rgba(242,184,181,0.18); color: #F2B8B5; }"
-        )
         self.btn_delete.clicked.connect(lambda: self.deleted.emit(self.rule.id))
         row_lay.addWidget(self.btn_delete, 0, Qt.AlignVCenter)
+
+    def apply_theme(self, theme):
+        self.theme = theme
+        if not theme:
+            return
+
+        on_surf = getattr(theme, "on_surface", "#E6E0E9")
+        on_surf_var = getattr(theme, "on_surface_variant", "#938F99")
+        outline = getattr(theme, "outline", "#938F99")
+        err = getattr(theme, "error", "#F2B8B5")
+
+        self.setStyleSheet(
+            "RoutingRuleRow { background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.04); border-radius: 16px; } "
+            "RoutingRuleRow:hover { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.08); }"
+        )
+        self.lbl_title.setStyleSheet(f"font-size: 13px; font-weight: bold; color: {on_surf}; background: transparent;")
+        self.lbl_sub.setStyleSheet(f"font-size: 11px; color: {on_surf_var}; background: transparent;")
+
+        self.btn_delete.setStyleSheet(f"""
+            QPushButton {{
+                background: transparent;
+                color: {outline};
+                border: none;
+                font-size: 13px;
+                font-weight: bold;
+                border-radius: 14px;
+            }}
+            QPushButton:hover {{
+                background: {_color_alpha(err, 0.16)};
+                color: {err};
+            }}
+        """)
+
+        self.switch_enabled.apply_theme(theme)
+        self._update_action_btn()
 
     def _load_icon(self):
         t_type = self.rule.target_type
@@ -117,7 +146,7 @@ class RoutingRuleRow(QFrame):
             self.icon_widget.set_pixmap(pm)
             resolver.faviconReady.connect(self._on_favicon_ready)
         else:
-            sq = render_squircle_pixmap(None, size=40, radius=10, fallback_text="IP", bg_color="#2E3B4E")
+            sq = render_squircle_pixmap(None, size=40, radius=11, fallback_text="IP", bg_color="#2E3B4E")
             self.icon_widget.set_pixmap(sq)
 
     @Slot(str, object)
@@ -139,19 +168,24 @@ class RoutingRuleRow(QFrame):
 
     def _update_action_btn(self):
         act = self.rule.action
+        theme = self.theme
+        pri = getattr(theme, "primary", "#D0BCFF") if theme else "#D0BCFF"
+        suc = getattr(theme, "success", "#81C784") if theme else "#81C784"
+        err = getattr(theme, "error", "#F2B8B5") if theme else "#F2B8B5"
+
         if act == ACTION_DIRECT:
             text = tr("routing.action_direct")
-            style = "background: rgba(129,199,132,0.18); color: #81C784;"
+            style = f"background: rgba(129,199,132,0.18); color: {suc};"
         elif act == ACTION_PROXY:
             text = tr("routing.action_proxy")
-            style = "background: rgba(208,188,255,0.18); color: #D0BCFF;"
+            style = f"background: {_color_alpha(pri, 0.18)}; color: {pri};"
         else:
             text = tr("routing.action_block")
-            style = "background: rgba(242,184,181,0.18); color: #F2B8B5;"
+            style = f"background: {_color_alpha(err, 0.18)}; color: {err};"
 
         self.btn_action.setText(text)
         self.btn_action.setStyleSheet(
-            f"QPushButton {{ {style} border: none; font-size: 11px; font-weight: bold; padding: 4px 10px; border-radius: 7px; }}"
+            f"QPushButton {{ {style} border: none; font-size: 11px; font-weight: bold; padding: 4px 12px; border-radius: 10px; }}"
         )
 
 
@@ -163,108 +197,139 @@ class RoutingScreenView(QWidget):
     def __init__(self, settings: dict, theme=None, parent=None):
         super().__init__(parent)
         self.settings = settings
+        if theme is None:
+            from utils.theme import M3Theme
+            theme = getattr(parent, "theme", None) or M3Theme()
         self.theme = theme
 
         self._rules: list[RoutingRule] = load_routing_rules(self.settings)
         self._filter_type: str | None = None
 
         self._setup_ui()
-        self._rebuild_list()
+        self.apply_theme(self.theme)
+        self._rebuild_list(animate=False)
 
     def _setup_ui(self):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(12)
+        lay.setSpacing(14)
 
         # 1. Top action header
         header_row = QHBoxLayout()
-        header_row.setSpacing(10)
+        header_row.setSpacing(12)
 
-        info_lay = QVBoxLayout()
-        info_lay.setSpacing(2)
-        lbl_desc = _WrappingLabel(tr("routing.desc"))
-        lbl_desc.setStyleSheet("font-size: 12px; color: #938F99; background: transparent;")
-        info_lay.addWidget(lbl_desc)
-        header_row.addLayout(info_lay, stretch=1)
+        self.lbl_desc = QLabel(tr("routing.desc"), self)
+        self.lbl_desc.setWordWrap(True)
+        self.lbl_desc.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        header_row.addWidget(self.lbl_desc, stretch=1)
 
-        btn_add = QPushButton(f"+ {tr('routing.add_rule')}", self)
-        btn_add.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        btn_add.setCursor(Qt.PointingHandCursor)
-        btn_add.setStyleSheet(
-            "QPushButton { background: #D0BCFF; color: #381E72; border: none; "
-            "padding: 7px 14px; font-size: 12px; font-weight: bold; border-radius: 9px; } "
-            "QPushButton:hover { background: #EADDFF; }"
-        )
-        btn_add.clicked.connect(self._open_add_dialog)
-        header_row.addWidget(btn_add)
+        self.btn_add = QPushButton(f"+ {tr('routing.add_rule')}", self)
+        self.btn_add.setFixedHeight(34)
+        self.btn_add.setCursor(Qt.PointingHandCursor)
+        self.btn_add.clicked.connect(self._open_add_dialog)
+        header_row.addWidget(self.btn_add)
         lay.addLayout(header_row)
 
-        # 2. Filter pill row (no overflow, search removed)
+        # 2. Animated Segmented Pill Filter Bar (centered)
         filter_row = QHBoxLayout()
-        filter_row.setSpacing(6)
+        filter_row.setSpacing(0)
+        filter_row.addStretch(1)
 
-        self._btn_all = self._make_pill_btn(tr("routing.tab_all"), None)
-        self._btn_apps = self._make_pill_btn(tr("routing.tab_apps"), RULE_TYPE_APP)
-        self._btn_domains = self._make_pill_btn(tr("routing.tab_domains"), RULE_TYPE_DOMAIN)
-        self._btn_ips = self._make_pill_btn(tr("routing.tab_ips"), RULE_TYPE_IP)
-
-        filter_row.addWidget(self._btn_all)
-        filter_row.addWidget(self._btn_apps)
-        filter_row.addWidget(self._btn_domains)
-        filter_row.addWidget(self._btn_ips)
-        filter_row.addStretch()
+        self.filter_bar = SegmentedPillBar(
+            [tr("routing.tab_all"), tr("routing.tab_apps"), tr("routing.tab_domains"), tr("routing.tab_ips")],
+            theme=self.theme,
+            parent=self,
+        )
+        self.filter_bar.setFixedWidth(340)
+        self.filter_bar.setFixedHeight(34)
+        self.filter_bar.currentChanged.connect(self._on_filter_tab_changed)
+        filter_row.addWidget(self.filter_bar)
+        filter_row.addStretch(1)
         lay.addLayout(filter_row)
 
-        # 3. Rules container
-        self.rules_container = QVBoxLayout()
+        # 3. Rules container with smooth fade transition
+        self.rules_container_widget = QWidget(self)
+        self.rules_opacity_effect = QGraphicsOpacityEffect(self.rules_container_widget)
+        self.rules_container_widget.setGraphicsEffect(self.rules_opacity_effect)
+        self.rules_container = QVBoxLayout(self.rules_container_widget)
+        self.rules_container.setContentsMargins(0, 0, 0, 0)
         self.rules_container.setSpacing(8)
-        lay.addLayout(self.rules_container)
+        lay.addWidget(self.rules_container_widget)
 
-        # 4. Empty state
+        self._fade_anim = QPropertyAnimation(self.rules_opacity_effect, b"opacity")
+        self._fade_anim.setDuration(160)
+
+        # 4. Empty state (compact, centered)
         self.empty_widget = QWidget(self)
+        self.empty_widget.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         empty_lay = QVBoxLayout(self.empty_widget)
-        empty_lay.setContentsMargins(12, 28, 12, 28)
+        empty_lay.setContentsMargins(16, 20, 16, 20)
         empty_lay.setSpacing(6)
-        empty_lay.setAlignment(Qt.AlignCenter)
+        empty_lay.addStretch(1)
 
-        self.lbl_empty_title = _WrappingLabel(tr("routing.empty_title"), self.empty_widget)
+        self.lbl_empty_title = QLabel(tr("routing.empty_title"), self.empty_widget)
         self.lbl_empty_title.setAlignment(Qt.AlignCenter)
-        self.lbl_empty_title.setStyleSheet("font-size: 13px; font-weight: bold; color: #E6E0E9; background: transparent;")
+        self.lbl_empty_title.setWordWrap(True)
         empty_lay.addWidget(self.lbl_empty_title)
 
-        self.lbl_empty_sub = _WrappingLabel(tr("routing.empty_sub"), self.empty_widget)
+        self.lbl_empty_sub = QLabel(tr("routing.empty_sub"), self.empty_widget)
         self.lbl_empty_sub.setAlignment(Qt.AlignCenter)
-        self.lbl_empty_sub.setStyleSheet("font-size: 12px; color: #938F99; background: transparent;")
+        self.lbl_empty_sub.setWordWrap(True)
+        self.lbl_empty_sub.setMinimumHeight(40)
         empty_lay.addWidget(self.lbl_empty_sub)
+        empty_lay.addStretch(1)
 
-        self.lbl_empty = self.empty_widget
         lay.addWidget(self.empty_widget)
 
-        self._update_filter_pill_styles()
+    def apply_theme(self, theme):
+        self.theme = theme
+        if not theme:
+            return
 
-    def _make_pill_btn(self, label: str, t_type: str | None) -> QPushButton:
-        btn = QPushButton(label, self)
-        btn.setCursor(Qt.PointingHandCursor)
-        btn.clicked.connect(lambda: self._set_type_filter(t_type))
-        return btn
+        pri = getattr(theme, "primary", "#D0BCFF")
+        on_pri = getattr(theme, "on_primary", "#381E72")
+        on_surf = getattr(theme, "on_surface", "#E6E0E9")
+        on_surf_var = getattr(theme, "on_surface_variant", "#938F99")
+        surface = getattr(theme, "surface", "#141218")
 
-    def _set_type_filter(self, t_type: str | None):
-        self._filter_type = t_type
-        self._update_filter_pill_styles()
-        self._rebuild_list()
+        self.lbl_desc.setStyleSheet(f"font-size: 12.5px; color: {on_surf_var}; background: transparent; line-height: 1.3;")
 
-    def _update_filter_pill_styles(self):
-        for btn, t in ((self._btn_all, None), (self._btn_apps, RULE_TYPE_APP),
-                       (self._btn_domains, RULE_TYPE_DOMAIN), (self._btn_ips, RULE_TYPE_IP)):
-            is_active = (t == self._filter_type)
-            bg = "#4F378B" if is_active else "rgba(255,255,255,0.06)"
-            color = "#FFFFFF" if is_active else "#938F99"
-            btn.setStyleSheet(
-                f"QPushButton {{ background: {bg}; color: {color}; border: none; "
-                f"padding: 6px 12px; font-size: 12px; font-weight: bold; border-radius: 7px; }}"
-            )
+        self.btn_add.setStyleSheet(f"""
+            QPushButton {{
+                background-color: {pri};
+                color: {on_pri};
+                border: none;
+                padding: 0px 18px;
+                font-size: 12.5px;
+                font-weight: 600;
+                border-radius: 17px;
+            }}
+            QPushButton:hover {{
+                background-color: {on_surf_var};
+                color: {surface};
+            }}
+        """)
 
-    def _rebuild_list(self):
+        self.filter_bar.apply_theme(theme)
+
+        self.lbl_empty_title.setStyleSheet(f"font-size: 14px; font-weight: bold; color: {on_surf}; background: transparent;")
+        self.lbl_empty_sub.setStyleSheet(f"font-size: 12.5px; color: {on_surf_var}; background: transparent; line-height: 1.3;")
+
+        for i in range(self.rules_container.count()):
+            item = self.rules_container.itemAt(i)
+            w = item.widget() if item else None
+            if isinstance(w, RoutingRuleRow):
+                w.apply_theme(theme)
+
+    def apply_theme_fast(self, theme):
+        self.apply_theme(theme)
+
+    def _on_filter_tab_changed(self, idx: int):
+        type_map = [None, RULE_TYPE_APP, RULE_TYPE_DOMAIN, RULE_TYPE_IP]
+        self._filter_type = type_map[idx]
+        self._rebuild_list(animate=True)
+
+    def _rebuild_list(self, animate: bool = False):
         while self.rules_container.count():
             item = self.rules_container.takeAt(0)
             w = item.widget()
@@ -276,24 +341,35 @@ class RoutingScreenView(QWidget):
             if self._filter_type is None or r.target_type == self._filter_type
         ]
 
-        self.lbl_empty.setVisible(len(filtered) == 0)
+        self.empty_widget.setVisible(len(filtered) == 0)
+        self.rules_container_widget.setVisible(len(filtered) > 0)
 
         for rule in filtered:
-            row = RoutingRuleRow(rule, theme=self.theme, parent=self)
+            row = RoutingRuleRow(rule, theme=self.theme, parent=self.rules_container_widget)
             row.actionChanged.connect(self._on_rule_action_changed)
             row.toggled.connect(self._on_rule_toggled)
             row.deleted.connect(self._on_rule_deleted)
             self.rules_container.addWidget(row)
 
+        if animate and self.isVisible() and len(filtered) > 0:
+            self._fade_anim.stop()
+            self._fade_anim.setStartValue(0.3)
+            self._fade_anim.setEndValue(1.0)
+            self._fade_anim.start()
+        else:
+            self.rules_opacity_effect.setOpacity(1.0)
+
     def _open_add_dialog(self):
-        dlg = AddRoutingRuleDialog(parent=self.window(), theme=self.theme)
+        from utils.window_utils import find_overlay_target
+        target = find_overlay_target(self.window()) or self.window()
+        dlg = AddRoutingRuleDialog(parent=target, theme=self.theme)
         dlg.ruleCreated.connect(self._on_rule_created)
         dlg.show()
 
     def _on_rule_created(self, rule: RoutingRule):
         self._rules.insert(0, rule)
         self._save_and_emit()
-        self._rebuild_list()
+        self._rebuild_list(animate=False)
 
     def _on_rule_action_changed(self, rule_id: str, new_action: str):
         for r in self._rules:
@@ -310,11 +386,12 @@ class RoutingScreenView(QWidget):
         self._save_and_emit()
 
     def _on_rule_deleted(self, rule_id: str):
+        if not rule_id:
+            return
         self._rules = [r for r in self._rules if r.id != rule_id]
         self._save_and_emit()
-        self._rebuild_list()
+        self._rebuild_list(animate=False)
 
     def _save_and_emit(self):
         save_routing_rules(self.settings, self._rules)
-        serialized = [r.to_dict() for r in self._rules]
-        self.rulesChanged.emit(serialized)
+        self.rulesChanged.emit([r.to_dict() for r in self._rules])
