@@ -260,6 +260,19 @@ def test_autostart_lifecycle_cross_platform(tmp_path):
         assert startup_utils.set_autostart(False) is True
         assert startup_utils.is_autostart_enabled() is False
 
+    # 1b. AppImage autostart resolution
+    fake_appimage = tmp_path / "Socksicle.AppImage"
+    fake_appimage.write_text("mock-appimage")
+    with mock.patch.object(startup_utils, "is_linux", return_value=True), \
+         mock.patch.object(startup_utils, "is_windows", return_value=False), \
+         mock.patch.object(startup_utils, "get_autostart_desktop_path", return_value=desktop_file), \
+         mock.patch.dict(os.environ, {"APPIMAGE": str(fake_appimage)}):
+        assert startup_utils.set_autostart(True, app_path="/tmp/.mount_123/usr/bin/socksicle") is True
+        content = desktop_file.read_text(encoding="utf-8")
+        assert str(fake_appimage) in content
+        assert "/tmp/.mount_" not in content
+        startup_utils.set_autostart(False)
+
     # 2. Windows registry autostart lifecycle
     mock_winreg = mock.MagicMock()
     mock_key = mock.MagicMock()

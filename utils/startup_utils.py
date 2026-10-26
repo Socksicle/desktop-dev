@@ -679,13 +679,18 @@ def set_autostart(enable: bool, app_path: str | None = None) -> bool:
         path = get_autostart_desktop_path()
         try:
             if enable:
-                if app_path:
-                    exec_cmd = app_path if "--minimized" in app_path else f"{app_path} --minimized"
+                appimage = os.environ.get("APPIMAGE")
+                if appimage and Path(appimage).is_file():
+                    exec_target = f'"{appimage}"'
+                elif app_path and "/tmp/.mount_" not in str(app_path):
+                    exec_target = str(app_path)
                 elif is_frozen():
-                    exec_cmd = f"{sys.executable} --minimized"
+                    exec_target = f'"{sys.executable}"'
                 else:
                     main_script = Path(sys.argv[0]).resolve()
-                    exec_cmd = f"{sys.executable} {main_script} --minimized"
+                    exec_target = f'"{sys.executable}" "{main_script}"'
+
+                exec_cmd = exec_target if "--minimized" in exec_target else f"{exec_target} --minimized"
 
                 path.parent.mkdir(parents=True, exist_ok=True)
                 desktop_entry = (
