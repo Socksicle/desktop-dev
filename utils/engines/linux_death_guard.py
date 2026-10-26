@@ -8,6 +8,7 @@ are terminated if the parent crashes or exits unexpectedly.
 """
 import logging
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -80,6 +81,35 @@ class LinuxDeathGuard:
             self.proc = None
 
 
+def _resolve_guard_cmd(pid: int) -> list[str]:
+    """Resolve command line for the death guard process.
+
+    In a Nuitka compiled binary, sys.executable is the compiled application,
+    which does not accept Python's -c flag. Use a system Python interpreter,
+    falling back to /bin/sh if Python is unavailable.
+    """
+    python_bin = None
+    exe_name = os.path.basename(sys.executable).lower()
+    if (exe_name.startswith("python") or exe_name.startswith("pytest")) and not hasattr(sys, "__compiled__"):
+        python_bin = sys.executable
+    else:
+        python_bin = shutil.which("python3") or shutil.which("python")
+
+    if python_bin:
+        return [python_bin, "-u", "-c", _GUARD_SCRIPT, str(pid)]
+
+    sh_bin = shutil.which("sh") or "/bin/sh"
+    sh_script = (
+        'TARGET="$1"\n'
+        'if [ -z "$TARGET" ] || [ "$TARGET" -le 1 ] 2>/dev/null; then exit 0; fi\n'
+        'cat >/dev/null\n'
+        'kill -TERM "$TARGET" 2>/dev/null\n'
+        'sleep 0.5 2>/dev/null || sleep 1 2>/dev/null\n'
+        'kill -KILL "$TARGET" 2>/dev/null\n'
+    )
+    return [sh_bin, "-c", sh_script, "sh", str(pid)]
+
+
 def start_linux_death_guard(proc: Any) -> LinuxDeathGuard | None:
     """Start a death guard for proc on Linux.
 
@@ -97,11 +127,7 @@ def start_linux_death_guard(proc: Any) -> LinuxDeathGuard | None:
         os.set_inheritable(r_fd, True)
         os.set_inheritable(w_fd, False)
 
-        cmd = [
-            sys.executable, "-u", "-c",
-            _GUARD_SCRIPT,
-            str(pid),
-        ]
+        cmd = _resolve_guard_cmd(pid)
         guard_proc = subprocess.Popen(
             cmd,
             stdin=r_fd,
