@@ -79,6 +79,32 @@ jobs:
           Remove-Item singbox.zip, wintun.zip, xray.zip -Force -ErrorAction SilentlyContinue
           Remove-Item temp_sb, temp_wintun, temp_xray -Recurse -Force -ErrorAction SilentlyContinue
 
+      - name: Resolve Version
+        id: get_version
+        shell: pwsh
+        run: |
+          $ver = ""
+          if ($env:GITHUB_REF -like "refs/tags/v*") {
+            $ver = $env:GITHUB_REF_NAME.TrimStart('v')
+          } elseif ($env:GITHUB_REF -like "refs/tags/*") {
+            $ver = $env:GITHUB_REF_NAME
+          } else {
+            $match = Select-String -Path "pyproject.toml" -Pattern 'version\s*=\s*"([^"]+)"'
+            if ($match) {
+              $ver = $match.Matches.Groups[1].Value
+            } else {
+              $ver = "0.1.1"
+            }
+          }
+          Write-Host "Resolved application version: $ver"
+          "VERSION=$ver" >> $env:GITHUB_ENV
+          "version=$ver" >> $env:GITHUB_OUTPUT
+
+          # Sync pyproject.toml before compilation so Nuitka bundles the resolved version
+          $content = Get-Content -Raw -Path "pyproject.toml"
+          $content = [regex]::Replace($content, 'version\s*=\s*"[^"]+"', "version = `"$ver`"")
+          Set-Content -Path "pyproject.toml" -Value $content -Encoding utf8
+
       - name: Compile with Nuitka (Native C++)
         shell: pwsh
         run: |
@@ -106,42 +132,31 @@ jobs:
             main.py
 
           if (Test-Path "dist/main.dist") {
+            if (Test-Path "dist/Socksicle.dist") { Remove-Item -Recurse -Force "dist/Socksicle.dist" }
             Move-Item -Path "dist/main.dist" -Destination "dist/Socksicle.dist" -Force
           }
-
-      - name: Resolve Version
-        id: get_version
-        shell: pwsh
-        run: |
-          $ver = ""
-          if ($env:GITHUB_REF -like "refs/tags/v*") {
-            $ver = $env:GITHUB_REF_NAME.TrimStart('v')
-          } elseif ($env:GITHUB_REF -like "refs/tags/*") {
-            $ver = $env:GITHUB_REF_NAME
-          } else {
-            $match = Select-String -Path "pyproject.toml" -Pattern 'version\s*=\s*"([^"]+)"'
-            if ($match) {
-              $ver = $match.Matches.Groups[1].Value
-            } else {
-              $ver = "0.1.1"
-            }
-          }
-          Write-Host "Resolved application version: $ver"
-          "VERSION=$ver" >> $env:GITHUB_ENV
 
       - name: Package Windows Distributions
         shell: pwsh
         run: |
+          function Package-PortableZip($sourceDir, $zipName) {
+            $stageDir = "dist/stage/Socksicle"
+            New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+            Copy-Item -Path "$sourceDir/*" -Destination $stageDir -Recurse -Force
+            Compress-Archive -Path "dist/stage/Socksicle" -DestinationPath $zipName -Force
+            Remove-Item -Recurse -Force "dist/stage"
+          }
+
           # 1. Coreless variant (no cores bundled)
           New-Item -ItemType Directory -Force -Path dist/variants/coreless
           Copy-Item -Path "dist/Socksicle.dist/*" -Destination "dist/variants/coreless" -Recurse -Force
-          Compress-Archive -Path dist/variants/coreless/* -DestinationPath "Socksicle-$env:VERSION-Windows-Portable-Coreless-x64.zip"
+          Package-PortableZip "dist/variants/coreless" "Socksicle-$env:VERSION-Windows-Portable-Coreless-x64.zip"
 
           # 2. Default variant (sing-box + wintun)
           New-Item -ItemType Directory -Force -Path dist/variants/default/bin/singbox
           Copy-Item -Path "dist/Socksicle.dist/*" -Destination "dist/variants/default" -Recurse -Force
           Copy-Item -Path "temp_cores/singbox/*" -Destination "dist/variants/default/bin/singbox" -Recurse -Force
-          Compress-Archive -Path dist/variants/default/* -DestinationPath "Socksicle-$env:VERSION-Windows-Portable-x64.zip"
+          Package-PortableZip "dist/variants/default" "Socksicle-$env:VERSION-Windows-Portable-x64.zip"
 
           # 3. With-Xray variant (sing-box + wintun + xray)
           New-Item -ItemType Directory -Force -Path dist/variants/with-xray/bin/singbox
@@ -149,7 +164,7 @@ jobs:
           Copy-Item -Path "dist/Socksicle.dist/*" -Destination "dist/variants/with-xray" -Recurse -Force
           Copy-Item -Path "temp_cores/singbox/*" -Destination "dist/variants/with-xray/bin/singbox" -Recurse -Force
           Copy-Item -Path "temp_cores/xray/*" -Destination "dist/variants/with-xray/bin/xray" -Recurse -Force
-          Compress-Archive -Path dist/variants/with-xray/* -DestinationPath "Socksicle-$env:VERSION-Windows-Portable-With-Xray-x64.zip"
+          Package-PortableZip "dist/variants/with-xray" "Socksicle-$env:VERSION-Windows-Portable-With-Xray-x64.zip"
 
       - name: Install Inno Setup
         shell: pwsh
@@ -261,6 +276,7 @@ jobs:
           fi
           echo "Resolved version: $VER"
           echo "VERSION=$VER" >> $GITHUB_ENV
+          python -c "import re; c=open('pyproject.toml').read(); open('pyproject.toml','w').write(re.sub(r'version\s*=\s*[\"\\\'][^\"\\\']+[\"\\\']', f'version = \"$VER\"', c, count=1))"
 
       - name: Compile with Nuitka (Native C++)
         run: |
@@ -325,8 +341,15 @@ jobs:
             fi
 
             # AppRun entrypoint
-            printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexec "$HERE/usr/bin/socksicle" "$@"\n' > AppDir/AppRun
+            cat <<'EOF' > AppDir/AppRun
+#!/bin/sh
+HERE="$(dirname "$(readlink -f "$0")")"
+export APPDIR="$HERE"
+export PATH="$HERE/usr/bin:$HERE/usr/bin/bin/singbox:$HERE/usr/bin/bin/xray:$PATH"
+exec "$HERE/usr/bin/socksicle" "$@"
+EOF
             chmod +x AppDir/AppRun
+            cp icon.svg AppDir/.DirIcon
 
             # Desktop entry
             printf '[Desktop Entry]\nName=Socksicle\nExec=socksicle\nIcon=socksicle\nType=Application\nCategories=Network;Security;X-Proxy;\nComment=Cross-platform proxy client with Material 3 UI\nTerminal=false\n' > AppDir/socksicle.desktop
@@ -360,6 +383,10 @@ jobs:
 
           rm -rf squashfs-root AppDir temp_cores
 
+      - name: Generate Checksums
+        run: |
+          sha256sum Socksicle-*.AppImage Socksicle-*.tar.xz > SHA256SUMS
+
       - name: Upload Artifacts to GitHub Action Run
         uses: actions/upload-artifact@v7
         with:
@@ -367,6 +394,7 @@ jobs:
           path: |
             Socksicle-*.AppImage
             Socksicle-*.tar.xz
+            SHA256SUMS
 
       - name: Publish Linux Artifacts to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
@@ -375,3 +403,4 @@ jobs:
           files: |
             Socksicle-*.AppImage
             Socksicle-*.tar.xz
+            SHA256SUMS
