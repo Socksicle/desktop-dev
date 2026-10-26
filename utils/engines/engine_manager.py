@@ -80,6 +80,11 @@ def resolve_engine_for_server(server, settings: dict) -> EngineType:
     if transport_val in ("xhttp", "splithttp", "kcp"):
         return EngineType.XRAY
 
+    # Protocols with pinned peer cert SHA-256 are natively verified by Xray tlsSettings;
+    # sing-box 1.14 cannot verify peer cert hash without an explicit certificate file.
+    if getattr(server, "pinned_peer_cert_sha256", None) and proto_val in ("vless", "vmess"):
+        return EngineType.XRAY
+
     if engine_key in ("sing-box", "xray"):
         return EngineType(engine_key)
 

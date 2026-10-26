@@ -96,6 +96,10 @@ class ResolveEngineRoutingTest(unittest.TestCase):
             self.assertEqual(em.resolve_engine_for_server(srv, {"engine": "auto"}), EngineType.XRAY)
             self.assertEqual(em.resolve_engine_for_server(srv, {"engine": "sing-box"}), EngineType.XRAY)
 
+        # Nodes with pinned peer cert sha256 route to Xray in auto mode
+        srv_pinned = Server(protocol=ProxyProtocol.VLESS, transport="tcp", pinned_peer_cert_sha256="aa:bb:cc")
+        self.assertEqual(em.resolve_engine_for_server(srv_pinned, {"engine": "auto"}), EngineType.XRAY)
+
     def test_tun_mode_and_preferences(self):
         srv = Server(protocol=ProxyProtocol.VLESS, transport="tcp")
         # TUN mode forces sing-box even when xray is selected
