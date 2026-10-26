@@ -75,6 +75,22 @@ def test_platform_admin_and_elevation():
             popen.assert_not_called()
             exit_unused.assert_not_called()
 
+        # Case 3d: AppImage elevation uses host APPIMAGE path and safe cwd
+        fake_appimage = "/home/user/Applications/Socksicle.AppImage"
+        with mock.patch("shutil.which", return_value="/usr/bin/pkexec"), \
+             mock.patch("subprocess.Popen") as popen, \
+             mock.patch.dict(os.environ, {"APPIMAGE": fake_appimage}), \
+             mock.patch("pathlib.Path.is_file", return_value=True), \
+             mock.patch.object(platform_utils.sys, "argv", argv), \
+             mock.patch.object(platform_utils.sys, "executable", "/tmp/.mount_abc123/usr/bin/socksicle"), \
+             mock.patch.object(platform_utils.sys, "exit", exit_mock):
+            with pytest.raises(SystemExit):
+                platform_utils.elevate_restart()
+            popen.assert_called_once_with(
+                ["pkexec", fake_appimage, "--flag", "--restarted"],
+                cwd="/home/user/Applications",
+            )
+
     # 4. Windows elevate_restart: script mode and frozen mode
     with mock.patch("utils.platform_utils.sys.platform", "win32"), \
          mock.patch("utils.platform_utils.is_windows", return_value=True):

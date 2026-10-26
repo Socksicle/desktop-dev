@@ -196,16 +196,23 @@ def elevate_restart() -> bool:
 
     if is_linux():
         import shutil
-        if is_frozen():
+        appimage = os.environ.get("APPIMAGE")
+        app_dir = get_app_dir()
+        if appimage and Path(appimage).is_file():
+            launcher_args = [appimage, *args_list]
+            restart_cwd = str(Path(appimage).parent)
+        elif is_frozen():
             launcher_args = [sys.executable, *args_list]
+            restart_cwd = str(Path.home()) if "/tmp/.mount_" in str(app_dir) else str(app_dir)
         else:
             launcher_args = [sys.executable, sys.argv[0], *args_list]
+            restart_cwd = str(app_dir)
 
         for launcher in ("pkexec", "sudo"):
             if shutil.which(launcher) is None:
                 continue
             try:
-                subprocess.Popen([launcher, *launcher_args], cwd=str(get_app_dir()))
+                subprocess.Popen([launcher, *launcher_args], cwd=restart_cwd)
                 log.info("Restarting with elevated privileges via %s", launcher)
                 _cleanup_for_restart()
                 sys.exit(0)
