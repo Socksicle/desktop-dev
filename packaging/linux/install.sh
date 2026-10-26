@@ -479,14 +479,31 @@ Terminal=false
 EOF
 
   if [[ ! -s "${ICON_DIR}/socksicle.svg" || "$mode" == "install" ]]; then
-    ( curl "${CURL_OPTS_SILENT[@]}" -o "${ICON_DIR}/socksicle.svg" \
-         "https://raw.githubusercontent.com/${REPO}/main/icon.svg" 2>/dev/null ) &
-    spinner $! "Fetching application icon..." || true
+    local icon_extracted=0
+    if [[ -x "$target" ]]; then
+      local extract_tmp
+      extract_tmp="$(mktemp -d -t socksicle-icon-XXXXXX 2>/dev/null || mktemp -d)"
+      if ( cd "$extract_tmp" && "$target" --appimage-extract socksicle.svg >/dev/null 2>&1 ); then
+        if [[ -s "${extract_tmp}/squashfs-root/socksicle.svg" ]]; then
+          cp -f "${extract_tmp}/squashfs-root/socksicle.svg" "${ICON_DIR}/socksicle.svg"
+          icon_extracted=1
+        fi
+      fi
+      rm -rf "$extract_tmp" 2>/dev/null || true
+    fi
 
-    if [[ -s "${ICON_DIR}/socksicle.svg" ]]; then
-      ok "Desktop entry and icon installed"
+    if [[ "$icon_extracted" -eq 1 ]]; then
+      ok "Desktop entry and icon installed (extracted from AppImage)"
     else
-      warn "Failed to download application icon"
+      ( curl "${CURL_OPTS_SILENT[@]}" -o "${ICON_DIR}/socksicle.svg" \
+           "https://raw.githubusercontent.com/${REPO}/main/icon.svg" 2>/dev/null ) &
+      spinner $! "Fetching application icon..." || true
+
+      if [[ -s "${ICON_DIR}/socksicle.svg" ]]; then
+        ok "Desktop entry and icon installed"
+      else
+        warn "Failed to download application icon"
+      fi
     fi
   fi
 
