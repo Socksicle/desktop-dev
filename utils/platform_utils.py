@@ -352,6 +352,23 @@ def grant_tun_capabilities(binary_path: str | Path | None, parent_window=None) -
 
     import shutil
 
+    # If the binary is on a read-only filesystem (e.g. SquashFS inside an AppImage)
+    # setcap will fail with EROFS. Copy it to the user config dir where it can be modified.
+    appdir = os.environ.get("APPDIR")
+    is_ro_mount = bool(appdir and str(path).startswith(appdir)) or "/tmp/.mount_" in str(path) or not os.access(path, os.W_OK)
+    if is_ro_mount:
+        try:
+            user_bin_dir = get_config_dir() / "bin" / "singbox"
+            user_bin_dir.mkdir(parents=True, exist_ok=True)
+            writable_binary = user_bin_dir / path.name
+            if not writable_binary.is_file() or writable_binary.stat().st_size != path.stat().st_size:
+                shutil.copy2(path, writable_binary)
+                writable_binary.chmod(0o755)
+                log.info("Copied engine binary to %s for TUN capabilities", writable_binary)
+            path = writable_binary
+        except OSError as e:
+            log.warning("Failed to copy binary to writable location: %s", e)
+
     pkexec_bin = shutil.which("pkexec")
     if not pkexec_bin:
         for candidate in ("/usr/bin/pkexec", "/bin/pkexec"):

@@ -331,3 +331,35 @@ def test_tun_polkit_rule_guards_ppid():
     # Process without CAP_NET_ADMIN is rejected
     assert simulate_rule("org.freedesktop.resolve1.set-dns-servers", 1234, 0) == "NOT_HANDLED"
 
+
+def test_grant_tun_capabilities_copies_from_read_only_appimage(tmp_path, monkeypatch):
+    ro_dir = tmp_path / "mount_appimage" / "usr" / "bin"
+    ro_dir.mkdir(parents=True)
+    ro_bin = ro_dir / "sing-box"
+    ro_bin.write_bytes(b"ELF-fake-singbox")
+
+    cfg_dir = tmp_path / "config"
+    cfg_dir.mkdir(parents=True)
+    monkeypatch.setattr(platform_utils, "get_config_dir", lambda: cfg_dir)
+    monkeypatch.setattr("os.access", lambda path, mode: False if str(path).startswith(str(ro_dir)) else True)
+    monkeypatch.setattr(platform_utils, "is_linux", lambda: True)
+    monkeypatch.setattr("shutil.which", lambda cmd: f"/usr/bin/{cmd}")
+    monkeypatch.setattr(platform_utils, "check_tun_capabilities", lambda p: False)
+    monkeypatch.setattr(platform_utils, "_systemd_resolved_active", lambda: False)
+    monkeypatch.setattr(platform_utils, "_find_getcap", lambda: None)
+
+    run_cmds = []
+    def fake_run(cmd, **kwargs):
+        run_cmds.append(cmd)
+        return mock.Mock(returncode=0, stderr="")
+
+    monkeypatch.setattr("subprocess.run", fake_run)
+
+    res = platform_utils.grant_tun_capabilities(ro_bin)
+    assert res is True
+    copied_bin = cfg_dir / "bin" / "singbox" / "sing-box"
+    assert copied_bin.is_file()
+    assert copied_bin.read_bytes() == b"ELF-fake-singbox"
+    assert any(str(copied_bin) in arg for cmd in run_cmds for arg in cmd)
+
+

@@ -54,10 +54,10 @@ def _find_binary(engine_name: str,
     from utils.platform_utils import get_config_dir, get_app_dir
     name = _binary_name(engine_name)
     subdir = _local_bin_subdir(engine_name)
-    for candidate in (get_app_dir() / "bin" / name,
+    for candidate in (get_config_dir() / "bin" / subdir / name,
                       get_config_dir() / "bin" / name,
                       get_app_dir() / "bin" / subdir / name,
-                      get_config_dir() / "bin" / subdir / name):
+                      get_app_dir() / "bin" / name):
         if candidate.is_file() and candidate.stat().st_size > min_size:
             return candidate
     found = shutil.which(name)
