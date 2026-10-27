@@ -206,6 +206,17 @@ class WindowsPathTest(unittest.TestCase):
         window_inst.reconnect_after_resume.assert_called_once_with()
 
 
+class NoConsoleStreamTest(unittest.TestCase):
+    """Command line handling must work without stdout/stderr in GUI builds."""
+
+    def test_help_without_console_streams(self):
+        with mock.patch.object(sys, "stdout", None), \
+             mock.patch.object(sys, "stderr", None):
+            with self.assertRaises(SystemExit) as ctx:
+                main.main(["--help"])
+        self.assertEqual(ctx.exception.code, 0)
+
+
 class CLIMinimizedTest(unittest.TestCase):
     """Tests for --minimized / -m command line argument behavior in main.py."""
 

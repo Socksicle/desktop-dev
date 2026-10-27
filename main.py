@@ -7,6 +7,7 @@ Windows-only feature does not apply.
 """
 import argparse
 import logging
+import os
 import sys
 
 from utils.startup_utils import (  # noqa: E402
