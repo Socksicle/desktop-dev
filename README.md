@@ -40,24 +40,32 @@ Get release packages from [GitHub Releases](https://github.com/Socksicle/desktop
 
 ### Linux
 
-The project provides AppImage and `.tar.xz` packages in standard, With-Xray, and Coreless editions. The project installer can install or update the standard or With-Xray AppImage edition:
+Socksicle can be installed as an AppImage or built directly from source:
 
-```bash
-curl -fsSL https://iwtsd.online/socksicle/get | bash
-```
+- **Prebuilt AppImage:**
+  ```bash
+  curl -fsSL https://iwtsd.online/socksicle/get | bash
+  ```
 
-This command downloads and runs the installer. Review [`packaging/linux/install.sh`](packaging/linux/install.sh) before using it if you want to inspect its behavior. To install manually, download an AppImage or archive from the releases page:
+- **Install from source (Recommended for Linux stability):**
+  Installing from source uses your distribution's native Python, Qt, and Wayland libraries, providing optimal integration with system themes and display servers without AppImage or FUSE containerization quirks:
+  ```bash
+  curl -fsSL https://iwtsd.online/socksicle/get | bash -s -- --source
+  ```
+  The installer automatically clones the repository to `~/.local/share/socksicle/source`, sets up a dedicated virtual environment, configures the `sing-box` core, and adds desktop integration (`~/.local/bin/socksicle` and `.desktop` entry).
 
-```bash
-chmod +x Socksicle-<version>-x86_64.AppImage
-./Socksicle-<version>-x86_64.AppImage
+- **Manual installation:**
+  Download an AppImage or archive from the releases page:
+  ```bash
+  chmod +x Socksicle-<version>-x86_64.AppImage
+  ./Socksicle-<version>-x86_64.AppImage
 
-# Or extract the archive:
-tar -xf Socksicle-<version>-Linux-x86_64.tar.xz
-./Socksicle/socksicle
-```
+  # Or extract the archive:
+  tar -xf Socksicle-<version>-Linux-x86_64.tar.xz
+  ./Socksicle/socksicle
+  ```
 
-The TUN mode on Linux may request authorization to grant the `sing-box` binary network capabilities. The prompt is mediated through Polkit (`pkexec`); the required tools depend on the distribution.
+Review [`packaging/linux/install.sh`](packaging/linux/install.sh) before running the installer if you want to inspect its behavior. The TUN mode on Linux may request authorization to grant the `sing-box` binary network capabilities. The prompt is mediated through Polkit (`pkexec`); the required tools depend on the distribution.
 
 ### Windows
 
