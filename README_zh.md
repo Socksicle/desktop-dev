@@ -42,10 +42,19 @@ ss://  vless://  vmess://  hysteria2://  hy2://  trojan://  trojan-go://  tuic:/
 
 ### Linux
 
-- **一键脚本安装（推荐）：**
+Socksicle 提供预编译 AppImage 以及源码直接安装两种方式：
+
+- **快速安装 AppImage：**
   ```bash
   curl -fsSL https://iwtsd.online/socksicle/get | bash
   ```
+
+- **从源码安装（推荐，Linux 下更稳定）：**
+  从源码安装将直接使用系统原生的 Python、Qt 和 Wayland 库，避免 AppImage 与 FUSE 容器化的兼容性问题，提供更佳的系统主题与桌面集成体验：
+  ```bash
+  curl -fsSL https://iwtsd.online/socksicle/get | bash -s -- --source
+  ```
+  安装脚本会自动克隆仓库到 `~/.local/share/socksicle/source`，创建独立的虚拟环境，配置 `sing-box` 内核，并添加系统桌面快捷方式。
 
 - **手动下载：**
   从发布页面下载 AppImage 或 `.tar.xz` 压缩包：
