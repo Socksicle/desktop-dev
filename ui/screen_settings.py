@@ -1926,8 +1926,10 @@ class SettingsScreen(QWidget):
             if card is not None and card.isVisible():
                 card.setStyleSheet(fast_card_style)
 
-        for cb in self.findChildren(_SettingsComboBox):
-            if cb.isVisible():
+        # Query the C++ base type; filter the Python subclass explicitly so the
+        # lookup does not depend on metaobject introspection of Python classes.
+        for cb in self.findChildren(QComboBox):
+            if isinstance(cb, _SettingsComboBox) and cb.isVisible():
                 self._style_combobox(cb, theme)
 
         if hasattr(self, "card_hub") and self.card_hub.isVisible():

@@ -436,6 +436,27 @@ def test_settings_combobox_animated_chevron():
     assert combo.get_chevron_angle() == 0.0
 
 
+def test_apply_theme_fast_styles_combobox_subclasses():
+    from PySide6.QtWidgets import QComboBox
+    from ui.screen_settings import _SettingsComboBox
+
+    theme = M3Theme(preset_key="lavender")
+    updated = M3Theme(preset_key="amoled")
+    screen = SettingsScreen({"theme_preset": "lavender"}, theme)
+    screen.show()
+    screen.open_section("appearance", "Appearance")
+
+    combos = [
+        cb for cb in screen.findChildren(QComboBox)
+        if isinstance(cb, _SettingsComboBox) and cb.isVisible()
+    ]
+    assert combos
+
+    screen.apply_theme_fast(updated)
+    for combo in combos:
+        assert combo._chevron_color.name() == updated.outline.lower()
+
+
 def test_settings_deck_transitions_and_geometries(qapp):
     from ui.slide_container import SlideDeck
     from PySide6.QtWidgets import QWidget, QFrame, QVBoxLayout, QLabel
