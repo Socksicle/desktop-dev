@@ -1,19 +1,35 @@
 from PySide6.QtWidgets import QDialog, QFrame, QVBoxLayout, QLabel, QPushButton
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QPainter, QColor, QPixmap
+from PySide6.QtGui import QPainter, QColor, QPixmap, QImage
 
 from utils.window_utils import configure_window, find_overlay_target
 from utils.i18n import tr
+
+
+def _qr_image(data: str) -> QImage:
+    """Render QR modules directly to QImage, without Pillow's ImageQt bridge."""
+    import qrcode
+
+    qr = qrcode.QRCode(border=4, error_correction=qrcode.constants.ERROR_CORRECT_M)
+    qr.add_data(data)
+    qr.make(fit=True)
+    matrix = qr.get_matrix()
+    size = len(matrix)
+    image = QImage(size, size, QImage.Format.Format_Grayscale8)
+    image.fill(255)
+    for y, row in enumerate(matrix):
+        for x, dark in enumerate(row):
+            if dark:
+                image.setPixel(x, y, 0)
+    return image
 
 
 def show_server_qr_dialog(server, theme, parent):
     """Display a centered modal / overlay QR code dialog for a server."""
     if not server:
         return
-    import qrcode
 
-    qr_img = qrcode.make(server.key)
-    img = qr_img.toqimage()
+    img = _qr_image(server.key)
     target = find_overlay_target(parent)
     is_overlay = target is not None
 
@@ -64,7 +80,7 @@ def show_server_qr_dialog(server, theme, parent):
     lay.addWidget(title)
 
     lbl = QLabel()
-    lbl.setPixmap(QPixmap.fromImage(img).scaled(260, 260, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+    lbl.setPixmap(QPixmap.fromImage(img).scaled(260, 260, Qt.KeepAspectRatio, Qt.FastTransformation))
     lbl.setAlignment(Qt.AlignCenter)
     lay.addWidget(lbl)
 
