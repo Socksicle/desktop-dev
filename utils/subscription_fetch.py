@@ -203,7 +203,13 @@ def _read_limited_body(response, timeout=MAX_SUBSCRIPTION_READ_TIMEOUT):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError(tr("sub.net_timeout"))
+        raw = getattr(getattr(response, "fp", None), "raw", None)
+        sock = getattr(raw, "_sock", None)
+        if sock is not None:
+            sock.settimeout(remaining)
         chunk = response.read(_READ_CHUNK_SIZE)
+        if time.monotonic() >= deadline:
+            raise TimeoutError(tr("sub.net_timeout"))
         if not chunk:
             break
         body += chunk
