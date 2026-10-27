@@ -109,9 +109,9 @@ def get_log_dir() -> Path:
     """OS-correct writable log directory."""
     if is_windows():
         base = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local")))
+        d = base / "socksicle" / "logs"
     else:
-        base = get_config_dir()
-    d = base / "socksicle" / "logs"
+        d = get_config_dir() / "logs"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

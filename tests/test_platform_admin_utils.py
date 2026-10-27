@@ -14,6 +14,17 @@ import pytest
 from utils import platform_utils
 
 
+def test_get_log_dir_is_inside_config_dir_on_linux(tmp_path, monkeypatch):
+    config_dir = tmp_path / ".config" / "socksicle"
+    monkeypatch.setattr(platform_utils, "is_windows", lambda: False)
+    monkeypatch.setattr(platform_utils, "get_config_dir", lambda: config_dir)
+
+    log_dir = platform_utils.get_log_dir()
+
+    assert log_dir == config_dir / "logs"
+    assert log_dir.is_dir()
+
+
 def test_platform_admin_and_elevation():
     # 1. Linux is_admin checks
     with mock.patch("utils.platform_utils.sys.platform", "linux"):
