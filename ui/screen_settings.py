@@ -979,6 +979,9 @@ class SettingsScreen(QWidget):
         routing_layout.setSpacing(14)
         self.routing_view = RoutingScreenView(self.settings, theme=self.theme, parent=self.card_routing)
         self.routing_view.rulesChanged.connect(lambda r: self._emit_setting("routing_rules", r))
+        self.routing_view.contentResized.connect(
+            lambda: self.deck.update_active_card_height(animated=True)
+        )
         routing_layout.addWidget(self.routing_view, stretch=1)
 
     def _build_tunnel(self):

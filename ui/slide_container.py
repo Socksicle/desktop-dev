@@ -1,7 +1,7 @@
 """Animated horizontal slide container for seamless page transitions."""
 
 from PySide6.QtCore import (
-    Qt, QSize, QPoint, QPropertyAnimation, QParallelAnimationGroup, Signal, Property,
+    Qt, QSize, QPoint, QPropertyAnimation, QParallelAnimationGroup, Signal, Property, QEvent,
 )
 from PySide6.QtWidgets import QWidget, QSizePolicy, QApplication
 
@@ -33,9 +33,7 @@ class SlideContainer(QWidget):
         return len(self._widgets)
 
     def widget(self, idx: int) -> QWidget | None:
-        if 0 <= idx < len(self._widgets):
-            return self._widgets[idx]
-        return None
+        return self._widgets[idx] if 0 <= idx < len(self._widgets) else None
 
     def indexOf(self, widget: QWidget) -> int:
         try:
@@ -44,9 +42,7 @@ class SlideContainer(QWidget):
             return -1
 
     def currentWidget(self) -> QWidget | None:
-        if 0 <= self._current_idx < len(self._widgets):
-            return self._widgets[self._current_idx]
-        return None
+        return self._widgets[self._current_idx] if 0 <= self._current_idx < len(self._widgets) else None
 
     def currentIndex(self) -> int:
         return self._current_idx
@@ -153,19 +149,13 @@ class SlideContainer(QWidget):
 
         group = QParallelAnimationGroup(self)
 
-        anim_pos_curr = QPropertyAnimation(curr_w, b"pos", self)
-        anim_pos_curr.setDuration(220)
-        anim_pos_curr.setEasingCurve(fluid_easing())
-        anim_pos_curr.setStartValue(QPoint(0, 0))
-        anim_pos_curr.setEndValue(QPoint(-offset, 0))
-        group.addAnimation(anim_pos_curr)
-
-        anim_pos_next = QPropertyAnimation(next_w, b"pos", self)
-        anim_pos_next.setDuration(220)
-        anim_pos_next.setEasingCurve(fluid_easing())
-        anim_pos_next.setStartValue(QPoint(offset, 0))
-        anim_pos_next.setEndValue(QPoint(0, 0))
-        group.addAnimation(anim_pos_next)
+        for w_anim, start_pt, end_pt in [(curr_w, QPoint(0, 0), QPoint(-offset, 0)), (next_w, QPoint(offset, 0), QPoint(0, 0))]:
+            anim = QPropertyAnimation(w_anim, b"pos", self)
+            anim.setDuration(220)
+            anim.setEasingCurve(fluid_easing())
+            anim.setStartValue(start_pt)
+            anim.setEndValue(end_pt)
+            group.addAnimation(anim)
 
         def _on_done():
             self._current_idx = next_idx
@@ -206,6 +196,7 @@ class SlideDeck(QWidget):
         self._prog: float = 0.0
         self._h_start: int = 0
         self._h_end: int = 0
+        self._updating_height: bool = False
 
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.setFixedWidth(408)
@@ -214,10 +205,15 @@ class SlideDeck(QWidget):
         self._anim.setEasingCurve(fluid_easing())
         self._anim.finished.connect(self._on_finished)
 
+        self._height_anim = QPropertyAnimation(self, b"deck_height", self)
+        self._height_anim.setDuration(180)
+        self._height_anim.setEasingCurve(fluid_easing())
+
     def add_card(self, card: QWidget):
         card.setParent(self)
         card.setFixedWidth(self._card_width())
         card.hide()
+        card.installEventFilter(self)
         self._cards.append(card)
 
     def _card_width(self) -> int:
@@ -268,16 +264,60 @@ class SlideDeck(QWidget):
 
     slide_progress = Property(float, get_slide_progress, set_slide_progress)
 
+    def _get_deck_height(self) -> int:
+        return self.height()
+
+    def _set_deck_height(self, h: int):
+        val = int(round(h))
+        self.setFixedHeight(val)
+        if self._active_card and self._anim.state() != QPropertyAnimation.Running:
+            self._active_card.setGeometry(0, 0, self._card_width(), val)
+
+    deck_height = Property(int, _get_deck_height, _set_deck_height)
+
+    def update_active_card_height(self, animated: bool = True):
+        """Update deck and active card height when internal content changes dynamically."""
+        if not self._active_card or self._updating_height or self._anim.state() == QPropertyAnimation.Running:
+            return
+        w = self._card_width()
+        self._active_card.setFixedWidth(w)
+        target_h = self._get_card_height(self._active_card, w)
+        if target_h == self.height():
+            return
+
+        qapp = QApplication.instance()
+        is_offscreen = bool(qapp and qapp.platformName() == "offscreen")
+        if not animated or not self.isVisible() or is_offscreen:
+            if self._height_anim.state() == QPropertyAnimation.Running:
+                self._height_anim.stop()
+            self._updating_height = True
+            try:
+                self._set_deck_height(target_h)
+            finally:
+                self._updating_height = False
+            return
+
+        if self._height_anim.state() == QPropertyAnimation.Running:
+            self._height_anim.stop()
+        self._height_anim.setStartValue(self.height())
+        self._height_anim.setEndValue(target_h)
+        self._height_anim.start()
+
+    def eventFilter(self, obj, event):
+        if obj is self._active_card and event.type() == QEvent.LayoutRequest:
+            if not self._updating_height and self._anim.state() != QPropertyAnimation.Running:
+                self.update_active_card_height(animated=True)
+        return super().eventFilter(obj, event)
+
     def show_card(self, card: QWidget):
         if self._anim.state() == QPropertyAnimation.Running:
             self._anim.stop()
             if self._on_done:
-                cb = self._on_done
-                self._on_done = None
+                cb, self._on_done = self._on_done, None
                 cb()
-        self._card_a = None
-        self._card_b = None
-        self._active_card = card
+        if self._height_anim.state() == QPropertyAnimation.Running:
+            self._height_anim.stop()
+        self._card_a, self._card_b, self._active_card = None, None, card
         w = self._card_width()
         card.setFixedWidth(w)
         h = self._get_card_height(card, w)
@@ -302,19 +342,15 @@ class SlideDeck(QWidget):
         if self._anim.state() == QPropertyAnimation.Running:
             self._anim.stop()
             if self._on_done:
-                cb = self._on_done
-                self._on_done = None
+                cb, self._on_done = self._on_done, None
                 cb()
+        if self._height_anim.state() == QPropertyAnimation.Running:
+            self._height_anim.stop()
 
-        self._card_a = card_a
-        self._card_b = card_b
-        self._forward = forward
-        self._on_done = on_done
-
+        self._card_a, self._card_b, self._forward, self._on_done = card_a, card_b, forward, on_done
         w = self._card_width()
         card_a.setFixedWidth(w)
         self._h_start = self._get_card_height(card_a, w)
-
         card_b.setFixedWidth(w)
         self._h_end = self._get_card_height(card_b, w)
 
@@ -345,11 +381,9 @@ class SlideDeck(QWidget):
         for c in self._cards:
             if c is not target:
                 c.hide()
-        self._card_a = None
-        self._card_b = None
+        self._card_a, self._card_b = None, None
         if self._on_done:
-            cb = self._on_done
-            self._on_done = None
+            cb, self._on_done = self._on_done, None
             cb()
 
     def resizeEvent(self, event):
