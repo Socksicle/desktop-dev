@@ -188,6 +188,14 @@ def test_widgets_and_dialogs_render_english(qapp):
     assert log_dlg.clear_button.text() == "Clear"
     assert log_dlg.close_button.text() == "Close"
 
+    from ui.add_routing_rule_dialog import AddRoutingRuleDialog
+    routing_dlg = AddRoutingRuleDialog(theme=theme)
+    assert routing_dlg.title.text() == "New Routing Rule"
+    assert routing_dlg.btn_save.text() == "Save"
+    assert routing_dlg.btn_cancel.text() == "Cancel"
+    assert routing_dlg.lbl_dom_hint.text() == "Applies to the specified domain and all its subdomains."
+    assert routing_dlg.lbl_ip_hint.text() == "Individual IPv4/IPv6 addresses or CIDR subnets."
+
 
 def test_main_window_renders_english(qapp, monkeypatch, tmp_path):
     from ui.main_window import RoundedWindow

@@ -19,19 +19,6 @@ from utils.routing_rules import (
 )
 
 
-def _create_hint_card(title: str, text: str, parent: QWidget) -> tuple[QFrame, QLabel, QLabel]:
-    card = QFrame(parent)
-    card.setObjectName("hintCard")
-    lay = QVBoxLayout(card)
-    lay.setContentsMargins(12, 10, 12, 10)
-    lay.setSpacing(2)
-    lbl_t, lbl_m = QLabel(title, card), QLabel(text, card)
-    lbl_m.setWordWrap(True)
-    lay.addWidget(lbl_t)
-    lay.addWidget(lbl_m)
-    return card, lbl_t, lbl_m
-
-
 def _create_input(parent: QWidget, placeholder: str) -> QLineEdit:
     edit = QLineEdit(parent)
     edit.setPlaceholderText(placeholder)
@@ -137,12 +124,9 @@ class AddRoutingRuleDialog(QWidget):
         dom_lay.setSpacing(8)
         self.domain_edit = _create_input(self.view_domain, tr("routing.dlg_domain_input"))
         dom_lay.addWidget(self.domain_edit)
-        self.dom_card, self.lbl_dom_title, self.lbl_dom_hint = _create_hint_card(
-            "🌐 " + tr("routing.dlg_domain_tab"),
-            "Трафик на указанный домен и поддомены перенаправляется по правилу.\nПримеры: youtube.com, *.notion.so",
-            self.view_domain,
-        )
-        dom_lay.addWidget(self.dom_card)
+        self.lbl_dom_hint = QLabel(tr("routing.dlg_domain_hint"), self.view_domain)
+        self.lbl_dom_hint.setWordWrap(True)
+        dom_lay.addWidget(self.lbl_dom_hint)
         dom_lay.addStretch(1)
         self.stack.addWidget(self.view_domain)
 
@@ -153,12 +137,9 @@ class AddRoutingRuleDialog(QWidget):
         ip_lay.setSpacing(8)
         self.ip_edit = _create_input(self.view_ip, tr("routing.dlg_ip_input"))
         ip_lay.addWidget(self.ip_edit)
-        self.ip_card, self.lbl_ip_title, self.lbl_ip_hint = _create_hint_card(
-            "🔒 " + tr("routing.dlg_ip_tab"),
-            "Поддерживаются отдельные IPv4/IPv6 адреса и CIDR-диапазоны.\nПримеры: 1.1.1.1, 192.168.1.0/24",
-            self.view_ip,
-        )
-        ip_lay.addWidget(self.ip_card)
+        self.lbl_ip_hint = QLabel(tr("routing.dlg_ip_hint"), self.view_ip)
+        self.lbl_ip_hint.setWordWrap(True)
+        ip_lay.addWidget(self.lbl_ip_hint)
         ip_lay.addStretch(1)
         self.stack.addWidget(self.view_ip)
 
@@ -290,15 +271,9 @@ class AddRoutingRuleDialog(QWidget):
             "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical, QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { height: 0px; background: none; }"
         )
 
-        hint_card_css = (
-            "QFrame#hintCard { background: rgba(255, 255, 255, 0.035); border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 13px; } "
-            "QLabel { background: transparent; border: none; }"
-        )
-        for card, t_lbl, s_lbl in ((self.dom_card, self.lbl_dom_title, self.lbl_dom_hint),
-                                    (self.ip_card, self.lbl_ip_title, self.lbl_ip_hint)):
-            card.setStyleSheet(hint_card_css)
-            t_lbl.setStyleSheet(f"font-size: 12px; font-weight: bold; color: {on_surf}; background: transparent; border: none;")
-            s_lbl.setStyleSheet(f"font-size: 11px; color: {on_surf_var}; line-height: 1.3; background: transparent; border: none;")
+        hint_css = f"font-size: 11.5px; color: {on_surf_var}; background: transparent; line-height: 1.35;"
+        self.lbl_dom_hint.setStyleSheet(hint_css)
+        self.lbl_ip_hint.setStyleSheet(hint_css)
 
         self.lbl_error.setStyleSheet(f"color: {err}; font-size: 12px; font-weight: 500; background: transparent;")
         self.act_title.setStyleSheet(f"font-size: 12px; font-weight: 600; color: {on_surf_var}; background: transparent; qproperty-alignment: 'AlignCenter';")
