@@ -140,7 +140,13 @@ def main(argv=None):
 
     icon_path = get_app_dir() / "icon.svg"
     if icon_path.exists():
-        app.setWindowIcon(QIcon(str(icon_path)))
+        try:
+            from utils.icons import app_icon
+            from utils.theme import M3Theme
+            ic = app_icon(M3Theme(), icon_path=icon_path)
+            app.setWindowIcon(ic if (ic is not None and not getattr(ic, "isNull", lambda: False)()) else QIcon(str(icon_path)))
+        except Exception:
+            app.setWindowIcon(QIcon(str(icon_path)))
 
     if find_usable_backend() is None:
         show_backend_missing()

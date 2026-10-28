@@ -31,6 +31,7 @@ class TrayManager(QObject):
         self._text_hex = "#E6E0E9"
         self._muted_hex = "#938F99"
         self._accent_hex = "#D0BCFF"
+        self._current_icon: QIcon | None = None
         self._setup_tray()
 
     @staticmethod
@@ -45,7 +46,7 @@ class TrayManager(QObject):
 
     def _setup_tray(self):
         self.tray_icon = QSystemTrayIcon(self)
-        self.tray_icon.setIcon(QIcon(self.icon_path))
+        self._update_tray_icon()
         self.tray_menu = QMenu()
 
         # 1. Connected server status (disabled top banner)
@@ -241,8 +242,28 @@ class TrayManager(QObject):
         if ic:
             self.disconnect_action.setIcon(ic)
 
+    def set_icon(self, icon: QIcon):
+        """Update active tray icon with a themed or custom icon."""
+        if icon is not None and not getattr(icon, "isNull", lambda: False)():
+            self._current_icon = icon
+            if hasattr(self, "tray_icon") and self.tray_icon:
+                self.tray_icon.setIcon(icon)
+
+    def _update_tray_icon(self):
+        try:
+            from utils.icons import app_icon
+            ic = app_icon(self.theme, icon_path=self.icon_path)
+            if ic is not None and not ic.isNull():
+                self.set_icon(ic)
+                return
+        except Exception:
+            pass
+        if self.icon_path:
+            self.set_icon(QIcon(self.icon_path))
+
     def notify(self, title, message):
-        self.tray_icon.showMessage(title, message, QIcon(self.icon_path), 3000)
+        ic = self._current_icon or QIcon(self.icon_path)
+        self.tray_icon.showMessage(title, message, ic, 3000)
 
     def show(self):
         self.tray_icon.show()
@@ -290,6 +311,7 @@ class TrayManager(QObject):
         self.theme = theme
         if not hasattr(self, "tray_menu") or not self.tray_menu:
             return
+        self._update_tray_icon()
         surface_high = getattr(theme, "surface_container_high", "#241F32")
         text_hex = getattr(theme, "on_surface", "#E6E0E9")
         muted_hex = getattr(theme, "on_surface_variant", "#938F99")

@@ -93,6 +93,7 @@ class RoundedWindow(QWidget):
         self.icon_path = str(icon_file) if icon_file.exists() else "icon.svg"
 
         self.tray_manager = TrayManager(self.theme, self.icon_path)
+        self._update_app_icon()
         self.notification_manager = NotificationManager(self.tray_manager, self.settings)
         self.tray_manager.showHideRequested.connect(self._toggle_visibility)
         self.tray_manager.quitRequested.connect(self.quit_app)
@@ -1119,6 +1120,20 @@ class RoundedWindow(QWidget):
             return
         self.import_from_text(d.get_server_key(), is_clipboard=False)
 
+
+    def _update_app_icon(self):
+        try:
+            from utils.icons import app_icon
+            ic = app_icon(self.theme, icon_path=self.icon_path)
+            if ic is not None and not getattr(ic, "isNull", lambda: False)():
+                self.setWindowIcon(ic)
+                app = QApplication.instance()
+                if app:
+                    app.setWindowIcon(ic)
+                if hasattr(self, "tray_manager") and self.tray_manager:
+                    self.tray_manager.set_icon(ic)
+        except Exception as e:
+            log.debug("Failed to update themed app icon: %s", e)
     def apply_theme_styles(self, refresh: bool = True):
         app = QApplication.instance()
         tt_style = self.theme.get_tooltip_style()
@@ -1135,6 +1150,7 @@ class RoundedWindow(QWidget):
         self.taskbar.apply_theme(self.theme)
         if hasattr(self, "tray_manager") and self.tray_manager:
             self.tray_manager.apply_theme(self.theme)
+        self._update_app_icon()
         if hasattr(self, "bottom_fade") and self.bottom_fade:
             self.bottom_fade.theme = self.theme
             self.bottom_fade.update()
