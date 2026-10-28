@@ -441,6 +441,46 @@ def test_routing_rule_row_app_subtitle(qapp):
     assert "•" in row_dom.lbl_sub.text()
     assert "youtube.com" in row_dom.lbl_sub.text()
 
+    ip_rule = RoutingRule("3", RULE_TYPE_IP, "1.1.1.1")
+    row_ip = RoutingRuleRow(ip_rule)
+    assert row_ip.icon_widget._pixmap is not None
+    assert not row_ip.icon_widget._pixmap.isNull()
+
+
+def test_routing_screen_dynamic_live_height_updates(qapp):
+    from ui.screen_settings import SettingsScreen
+    from utils.theme import M3Theme
+
+    r1 = RoutingRule("1", RULE_TYPE_APP, "qbittorrent", name="qBittorrent", action=ACTION_DIRECT)
+    r2 = RoutingRule("2", RULE_TYPE_DOMAIN, "2ip.io", name="2ip.io", action=ACTION_DIRECT)
+    r3 = RoutingRule("3", RULE_TYPE_DOMAIN, "gemini.google.com", name="Gemini", action=ACTION_DIRECT)
+
+    screen = SettingsScreen({"routing_rules": [r1.to_dict(), r2.to_dict(), r3.to_dict()]}, theme=M3Theme())
+    screen.open_section("routing", "Routing", animated=False)
+
+    h_3 = screen.deck.height()
+    assert screen.card_routing.height() == h_3
+
+    # Switch to Apps (1 rule): height must shrink
+    screen.routing_view._on_filter_tab_changed(1)
+    h_1 = screen.deck.height()
+    assert h_1 < h_3
+    assert screen.card_routing.height() == h_1
+
+    # Switch to IPs (0 rules): height adapts to empty state
+    screen.routing_view._on_filter_tab_changed(3)
+    h_0 = screen.deck.height()
+    assert screen.card_routing.height() == h_0
+
+    # Add a 4th rule and switch to All: height must expand to accommodate all 4 rules
+    r4 = RoutingRule("4", RULE_TYPE_APP, "ark", name="Ark", action=ACTION_PROXY)
+    screen.routing_view._on_rule_created(r4)
+    screen.routing_view._on_filter_tab_changed(0)
+    h_4 = screen.deck.height()
+    assert h_4 > h_3
+    assert screen.card_routing.height() == h_4
+
+
 
 
 
