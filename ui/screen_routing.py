@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
 
 from ui.add_routing_rule_dialog import AddRoutingRuleDialog
 from ui.elided_label import ElidedLabel
+from ui.routing_profile_bar import RoutingProfileBar
 from ui.routing_virtualizer import RoutingVirtualizer
 from ui.segmented_pill_bar import SegmentedPillBar
 from ui.toggle_switch import AnimatedToggleSwitch
@@ -108,12 +109,10 @@ class RoutingRuleRow(QFrame):
         )
         self.lbl_title.setStyleSheet(f"font-size: 13px; font-weight: bold; color: {on_surf}; background: transparent;")
         self.lbl_sub.setStyleSheet(f"font-size: 11px; color: {on_surf_var}; background: transparent;")
-
         self.btn_delete.setStyleSheet(
             f"QPushButton {{ background: transparent; color: {outline}; border: none; font-size: 13px; font-weight: bold; border-radius: 14px; }} "
             f"QPushButton:hover {{ background: {_color_alpha(err, 0.16)}; color: {err}; }}"
         )
-
         self.switch_enabled.apply_theme(theme)
         self._update_action_btn()
 
@@ -227,7 +226,12 @@ class RoutingScreenView(QWidget):
         header_row.addWidget(self.btn_add)
         lay.addLayout(header_row)
 
-        # 2. Animated Segmented Pill Filter Bar (centered)
+        # 2. Profiles toolbar
+        self.profile_bar = RoutingProfileBar(self.settings, theme=self.theme, parent=self)
+        self.profile_bar.profileChanged.connect(self._on_profile_changed)
+        lay.addWidget(self.profile_bar)
+
+        # 3. Animated Segmented Pill Filter Bar (centered)
         filter_row = QHBoxLayout()
         filter_row.setSpacing(0)
         filter_row.addStretch(1)
@@ -298,10 +302,10 @@ class RoutingScreenView(QWidget):
         )
 
         self.filter_bar.apply_theme(theme)
-
+        if hasattr(self, "profile_bar") and self.profile_bar:
+            self.profile_bar.apply_theme(theme)
         self.lbl_empty_title.setStyleSheet(f"font-size: 14px; font-weight: bold; color: {on_surf}; background: transparent;")
         self.lbl_empty_sub.setStyleSheet(f"font-size: 12.5px; color: {on_surf_var}; background: transparent; line-height: 1.3;")
-
         self.virtualizer.apply_theme(theme)
 
     apply_theme_fast = apply_theme
@@ -383,4 +387,11 @@ class RoutingScreenView(QWidget):
 
     def _save_and_emit(self):
         save_routing_rules(self.settings, self._rules)
+        self.rulesChanged.emit([r.to_dict() for r in self._rules])
+        if hasattr(self, "profile_bar") and self.profile_bar:
+            self.profile_bar.refresh_profiles()
+
+    def _on_profile_changed(self, profile_name: str):
+        self._rules = load_routing_rules(self.settings)
+        self._rebuild_list(animate=True)
         self.rulesChanged.emit([r.to_dict() for r in self._rules])
