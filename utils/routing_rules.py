@@ -12,6 +12,8 @@ Actions supported:
 """
 
 import ipaddress
+import json
+from pathlib import Path
 import re
 import sys
 import uuid
@@ -60,12 +62,8 @@ class RoutingRule:
             action = ACTION_DIRECT
         enabled = bool(data.get("enabled", True))
         return cls(
-            id=rule_id,
-            target_type=target_type,
-            value=value,
-            name=name,
-            action=action,
-            enabled=enabled,
+            id=rule_id, target_type=target_type, value=value,
+            name=name, action=action, enabled=enabled,
         )
 
 
@@ -211,16 +209,164 @@ def build_xray_rules(rules: list[RoutingRule | dict]) -> list[dict[str, Any]]:
 
         if rule.target_type == RULE_TYPE_DOMAIN:
             domain_val = val[2:] if val.startswith("*.") else val
-            out_rules.append({
-                "type": "field",
-                "domain": [f"domain:{domain_val}"],
-                "outboundTag": outbound_tag,
-            })
+            out_rules.append({"type": "field", "domain": [f"domain:{domain_val}"], "outboundTag": outbound_tag})
         elif rule.target_type == RULE_TYPE_IP:
-            out_rules.append({
-                "type": "field",
-                "ip": [val],
-                "outboundTag": outbound_tag,
-            })
+            out_rules.append({"type": "field", "ip": [val], "outboundTag": outbound_tag})
 
     return out_rules
+
+
+class RoutingConfigError(ValueError):
+    """Raised when routing configuration validation or parsing fails."""
+
+
+def _validate_rule_dict(item: Any, idx: int, seen_ids: set[str]) -> RoutingRule:
+    if not isinstance(item, dict):
+        raise RoutingConfigError(f"Rule at index {idx} must be a dict, got {type(item).__name__}")
+    if "target_type" not in item:
+        raise RoutingConfigError(f"Rule at index {idx} is missing required field 'target_type'")
+    target_type = item["target_type"]
+    if not isinstance(target_type, str):
+        raise RoutingConfigError(f"Rule at index {idx}: 'target_type' must be a string")
+    target_type = target_type.strip().lower()
+    if target_type not in VALID_TYPES:
+        raise RoutingConfigError(f"Rule at index {idx}: invalid target_type '{target_type}'")
+
+    if "value" not in item:
+        raise RoutingConfigError(f"Rule at index {idx} is missing required field 'value'")
+    value = item["value"]
+    if not isinstance(value, str):
+        raise RoutingConfigError(f"Rule at index {idx}: 'value' must be a string")
+    value = value.strip()
+    if not value:
+        raise RoutingConfigError(f"Rule at index {idx}: 'value' cannot be empty")
+    is_valid, err = validate_rule_value(target_type, value)
+    if not is_valid:
+        raise RoutingConfigError(f"Rule at index {idx}: invalid value '{value}' for '{target_type}': {err}")
+    clean_val = clean_rule_value(target_type, value)
+    if not clean_val:
+        raise RoutingConfigError(f"Rule at index {idx}: normalized value cannot be empty")
+
+    if "action" in item and item["action"] is not None:
+        action = item["action"]
+        if not isinstance(action, str):
+            raise RoutingConfigError(f"Rule at index {idx}: 'action' must be a string")
+        action = action.strip().lower()
+        if action not in VALID_ACTIONS:
+            raise RoutingConfigError(f"Rule at index {idx}: invalid action '{action}'")
+    else:
+        action = ACTION_DIRECT
+
+    if "enabled" in item and item["enabled"] is not None:
+        enabled = item["enabled"]
+        if not isinstance(enabled, bool):
+            raise RoutingConfigError(f"Rule at index {idx}: 'enabled' must be a boolean")
+    else:
+        enabled = True
+
+    if "name" in item and item["name"] is not None:
+        name = item["name"]
+        if not isinstance(name, str):
+            raise RoutingConfigError(f"Rule at index {idx}: 'name' must be a string")
+        name = name.strip()
+    else:
+        name = clean_val
+
+    if "id" in item and item["id"] is not None:
+        rule_id = item["id"]
+        if not isinstance(rule_id, str):
+            raise RoutingConfigError(f"Rule at index {idx}: 'id' must be a string")
+        rule_id = rule_id.strip()
+        if not rule_id or rule_id in seen_ids:
+            rule_id = uuid.uuid4().hex[:8]
+    else:
+        rule_id = uuid.uuid4().hex[:8]
+
+    seen_ids.add(rule_id)
+    return RoutingRule(
+        id=rule_id, target_type=target_type, value=clean_val,
+        name=name, action=action, enabled=enabled,
+    )
+
+
+def export_routing_payload(rules: list[RoutingRule | dict] | dict[str, Any]) -> dict[str, Any]:
+    """Export routing rules to a canonical dict payload."""
+    if isinstance(rules, dict):
+        raw_list = rules.get("routing_rules", [])
+        if not isinstance(raw_list, list):
+            raise RoutingConfigError(f"Field 'routing_rules' must be a list, got {type(raw_list).__name__}")
+    elif isinstance(rules, list):
+        raw_list = rules
+    else:
+        raise RoutingConfigError(f"Expected rules list or settings dict, got {type(rules).__name__}")
+
+    exported = []
+    for idx, r in enumerate(raw_list):
+        if isinstance(r, RoutingRule):
+            exported.append(r.to_dict())
+        elif isinstance(r, dict):
+            exported.append(RoutingRule.from_dict(r).to_dict())
+        else:
+            raise RoutingConfigError(f"Rule at index {idx} must be RoutingRule or dict")
+    return {"schema": "socksicle-routing", "version": 1, "routing_rules": exported}
+
+
+def export_routing_rules(
+    rules: list[RoutingRule | dict] | dict[str, Any] | Path | str,
+    path: Path | str | list[RoutingRule | dict] | dict[str, Any],
+) -> Path:
+    """Export routing rules to a JSON file at destination path."""
+    if isinstance(rules, (str, Path)) and not isinstance(path, (str, Path)):
+        rules, path = path, rules
+    if not isinstance(path, (str, Path)):
+        raise ValueError("A valid destination path must be provided for export")
+    dest = Path(path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    payload = export_routing_payload(rules)
+    dest.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    return dest
+
+
+def import_routing_payload(data: Any) -> list[RoutingRule]:
+    """Parse and validate untrusted routing configuration into RoutingRule list."""
+    if not isinstance(data, (dict, list)):
+        raise RoutingConfigError(f"Root configuration must be a dict or list, got {type(data).__name__}")
+    if isinstance(data, dict):
+        if "routing_rules" in data:
+            raw_rules = data["routing_rules"]
+        elif "rules" in data:
+            raw_rules = data["rules"]
+        else:
+            raise RoutingConfigError("Configuration object is missing required field 'routing_rules'")
+    else:
+        raw_rules = data
+    if not isinstance(raw_rules, list):
+        raise RoutingConfigError(f"Field 'routing_rules' must be a list, got {type(raw_rules).__name__}")
+    seen_ids: set[str] = set()
+    return [_validate_rule_dict(item, idx, seen_ids) for idx, item in enumerate(raw_rules)]
+
+
+def import_routing_rules(
+    path: Path | str,
+    settings: dict[str, Any] | None = None,
+) -> list[RoutingRule]:
+    """Import and validate routing rules from a JSON file."""
+    p = Path(path)
+    if not p.is_file():
+        raise FileNotFoundError(f"Routing configuration file not found: {p}")
+    try:
+        content = p.read_text(encoding="utf-8")
+    except UnicodeDecodeError as e:
+        raise RoutingConfigError(f"Invalid UTF-8 encoding in routing file: {e}") from e
+    except OSError as e:
+        raise RoutingConfigError(f"Failed to read routing configuration file: {e}") from e
+    try:
+        data = json.loads(content)
+    except json.JSONDecodeError as e:
+        raise RoutingConfigError(f"Malformed JSON in routing configuration: {e}") from e
+
+    rules = import_routing_payload(data)
+    if settings is not None:
+        save_routing_rules(settings, rules)
+    return rules
+

@@ -17,6 +17,11 @@ from utils.routing_rules import (
     save_routing_rules,
     build_singbox_rules,
     build_xray_rules,
+    RoutingConfigError,
+    export_routing_payload,
+    export_routing_rules,
+    import_routing_payload,
+    import_routing_rules,
 )
 from utils.icon_resolver import (
     render_squircle_pixmap,
@@ -479,6 +484,221 @@ def test_routing_screen_dynamic_live_height_updates(qapp):
     h_4 = screen.deck.height()
     assert h_4 > h_3
     assert screen.card_routing.height() == h_4
+
+
+def test_export_routing_payload():
+    rules = [
+        RoutingRule("r1", RULE_TYPE_APP, "telegram-desktop", "Telegram", ACTION_PROXY, True),
+        RoutingRule("r2", RULE_TYPE_DOMAIN, "youtube.com", "YouTube", ACTION_DIRECT, False),
+    ]
+    # From RoutingRule instances
+    payload = export_routing_payload(rules)
+    assert payload["schema"] == "socksicle-routing"
+    assert payload["version"] == 1
+    assert len(payload["routing_rules"]) == 2
+    assert payload["routing_rules"][0]["value"] == "telegram-desktop"
+    assert payload["routing_rules"][0]["action"] == "proxy"
+    assert payload["routing_rules"][1]["enabled"] is False
+
+    # From settings dict
+    settings = {"routing_rules": [rules[0].to_dict()]}
+    p_from_settings = export_routing_payload(settings)
+    assert len(p_from_settings["routing_rules"]) == 1
+
+    # Negative: invalid input types
+    with pytest.raises(RoutingConfigError):
+        export_routing_payload("invalid_string")
+    with pytest.raises(RoutingConfigError):
+        export_routing_payload({"routing_rules": "not_a_list"})
+    with pytest.raises(RoutingConfigError):
+        export_routing_payload([123])
+
+
+def test_export_routing_rules_file(tmp_path):
+    rules = [
+        RoutingRule("1", RULE_TYPE_APP, "firefox", action=ACTION_DIRECT),
+        RoutingRule("2", RULE_TYPE_IP, "1.1.1.1", action=ACTION_BLOCK),
+    ]
+    out_file = tmp_path / "subdir" / "routing_export.json"
+    ret = export_routing_rules(rules, out_file)
+    assert ret == out_file
+    assert out_file.is_file()
+
+    # Verify reversed arguments support
+    out_file2 = tmp_path / "routing_export_2.json"
+    ret2 = export_routing_rules(out_file2, rules)
+    assert ret2 == out_file2
+    assert out_file2.is_file()
+
+    # Negative: invalid destination path
+    with pytest.raises(ValueError):
+        export_routing_rules(rules, None)
+
+
+def test_import_routing_rules_roundtrip(tmp_path):
+    rules = [
+        RoutingRule("r1", RULE_TYPE_APP, "telegram-desktop", "Telegram", ACTION_PROXY, True),
+        RoutingRule("r2", RULE_TYPE_DOMAIN, "youtube.com", "YouTube", ACTION_DIRECT, False),
+        RoutingRule("r3", RULE_TYPE_IP, "192.168.1.0/24", "Local subnet", ACTION_BLOCK, True),
+    ]
+    file_path = tmp_path / "rules.json"
+    export_routing_rules(rules, file_path)
+
+    # Import without settings
+    imported = import_routing_rules(file_path)
+    assert len(imported) == 3
+    assert imported[0].id == "r1"
+    assert imported[0].target_type == RULE_TYPE_APP
+    assert imported[0].value == "telegram-desktop"
+    assert imported[0].action == ACTION_PROXY
+    assert imported[0].enabled is True
+
+    assert imported[1].id == "r2"
+    assert imported[1].target_type == RULE_TYPE_DOMAIN
+    assert imported[1].value == "youtube.com"
+    assert imported[1].action == ACTION_DIRECT
+    assert imported[1].enabled is False
+
+    assert imported[2].id == "r3"
+    assert imported[2].target_type == RULE_TYPE_IP
+    assert imported[2].value == "192.168.1.0/24"
+    assert imported[2].action == ACTION_BLOCK
+
+    # Import with settings
+    settings = {}
+    import_routing_rules(file_path, settings=settings)
+    assert "routing_rules" in settings
+    assert len(settings["routing_rules"]) == 3
+
+
+def test_import_routing_payload_formats():
+    # Direct list of rule dicts
+    rules_list = [
+        {"target_type": "app", "value": "discord.exe", "action": "proxy"},
+        {"target_type": "domain", "value": "github.com"},
+    ]
+    imported = import_routing_payload(rules_list)
+    assert len(imported) == 2
+    assert imported[0].value == "discord.exe"
+    assert imported[0].action == ACTION_PROXY
+    # Action defaults to direct
+    assert imported[1].action == ACTION_DIRECT
+    # IDs generated
+    assert bool(imported[0].id)
+    assert bool(imported[1].id)
+    assert imported[0].id != imported[1].id
+
+    # Dict with "rules" key
+    payload_rules_key = {"rules": [{"target_type": "ip", "value": "8.8.8.8"}]}
+    imported_rules_key = import_routing_payload(payload_rules_key)
+    assert len(imported_rules_key) == 1
+    assert imported_rules_key[0].value == "8.8.8.8"
+
+    # Empty payload
+    assert import_routing_payload([]) == []
+    assert import_routing_payload({"routing_rules": []}) == []
+
+    # Duplicate IDs are re-generated
+    dup_payload = [
+        {"id": "same_id", "target_type": "app", "value": "app1"},
+        {"id": "same_id", "target_type": "app", "value": "app2"},
+    ]
+    dup_imported = import_routing_payload(dup_payload)
+    assert len(dup_imported) == 2
+    assert dup_imported[0].id == "same_id"
+    assert dup_imported[1].id != "same_id"
+
+
+def test_import_routing_corrupt_json(tmp_path):
+    # Malformed JSON
+    bad_json = tmp_path / "corrupt.json"
+    bad_json.write_text('{"routing_rules": [', encoding="utf-8")
+    with pytest.raises(RoutingConfigError) as exc_info:
+        import_routing_rules(bad_json)
+    assert "Malformed JSON" in str(exc_info.value)
+
+    # Empty file
+    empty_file = tmp_path / "empty.json"
+    empty_file.write_text("", encoding="utf-8")
+    with pytest.raises(RoutingConfigError) as exc_info:
+        import_routing_rules(empty_file)
+    assert "Malformed JSON" in str(exc_info.value)
+
+    # Non-existent file
+    with pytest.raises(FileNotFoundError):
+        import_routing_rules(tmp_path / "missing.json")
+
+
+def test_import_routing_missing_required_fields():
+    # Missing target_type
+    with pytest.raises(RoutingConfigError) as exc_info:
+        import_routing_payload([{"value": "chrome.exe"}])
+    assert "missing required field 'target_type'" in str(exc_info.value)
+
+    # Missing value
+    with pytest.raises(RoutingConfigError) as exc_info:
+        import_routing_payload([{"target_type": "app"}])
+    assert "missing required field 'value'" in str(exc_info.value)
+
+    # Dict missing routing_rules or rules key
+    with pytest.raises(RoutingConfigError) as exc_info:
+        import_routing_payload({"schema": "socksicle-routing", "version": 1})
+    assert "missing required field 'routing_rules'" in str(exc_info.value)
+
+
+def test_import_routing_invalid_data_types():
+    # Root invalid types
+    for bad_root in (123, "not_a_dict_or_list", True, None):
+        with pytest.raises(RoutingConfigError):
+            import_routing_payload(bad_root)
+
+    # routing_rules field is not a list
+    with pytest.raises(RoutingConfigError):
+        import_routing_payload({"routing_rules": "not_a_list"})
+    with pytest.raises(RoutingConfigError):
+        import_routing_payload({"routing_rules": 42})
+
+    # Rule item is not a dict
+    with pytest.raises(RoutingConfigError):
+        import_routing_payload([123])
+    with pytest.raises(RoutingConfigError):
+        import_routing_payload(["some_rule"])
+
+    # target_type is not a string or unknown
+    with pytest.raises(RoutingConfigError):
+        import_routing_payload([{"target_type": 123, "value": "chrome.exe"}])
+    with pytest.raises(RoutingConfigError):
+        import_routing_payload([{"target_type": "unknown", "value": "chrome.exe"}])
+
+    # value is not a string, empty, or fails format validation
+    with pytest.raises(RoutingConfigError):
+        import_routing_payload([{"target_type": "app", "value": 123}])
+    with pytest.raises(RoutingConfigError):
+        import_routing_payload([{"target_type": "app", "value": "   "}])
+    with pytest.raises(RoutingConfigError):
+        import_routing_payload([{"target_type": "domain", "value": "no_dot_domain"}])
+    with pytest.raises(RoutingConfigError):
+        import_routing_payload([{"target_type": "ip", "value": "999.999.999.999"}])
+
+    # action is not a string or invalid action
+    with pytest.raises(RoutingConfigError):
+        import_routing_payload([{"target_type": "app", "value": "a.exe", "action": 123}])
+    with pytest.raises(RoutingConfigError):
+        import_routing_payload([{"target_type": "app", "value": "a.exe", "action": "drop"}])
+
+    # enabled is not a boolean
+    with pytest.raises(RoutingConfigError):
+        import_routing_payload([{"target_type": "app", "value": "a.exe", "enabled": 1}])
+    with pytest.raises(RoutingConfigError):
+        import_routing_payload([{"target_type": "app", "value": "a.exe", "enabled": "true"}])
+
+    # name is not a string
+    with pytest.raises(RoutingConfigError):
+        import_routing_payload([{"target_type": "app", "value": "a.exe", "name": 123}])
+
+    # id is not a string
+    with pytest.raises(RoutingConfigError):
+        import_routing_payload([{"target_type": "app", "value": "a.exe", "id": 123}])
 
 
 
