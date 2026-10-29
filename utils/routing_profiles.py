@@ -11,14 +11,14 @@ from pathlib import Path
 from typing import Any
 import uuid
 
+DEFAULT_PROFILE_NAME = "Default"
+
 from .routing_rules import (
     RoutingRule,
     RoutingConfigError,
     import_routing_payload,
     export_routing_payload,
 )
-
-DEFAULT_PROFILE_NAME = "Default"
 
 
 def ensure_routing_profiles(settings: dict[str, Any]) -> str:
@@ -98,6 +98,11 @@ def create_routing_profile(
         settings["routing_profiles"][clean_name] = []
 
     return clean_name
+
+
+def clone_routing_profile(settings: dict[str, Any], source: str, target: str) -> str:
+    """Clone an existing profile under a new name with fresh rule IDs."""
+    return create_routing_profile(settings, target, source_profile=source)
 
 
 def switch_routing_profile(settings: dict[str, Any], name: str) -> str:

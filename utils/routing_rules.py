@@ -378,13 +378,10 @@ def import_routing_rules(
     return rules
 
 
-# Facade re-exports for profile management
-from .routing_profiles import (  # noqa: E402
-    DEFAULT_PROFILE_NAME, ensure_routing_profiles, list_routing_profiles,
-    get_active_profile_name, get_profile_rules, create_routing_profile,
-    switch_routing_profile, rename_routing_profile, delete_routing_profile,
-    export_profile_payload, export_profile_to_file, import_profile_payload,
-    import_profile_from_file, export_all_profiles_payload, export_all_profiles_to_file,
-    import_all_profiles_payload, import_all_profiles_from_file,
-)
+def __getattr__(name: str):
+    from . import routing_profiles
+    if hasattr(routing_profiles, name):
+        return getattr(routing_profiles, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
