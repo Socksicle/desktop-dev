@@ -1,0 +1,341 @@
+"""Management and persistence of named routing presets and profiles.
+
+Enables multiple independent rule sets (e.g. 'Default', 'Gaming', 'AI / LLM')
+with seamless migration from legacy flat configurations.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+import uuid
+
+from .routing_rules import (
+    RoutingRule,
+    RoutingConfigError,
+    import_routing_payload,
+    export_routing_payload,
+)
+
+DEFAULT_PROFILE_NAME = "Default"
+
+
+def ensure_routing_profiles(settings: dict[str, Any]) -> str:
+    """Ensure settings contain valid routing profiles, migrating legacy format if needed."""
+    profiles = settings.get("routing_profiles")
+    if not isinstance(profiles, dict) or not profiles:
+        legacy_rules = settings.get("routing_rules")
+        rule_list = list(legacy_rules) if isinstance(legacy_rules, list) else []
+        settings["routing_profiles"] = {DEFAULT_PROFILE_NAME: rule_list}
+        settings["active_routing_profile"] = DEFAULT_PROFILE_NAME
+        settings["routing_rules"] = settings["routing_profiles"][DEFAULT_PROFILE_NAME]
+        return DEFAULT_PROFILE_NAME
+
+    active = settings.get("active_routing_profile")
+    if not isinstance(active, str) or active not in profiles:
+        active = next(iter(profiles.keys()))
+        settings["active_routing_profile"] = active
+
+    active_rules = profiles[active]
+    settings["routing_rules"] = list(active_rules) if isinstance(active_rules, list) else []
+    return active
+
+
+def list_routing_profiles(settings: dict[str, Any]) -> list[str]:
+    """Return ordered list of profile names."""
+    ensure_routing_profiles(settings)
+    return list(settings["routing_profiles"].keys())
+
+
+def get_active_profile_name(settings: dict[str, Any]) -> str:
+    """Return the name of the active routing profile."""
+    return ensure_routing_profiles(settings)
+
+
+def get_profile_rules(settings: dict[str, Any], profile_name: str | None = None) -> list[RoutingRule]:
+    """Return rules for the specified (or active) profile."""
+    ensure_routing_profiles(settings)
+    target = profile_name or settings["active_routing_profile"]
+    if target not in settings["routing_profiles"]:
+        raise ValueError(f"Routing profile '{target}' not found")
+    raw = settings["routing_profiles"][target]
+    rules: list[RoutingRule] = []
+    if isinstance(raw, list):
+        for item in raw:
+            if isinstance(item, RoutingRule):
+                rules.append(item)
+            elif isinstance(item, dict):
+                rules.append(RoutingRule.from_dict(item))
+    return rules
+
+
+def create_routing_profile(
+    settings: dict[str, Any],
+    name: str,
+    source_profile: str | None = None,
+) -> str:
+    """Create a new profile, either empty or cloned from source_profile."""
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("Profile name cannot be empty")
+    clean_name = name.strip()
+    ensure_routing_profiles(settings)
+
+    if clean_name in settings["routing_profiles"]:
+        raise ValueError(f"Profile '{clean_name}' already exists")
+
+    if source_profile is not None:
+        if source_profile not in settings["routing_profiles"]:
+            raise ValueError(f"Source profile '{source_profile}' not found")
+        source_rules = settings["routing_profiles"][source_profile]
+        cloned_rules: list[dict[str, Any]] = []
+        for r in source_rules:
+            d = dict(r) if isinstance(r, dict) else r.to_dict()
+            d["id"] = uuid.uuid4().hex[:8]
+            cloned_rules.append(d)
+        settings["routing_profiles"][clean_name] = cloned_rules
+    else:
+        settings["routing_profiles"][clean_name] = []
+
+    return clean_name
+
+
+def switch_routing_profile(settings: dict[str, Any], name: str) -> str:
+    """Switch active profile to name and sync settings['routing_rules']."""
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("Profile name cannot be empty")
+    clean_name = name.strip()
+    ensure_routing_profiles(settings)
+
+    if clean_name not in settings["routing_profiles"]:
+        raise ValueError(f"Profile '{clean_name}' does not exist")
+
+    settings["active_routing_profile"] = clean_name
+    active_rules = settings["routing_profiles"][clean_name]
+    settings["routing_rules"] = list(active_rules) if isinstance(active_rules, list) else []
+    return clean_name
+
+
+def rename_routing_profile(settings: dict[str, Any], old_name: str, new_name: str) -> str:
+    """Rename an existing profile while preserving order and active selection."""
+    ensure_routing_profiles(settings)
+    if old_name not in settings["routing_profiles"]:
+        raise ValueError(f"Profile '{old_name}' not found")
+
+    if not isinstance(new_name, str) or not new_name.strip():
+        raise ValueError("New profile name cannot be empty")
+    clean_new = new_name.strip()
+    if clean_new == old_name:
+        return clean_new
+    if clean_new in settings["routing_profiles"]:
+        raise ValueError(f"Profile '{clean_new}' already exists")
+
+    reordered: dict[str, Any] = {}
+    for k, v in settings["routing_profiles"].items():
+        if k == old_name:
+            reordered[clean_new] = v
+        else:
+            reordered[k] = v
+    settings["routing_profiles"] = reordered
+
+    if settings.get("active_routing_profile") == old_name:
+        settings["active_routing_profile"] = clean_new
+    return clean_new
+
+
+def delete_routing_profile(settings: dict[str, Any], name: str) -> str:
+    """Delete a profile. Forbids deleting the last remaining profile."""
+    ensure_routing_profiles(settings)
+    if name not in settings["routing_profiles"]:
+        raise ValueError(f"Profile '{name}' not found")
+
+    if len(settings["routing_profiles"]) <= 1:
+        raise ValueError("Cannot delete the last remaining routing profile")
+
+    del settings["routing_profiles"][name]
+
+    if settings.get("active_routing_profile") == name:
+        new_active = next(iter(settings["routing_profiles"].keys()))
+        settings["active_routing_profile"] = new_active
+        active_rules = settings["routing_profiles"][new_active]
+        settings["routing_rules"] = list(active_rules) if isinstance(active_rules, list) else []
+
+    return settings["active_routing_profile"]
+
+
+def export_profile_payload(
+    settings: dict[str, Any],
+    profile_name: str | None = None,
+) -> dict[str, Any]:
+    """Export single profile to a canonical dict payload."""
+    ensure_routing_profiles(settings)
+    target = profile_name or settings["active_routing_profile"]
+    if target not in settings["routing_profiles"]:
+        raise ValueError(f"Routing profile '{target}' not found")
+
+    rules = settings["routing_profiles"][target]
+    base_payload = export_routing_payload(rules)
+    return {
+        "schema": "socksicle-routing-profile",
+        "version": 1,
+        "name": target,
+        "routing_rules": base_payload["routing_rules"],
+    }
+
+
+def export_profile_to_file(
+    settings: dict[str, Any],
+    path: Path | str,
+    profile_name: str | None = None,
+) -> Path:
+    """Export a single profile to a JSON file."""
+    dest = Path(path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    payload = export_profile_payload(settings, profile_name)
+    dest.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    return dest
+
+
+def import_profile_payload(
+    data: Any,
+    settings: dict[str, Any] | None = None,
+    name_override: str | None = None,
+    make_active: bool = False,
+) -> tuple[str, list[RoutingRule]]:
+    """Parse, validate and optionally store an imported single profile."""
+    if not isinstance(data, dict):
+        raise RoutingConfigError(f"Profile configuration root must be a dict, got {type(data).__name__}")
+
+    rules = import_routing_payload(data)
+
+    target_name = name_override or data.get("name") or "Imported Profile"
+    if not isinstance(target_name, str) or not target_name.strip():
+        target_name = "Imported Profile"
+    clean_name = target_name.strip()
+
+    if settings is not None:
+        ensure_routing_profiles(settings)
+        final_name = clean_name
+        counter = 1
+        while final_name in settings["routing_profiles"]:
+            final_name = f"{clean_name} ({counter})"
+            counter += 1
+
+        settings["routing_profiles"][final_name] = [r.to_dict() for r in rules]
+        if make_active:
+            switch_routing_profile(settings, final_name)
+        return final_name, rules
+
+    return clean_name, rules
+
+
+def import_profile_from_file(
+    path: Path | str,
+    settings: dict[str, Any] | None = None,
+    name_override: str | None = None,
+    make_active: bool = False,
+) -> tuple[str, list[RoutingRule]]:
+    """Import and validate single profile from a JSON file."""
+    p = Path(path)
+    if not p.is_file():
+        raise FileNotFoundError(f"Routing profile file not found: {p}")
+    try:
+        content = p.read_text(encoding="utf-8")
+    except UnicodeDecodeError as e:
+        raise RoutingConfigError(f"Invalid UTF-8 encoding in profile file: {e}") from e
+    except OSError as e:
+        raise RoutingConfigError(f"Failed to read routing profile file: {e}") from e
+
+    try:
+        data = json.loads(content)
+    except json.JSONDecodeError as e:
+        raise RoutingConfigError(f"Malformed JSON in routing profile: {e}") from e
+
+    return import_profile_payload(data, settings, name_override, make_active)
+
+
+def export_all_profiles_payload(settings: dict[str, Any]) -> dict[str, Any]:
+    """Export all profiles bundle to a canonical dict payload."""
+    ensure_routing_profiles(settings)
+    profiles_dict: dict[str, list[dict[str, Any]]] = {}
+    for name, raw_rules in settings["routing_profiles"].items():
+        base = export_routing_payload(raw_rules)
+        profiles_dict[name] = base["routing_rules"]
+
+    return {
+        "schema": "socksicle-routing-bundle",
+        "version": 1,
+        "active_profile": settings["active_routing_profile"],
+        "profiles": profiles_dict,
+    }
+
+
+def export_all_profiles_to_file(settings: dict[str, Any], path: Path | str) -> Path:
+    """Export all profiles bundle to a JSON file."""
+    dest = Path(path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    payload = export_all_profiles_payload(settings)
+    dest.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    return dest
+
+
+def import_all_profiles_payload(
+    data: Any,
+    settings: dict[str, Any] | None = None,
+    merge: bool = False,
+) -> dict[str, list[RoutingRule]]:
+    """Parse, validate and optionally store an imported profiles bundle."""
+    if not isinstance(data, dict):
+        raise RoutingConfigError(f"Bundle configuration root must be a dict, got {type(data).__name__}")
+
+    raw_profiles = data.get("profiles")
+    if not isinstance(raw_profiles, dict):
+        raise RoutingConfigError("Bundle configuration is missing required 'profiles' dictionary")
+    if not raw_profiles:
+        raise RoutingConfigError("Bundle 'profiles' dictionary cannot be empty")
+
+    validated: dict[str, list[RoutingRule]] = {}
+    for name, rules_raw in raw_profiles.items():
+        if not isinstance(name, str) or not name.strip():
+            raise RoutingConfigError("Profile name in bundle must be a non-empty string")
+        clean_name = name.strip()
+        validated[clean_name] = import_routing_payload(rules_raw)
+
+    if settings is not None:
+        if not merge or "routing_profiles" not in settings or not isinstance(settings["routing_profiles"], dict):
+            settings["routing_profiles"] = {}
+
+        for name, rules in validated.items():
+            settings["routing_profiles"][name] = [r.to_dict() for r in rules]
+
+        active_target = data.get("active_profile")
+        if isinstance(active_target, str) and active_target in settings["routing_profiles"]:
+            switch_routing_profile(settings, active_target)
+        else:
+            ensure_routing_profiles(settings)
+
+    return validated
+
+
+def import_all_profiles_from_file(
+    path: Path | str,
+    settings: dict[str, Any] | None = None,
+    merge: bool = False,
+) -> dict[str, list[RoutingRule]]:
+    """Import and validate all profiles bundle from a JSON file."""
+    p = Path(path)
+    if not p.is_file():
+        raise FileNotFoundError(f"Routing bundle file not found: {p}")
+    try:
+        content = p.read_text(encoding="utf-8")
+    except UnicodeDecodeError as e:
+        raise RoutingConfigError(f"Invalid UTF-8 encoding in bundle file: {e}") from e
+    except OSError as e:
+        raise RoutingConfigError(f"Failed to read bundle file: {e}") from e
+
+    try:
+        data = json.loads(content)
+    except json.JSONDecodeError as e:
+        raise RoutingConfigError(f"Malformed JSON in routing bundle: {e}") from e
+
+    return import_all_profiles_payload(data, settings, merge)

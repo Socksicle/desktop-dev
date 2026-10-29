@@ -123,6 +123,10 @@ def clean_rule_value(target_type: str, value: str) -> str:
 
 def load_routing_rules(settings: dict[str, Any]) -> list[RoutingRule]:
     """Load and deserialize routing rules from settings dict."""
+    if "routing_profiles" in settings and isinstance(settings["routing_profiles"], dict):
+        active = str(settings.get("active_routing_profile") or "Default")
+        if active in settings["routing_profiles"] and not settings.get("routing_rules"):
+            settings["routing_rules"] = settings["routing_profiles"][active]
     raw = settings.get("routing_rules") or []
     rules = []
     seen_ids: set[str] = set()
@@ -146,6 +150,9 @@ def save_routing_rules(settings: dict[str, Any], rules: list[RoutingRule | dict]
         elif isinstance(r, dict):
             serialized.append(RoutingRule.from_dict(r).to_dict())
     settings["routing_rules"] = serialized
+    if "routing_profiles" in settings and isinstance(settings["routing_profiles"], dict):
+        active = str(settings.get("active_routing_profile") or "Default")
+        settings["routing_profiles"][active] = serialized
 
 
 def build_singbox_rules(rules: list[RoutingRule | dict], tun_mode: bool = True) -> list[dict[str, Any]]:
@@ -369,4 +376,15 @@ def import_routing_rules(
     if settings is not None:
         save_routing_rules(settings, rules)
     return rules
+
+
+# Facade re-exports for profile management
+from .routing_profiles import (  # noqa: E402
+    DEFAULT_PROFILE_NAME, ensure_routing_profiles, list_routing_profiles,
+    get_active_profile_name, get_profile_rules, create_routing_profile,
+    switch_routing_profile, rename_routing_profile, delete_routing_profile,
+    export_profile_payload, export_profile_to_file, import_profile_payload,
+    import_profile_from_file, export_all_profiles_payload, export_all_profiles_to_file,
+    import_all_profiles_payload, import_all_profiles_from_file,
+)
 
