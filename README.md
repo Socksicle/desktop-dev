@@ -4,7 +4,7 @@
 
 Socksicle is a desktop proxy client for Windows and Linux. It manages the `sing-box` and Xray proxy cores and routes traffic through a local SOCKS5 proxy or a system-wide TUN interface.
 
-> **Project status:** Beta (`0.1.2-rc.1`). Expect bugs; settings and behavior may change between releases.
+> **Project status:** Beta (`0.1.3-rc.1`). Expect bugs; settings and behavior may change between releases.
 
 | Main window | Settings | About |
 |:---:|:---:|:---:|
