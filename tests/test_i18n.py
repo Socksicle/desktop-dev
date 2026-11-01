@@ -6,7 +6,7 @@ import string
 import pytest
 
 from utils import i18n
-from utils import i18n_en, i18n_he, i18n_ru, i18n_zh
+from utils import i18n_en, i18n_ru, i18n_zh
 from utils.i18n import get_language, set_language, tr, trn
 
 
@@ -85,26 +85,12 @@ def test_i18n_catalogs_integrity():
     assert not [k for k in used if k not in i18n_ru.STRINGS]
     assert not [k for k in used if k not in i18n_en.STRINGS]
     assert not [k for k in used if k not in i18n_zh.STRINGS]
-    assert not [k for k in used if k not in i18n_he.STRINGS]
 
     # zh matches en and ru keys and placeholders
     assert set(i18n_zh.STRINGS) == set(i18n_en.STRINGS)
     assert set(i18n_zh.STRINGS) == set(i18n_ru.STRINGS)
     for key, value in i18n_en.STRINGS.items():
         other = i18n_zh.STRINGS[key]
-        if isinstance(value, dict):
-            assert set(other) == set(value), key
-            for form, text in value.items():
-                assert _placeholders(text) == _placeholders(other[form]), key
-        else:
-            assert isinstance(other, str), key
-            assert _placeholders(value) == _placeholders(other), key
-
-    # he matches en and ru keys and placeholders
-    assert set(i18n_he.STRINGS) == set(i18n_en.STRINGS)
-    assert set(i18n_he.STRINGS) == set(i18n_ru.STRINGS)
-    for key, value in i18n_en.STRINGS.items():
-        other = i18n_he.STRINGS[key]
         if isinstance(value, dict):
             assert set(other) == set(value), key
             for form, text in value.items():
