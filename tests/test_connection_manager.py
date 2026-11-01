@@ -88,17 +88,6 @@ class ConnectionManagerApplySettingsTest(unittest.TestCase):
         mgr_xray.apply_settings({"hy2_insecure": True})
         self.assertFalse(hasattr(mgr_xray.engine, "hy2_insecure"))
 
-        # block_udp on sing-box & xray
-        for e_key in ("sing-box", "xray"):
-            mgr = ConnectionManager({"engine": e_key})
-            try:
-                mgr.apply_settings({"block_udp": True})
-                self.assertTrue(mgr.engine.block_udp)
-                mgr.apply_settings({"block_udp": False})
-                self.assertFalse(mgr.engine.block_udp)
-            finally:
-                mgr.apply_settings({"block_udp": False})
-
         # killswitch toggle
         mgr_ks = ConnectionManager({"killswitch": True})
         self.assertTrue(mgr_ks.kill_switch_enabled)
@@ -123,7 +112,7 @@ class ConnectionManagerSwitchEngineTest(unittest.TestCase):
     def setUp(self):
         for et in (EngineType.SINGBOX, EngineType.XRAY):
             eng = get_engine(et)
-            for attr, val in (("custom_dns", None), ("block_udp", False), ("tun_mode", False), ("hy2_insecure", False), ("tls_fragment", False), ("mux_enabled", False)):
+            for attr, val in (("custom_dns", None), ("tun_mode", False), ("hy2_insecure", False), ("tls_fragment", False), ("mux_enabled", False)):
                 if hasattr(eng, attr):
                     setattr(eng, attr, val)
 
@@ -148,10 +137,9 @@ class ConnectionManagerSwitchEngineTest(unittest.TestCase):
 
         # Carries engine settings
         mgr3 = ConnectionManager()
-        mgr3.apply_settings({"custom_dns": "https://dns.quad9.net/dns-query", "block_udp": True})
+        mgr3.apply_settings({"custom_dns": "https://dns.quad9.net/dns-query", "tun_mode": True})
         mgr3.switch_engine(get_engine(EngineType.XRAY))
         self.assertEqual(mgr3.engine.custom_dns, "https://dns.quad9.net/dns-query")
-        self.assertTrue(mgr3.engine.block_udp)
 
         # Handles disconnect type error and runtime error safely
         fake_old = mock.Mock()
@@ -198,7 +186,7 @@ class ConnectionManagerToggleTest(unittest.TestCase):
     def setUp(self):
         for et in (EngineType.SINGBOX, EngineType.XRAY):
             eng = get_engine(et)
-            for attr, val in (("custom_dns", None), ("block_udp", False), ("tun_mode", False), ("hy2_insecure", False), ("tls_fragment", False), ("mux_enabled", False)):
+            for attr, val in (("custom_dns", None), ("tun_mode", False), ("hy2_insecure", False), ("tls_fragment", False), ("mux_enabled", False)):
                 if hasattr(eng, attr):
                     setattr(eng, attr, val)
 

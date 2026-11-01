@@ -180,7 +180,6 @@ class SingBoxEngine(ProxyEngine):
         self.tun_mode = False
         self.custom_dns = None
         self.hy2_insecure = False
-        self.block_udp = False
         self.bypass_lan = True
         self.tls_fragment = False
         self.mux_enabled = False
@@ -208,7 +207,7 @@ class SingBoxEngine(ProxyEngine):
 
         self._xray_port = _find_free_port()
         cfg = generate_xray_config(
-            server, self._xray_port, custom_dns=self.custom_dns, block_udp=self.block_udp
+            server, self._xray_port, custom_dns=self.custom_dns
         )
 
         fd, path = tempfile.mkstemp(prefix="xray-sb-bridge-", suffix=".json")
@@ -424,7 +423,6 @@ class SingBoxEngine(ProxyEngine):
             tun_mode=self.tun_mode,
             custom_dns=self.custom_dns,
             hy2_insecure=self.hy2_insecure,
-            block_udp=self.block_udp,
             bypass_lan=self.bypass_lan,
             available_servers=self.available_servers,
             api_port=self._api_port,

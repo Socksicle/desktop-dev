@@ -147,8 +147,6 @@ class ConnectionManager(QObject):
             self._engine.custom_dns = custom_dns
         if hasattr(self._engine, "hy2_insecure"):
             self._engine.hy2_insecure = bool(self._settings.get("hy2_insecure", False))
-        if hasattr(self._engine, "block_udp"):
-            self._engine.block_udp = bool(self._settings.get("block_udp", False))
         if hasattr(self._engine, "bypass_lan"):
             self._engine.bypass_lan = bool(self._settings.get("bypass_lan", True))
         if hasattr(self._engine, "routing_rules"):
@@ -211,7 +209,7 @@ class ConnectionManager(QObject):
         # the active engine before (or independently of) a switch; without
         # this carry-over a dropped engine takes custom_dns and the toggles
         # with it and the replacement silently falls back to defaults.
-        for attr in ("custom_dns", "hy2_insecure", "block_udp", "tun_mode",
+        for attr in ("custom_dns", "hy2_insecure", "tun_mode",
                      "bypass_lan", "tls_fragment", "mux_enabled", "mux_protocol",
                      "mux_max_connections", "routing_rules"):
             if hasattr(old, attr) and hasattr(engine, attr):
@@ -290,8 +288,6 @@ class ConnectionManager(QObject):
                 self._engine.tun_mode = bool(tun_mode)
             if hasattr(self._engine, "hy2_insecure"):
                 self._engine.hy2_insecure = bool(self._settings.get("hy2_insecure", False))
-            if hasattr(self._engine, "block_udp"):
-                self._engine.block_udp = bool(self._settings.get("block_udp", False))
             if hasattr(self._engine, "bypass_lan"):
                 self._engine.bypass_lan = bool(self._settings.get("bypass_lan", True))
             if hasattr(self._engine, "tls_fragment"):

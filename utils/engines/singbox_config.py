@@ -237,7 +237,6 @@ def _generate_config(
     tun_mode=False,
     custom_dns=None,
     hy2_insecure: bool = False,
-    block_udp: bool = False,
     available_servers: list | None = None,
     api_port: int | None = None,
     api_secret: str | None = None,
@@ -370,7 +369,7 @@ def _generate_config(
                           "action": "hijack-dns"})
     else:
         # Sniff only DNS ports so DNS traffic through the mixed inbound is
-        # routed to the proxy even when block_udp rejects other UDP.
+        # routed to the proxy.
         rules.append({"port": 53, "action": "sniff"})
         rules.append({"protocol": "dns", "action": "route", "outbound": "proxy"})
     rules.append({"port": 123, "action": "route", "outbound": "direct"})
@@ -389,8 +388,6 @@ def _generate_config(
     if routing_rules:
         from utils.routing_rules import build_singbox_rules
         rules.extend(build_singbox_rules(routing_rules, tun_mode=tun_mode))
-    if block_udp:
-        rules.append({"network": "udp", "action": "reject"})
 
     inbounds: list[dict] = []
     if tun_mode:

@@ -427,40 +427,6 @@ class SingBoxDnsServerTest(unittest.TestCase):
                 _build_singbox_dns_server(target)
 
 
-class SingBoxBlockUdpTest(unittest.TestCase):
-
-    def _ss_server(self):
-        return _FakeServer(protocol=ProxyProtocol.SHADOWSOCKS, host="1.2.3.4", port=8388, method="aes-256-gcm", password="secret")
-
-    def test_block_udp_lifecycle_and_modes(self):
-        # Off by default in plain and TUN modes
-        for tun in (False, True):
-            cfg = _generate_config(self._ss_server(), 1080, tun_mode=tun)
-            self.assertNotIn({"network": "udp", "action": "reject"}, cfg["route"]["rules"])
-            self.assertNotIn("block", [o.get("tag") for o in cfg["outbounds"]])
-
-        # Plain mode with block_udp keeps DNS first
-        cfg_plain = _generate_config(self._ss_server(), 1080, block_udp=True)
-        rules_plain = cfg_plain["route"]["rules"]
-        self.assertEqual(rules_plain[0], {"port": 53, "action": "sniff"})
-        self.assertEqual(rules_plain[1], {"protocol": "dns", "action": "route", "outbound": "proxy"})
-        self.assertEqual(rules_plain[-1], {"network": "udp", "action": "reject"})
-
-        # TUN mode keeps DNS hijack before reject
-        cfg_tun = _generate_config(self._ss_server(), 1080, tun_mode=True, block_udp=True)
-        rules_tun = cfg_tun["route"]["rules"]
-        hijack = next(i for i, r in enumerate(rules_tun) if r.get("action") == "hijack-dns")
-        reject = next(i for i, r in enumerate(rules_tun) if r.get("action") == "reject")
-        self.assertLess(hijack, reject)
-        self.assertEqual(rules_tun[reject], {"network": "udp", "action": "reject"})
-
-        # Engine propagation
-        engine = SingBoxEngine()
-        self.assertFalse(engine.block_udp)
-        engine.block_udp = True
-        self.assertIn({"network": "udp", "action": "reject"}, engine.build_config(self._ss_server())["route"]["rules"])
-
-
 class SingBoxTunnelOptionsTest(unittest.TestCase):
 
     def _ss_server(self):

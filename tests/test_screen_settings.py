@@ -305,14 +305,12 @@ def test_tunnel_section_controls_and_saved_values():
     screen = SettingsScreen(settings, theme)
     screen.show()
 
-    assert screen.sw_block_udp is None
     assert screen.sw_tls_fragment is None
     assert screen.sw_mux is None
     assert screen.mux_settings is None
 
     screen.open_section("tunnel", "Tunnel")
     assert screen.card_tunnel.isHidden() is False
-    assert screen.sw_block_udp is not None
     assert screen.sw_tls_fragment is not None
     assert screen.sw_mux is not None
     assert screen.mux_settings is not None
@@ -322,11 +320,6 @@ def test_tunnel_section_controls_and_saved_values():
 
     emitted = []
     screen.settingChanged.connect(lambda k, v: emitted.append((k, v)))
-
-    # Toggle block UDP
-    screen.sw_block_udp.toggled.emit(True)
-    assert ("block_udp", True) in emitted
-    assert screen.settings["block_udp"] is True
 
     # Toggle tls fragment
     screen.sw_tls_fragment.toggled.emit(True)

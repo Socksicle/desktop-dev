@@ -567,7 +567,6 @@ class SettingsScreen(QWidget):
         self.sw_tun = None
         self.sw_killswitch = None
         self.sw_hy2_insecure = None
-        self.sw_block_udp = None
         self.sw_bypass_lan = None
         self.sw_tls_fragment = None
         self.sw_mux = None
@@ -988,14 +987,6 @@ class SettingsScreen(QWidget):
         tunnel_layout = QVBoxLayout(self.card_tunnel)
         tunnel_layout.setContentsMargins(16, 16, 16, 16)
         tunnel_layout.setSpacing(14)
-
-        self.sw_block_udp = self._add_toggle_row(
-            tunnel_layout,
-            tr("set.blockudp"),
-            tr("set.blockudp_sub"),
-            bool(self.settings.get("block_udp", False))
-        )
-        self.sw_block_udp.toggled.connect(lambda s: self._emit_setting("block_udp", bool(s)))
 
         self.sw_bypass_lan = self._add_toggle_row(
             tunnel_layout,
@@ -2155,7 +2146,7 @@ class SettingsScreen(QWidget):
             if group is not None:
                 group.apply_theme(theme)
 
-        for sw in [self.sw_amoled, self.sw_invert_scroll, self.sw_show_server_card, self.sw_show_ip_card, self.sw_show_flags, self.sw_killswitch, self.sw_hy2_insecure, self.sw_block_udp, self.sw_bypass_lan, self.sw_tls_fragment, self.sw_mux, self.sw_autostart, self.sw_tray, self.sw_auto_update_subs, self.sw_fake_hwid, self.sw_notif_master, self.sw_notif_connecting, self.sw_notif_connected, self.sw_notif_disconnected, self.sw_notif_connection_error, self.sw_notif_sub_updated, self.sw_notif_sub_error, self.sw_notif_killswitch, self.sw_notif_tray_minimized]:
+        for sw in [self.sw_amoled, self.sw_invert_scroll, self.sw_show_server_card, self.sw_show_ip_card, self.sw_show_flags, self.sw_killswitch, self.sw_hy2_insecure, self.sw_bypass_lan, self.sw_tls_fragment, self.sw_mux, self.sw_autostart, self.sw_tray, self.sw_auto_update_subs, self.sw_fake_hwid, self.sw_notif_master, self.sw_notif_connecting, self.sw_notif_connected, self.sw_notif_disconnected, self.sw_notif_connection_error, self.sw_notif_sub_updated, self.sw_notif_sub_error, self.sw_notif_killswitch, self.sw_notif_tray_minimized]:
             if sw is not None:
                 sw.apply_theme(theme)
 

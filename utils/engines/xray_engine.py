@@ -242,13 +242,9 @@ _XRAY_OUTBOUND_BUILDERS = {
 }
 
 
-def _generate_config(server, local_port, custom_dns=None, block_udp: bool = False,
+def _generate_config(server, local_port, custom_dns=None,
                      routing_rules: list | None = None) -> dict:
-    """Generate xray JSON config for a single proxy server.
-
-    ``block_udp`` drops internet UDP traffic via a blackhole outbound
-    (applies on reconnect).
-    """
+    """Generate xray JSON config for a single proxy server."""
     protocol = getattr(server, 'protocol', ProxyProtocol.SHADOWSOCKS)
     builder = _XRAY_OUTBOUND_BUILDERS.get(protocol)
     if builder is None:
@@ -273,16 +269,10 @@ def _generate_config(server, local_port, custom_dns=None, block_udp: bool = Fals
                 "tag": "direct",
                 "protocol": "freedom"
             },
-            *([{"tag": "blocked", "protocol": "blackhole"}] if block_udp else []),
         ],
         "routing": {
             "domainStrategy": "IPIfNonMatch",
-            "rules": [
-                *([
-                    {"type": "field", "port": "53", "outboundTag": "proxy"},
-                    {"type": "field", "network": "udp", "outboundTag": "blocked"},
-                ] if block_udp else []),
-            ],
+            "rules": [],
         }
     }
     if custom_dns and custom_dns.strip() and custom_dns.strip().lower() != "default":
@@ -319,7 +309,6 @@ class XrayEngine(ProxyEngine):
     def __init__(self):
         super().__init__()
         self.custom_dns = None
-        self.block_udp = False
 
     def find_binary(self):
         return _find_binary()
@@ -329,7 +318,6 @@ class XrayEngine(ProxyEngine):
 
     def build_config(self, server):
         return _generate_config(server, self.local_port, custom_dns=self.custom_dns,
-                                block_udp=self.block_udp,
                                 routing_rules=getattr(self, "routing_rules", None))
 
     def build_args(self, server):
