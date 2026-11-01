@@ -361,7 +361,17 @@ def grant_tun_capabilities(binary_path: str | Path | None, parent_window=None) -
     # If the binary is on a read-only filesystem (e.g. SquashFS inside an AppImage)
     # setcap will fail with EROFS. Copy it to the user config dir where it can be modified.
     appdir = os.environ.get("APPDIR")
-    is_ro_mount = bool(appdir and str(path).startswith(appdir)) or "/tmp/.mount_" in str(path) or not os.access(path, os.W_OK)
+    is_ro_fs = False
+    try:
+        is_ro_fs = bool(os.statvfs(path).f_flag & os.ST_RDONLY)
+    except OSError:
+        pass
+    is_ro_mount = (
+        bool(appdir and str(path).startswith(appdir))
+        or "/tmp/.mount_" in str(path)
+        or is_ro_fs
+        or (not os.access(path, os.W_OK) and ("mount" in str(path) or bool(appdir)))
+    )
     if is_ro_mount:
         try:
             user_bin_dir = get_config_dir() / "bin" / "singbox"

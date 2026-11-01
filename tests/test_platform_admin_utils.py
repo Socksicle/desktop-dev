@@ -328,7 +328,7 @@ def test_tun_polkit_rule_guards_ppid():
     assert "polkit.Result.NOT_HANDLED" in content
 
     # Simulate the rule's decision logic in Python to verify behavior
-    def simulate_rule(action_id: str, ppid: int | None, caps: int) -> str:
+    def simulate_rule(action_id: str, ppid: int | None, ppid_caps: int, subject_caps: int = 0) -> str:
         allowed = {
             "org.freedesktop.resolve1.set-dns-servers": True,
             "org.freedesktop.resolve1.set-domains": True,
@@ -337,14 +337,17 @@ def test_tun_polkit_rule_guards_ppid():
         }
         if action_id not in allowed:
             return "NOT_HANDLED"
+        if (subject_caps & 0x1000) != 0:
+            return "YES"
         if not ppid or ppid <= 1:
             return "NOT_HANDLED"
-        if (caps & 0x1000) != 0:
+        if (ppid_caps & 0x1000) != 0:
             return "YES"
         return "NOT_HANDLED"
 
     # Action checks
     assert simulate_rule("org.freedesktop.resolve1.set-dns-servers", 100, 0x1000) == "YES"
+    assert simulate_rule("org.freedesktop.resolve1.set-dns-servers", 100, 0, subject_caps=0x1000) == "YES"
     assert simulate_rule("other.action", 100, 0x1000) == "NOT_HANDLED"
 
     # Security regression: double-fork orphan reparented to PID 1 (all caps) MUST be rejected
