@@ -565,7 +565,6 @@ class SettingsScreen(QWidget):
         self.sw_show_flags = None
         self.engine_combo = None
         self.sw_tun = None
-        self.sw_killswitch = None
         self.sw_hy2_insecure = None
         self.sw_bypass_lan = None
         self.sw_tls_fragment = None
@@ -591,7 +590,6 @@ class SettingsScreen(QWidget):
         self.sw_notif_connection_error = None
         self.sw_notif_sub_updated = None
         self.sw_notif_sub_error = None
-        self.sw_notif_killswitch = None
         self.sw_notif_tray_minimized = None
         self.notif_types_box = None
         self.sw_auto_update_subs = None
@@ -919,14 +917,6 @@ class SettingsScreen(QWidget):
             self.settings.get("engine", ENGINE_FALLBACK)
         )
         self.engine_combo.currentIndexChanged.connect(self._on_engine_changed)
-
-        self.sw_killswitch = self._add_toggle_row(
-            conn_layout,
-            tr("set.kill"),
-            tr("set.kill_sub"),
-            self.settings.get("killswitch", False)
-        )
-        self.sw_killswitch.toggled.connect(lambda s: self._emit_setting("killswitch", s))
 
         port_row = QHBoxLayout()
         port_row.setSpacing(12)
@@ -1314,16 +1304,6 @@ class SettingsScreen(QWidget):
             lambda s: self._on_notif_child_toggled("notify_sub_error", s)
         )
 
-        self.sw_notif_killswitch = self._add_toggle_row(
-            types_layout,
-            tr("set.notify_killswitch"),
-            tr("set.notify_killswitch_sub"),
-            self.settings.get("notify_killswitch", True)
-        )
-        self.sw_notif_killswitch.toggled.connect(
-            lambda s: self._on_notif_child_toggled("notify_killswitch", s)
-        )
-
         self.sw_notif_tray_minimized = self._add_toggle_row(
             types_layout,
             tr("set.notify_tray_minimized"),
@@ -1347,7 +1327,6 @@ class SettingsScreen(QWidget):
             "notify_connection_error": self.sw_notif_connection_error,
             "notify_sub_updated": self.sw_notif_sub_updated,
             "notify_sub_error": self.sw_notif_sub_error,
-            "notify_killswitch": self.sw_notif_killswitch,
             "notify_tray_minimized": self.sw_notif_tray_minimized,
         }
         sw = child_switches.get(key)
@@ -1386,7 +1365,6 @@ class SettingsScreen(QWidget):
             ("notify_connection_error", self.sw_notif_connection_error),
             ("notify_sub_updated", self.sw_notif_sub_updated),
             ("notify_sub_error", self.sw_notif_sub_error),
-            ("notify_killswitch", self.sw_notif_killswitch),
             ("notify_tray_minimized", self.sw_notif_tray_minimized),
         ]
         self._syncing_notif_switches = True
@@ -1837,11 +1815,7 @@ class SettingsScreen(QWidget):
 
         port = self.settings.get("local_port", self.settings.get("socks5_port", 1080))
         engine_str = self.settings.get("engine", ENGINE_FALLBACK)
-        parts = [str(port)]
-        if self.settings.get("killswitch", False):
-            parts.append(tr("set.kill"))
-        parts.append(engine_str)
-        self.hub_row_connection.set_subtitle(", ".join(parts))
+        self.hub_row_connection.set_subtitle(f"{port}, {engine_str}")
         self.hub_row_connection.hide_badge()
 
         if hasattr(self, "hub_row_routing"):
@@ -1863,7 +1837,6 @@ class SettingsScreen(QWidget):
                     "notify_connection_error",
                     "notify_sub_updated",
                     "notify_sub_error",
-                    "notify_killswitch",
                     "notify_tray_minimized",
                 ]
                 enabled_count = sum(1 for t in types if self.settings.get(t, True))
@@ -2146,7 +2119,7 @@ class SettingsScreen(QWidget):
             if group is not None:
                 group.apply_theme(theme)
 
-        for sw in [self.sw_amoled, self.sw_invert_scroll, self.sw_show_server_card, self.sw_show_ip_card, self.sw_show_flags, self.sw_killswitch, self.sw_hy2_insecure, self.sw_bypass_lan, self.sw_tls_fragment, self.sw_mux, self.sw_autostart, self.sw_tray, self.sw_auto_update_subs, self.sw_fake_hwid, self.sw_notif_master, self.sw_notif_connecting, self.sw_notif_connected, self.sw_notif_disconnected, self.sw_notif_connection_error, self.sw_notif_sub_updated, self.sw_notif_sub_error, self.sw_notif_killswitch, self.sw_notif_tray_minimized]:
+        for sw in [self.sw_amoled, self.sw_invert_scroll, self.sw_show_server_card, self.sw_show_ip_card, self.sw_show_flags, self.sw_hy2_insecure, self.sw_bypass_lan, self.sw_tls_fragment, self.sw_mux, self.sw_autostart, self.sw_tray, self.sw_auto_update_subs, self.sw_fake_hwid, self.sw_notif_master, self.sw_notif_connecting, self.sw_notif_connected, self.sw_notif_disconnected, self.sw_notif_connection_error, self.sw_notif_sub_updated, self.sw_notif_sub_error, self.sw_notif_tray_minimized]:
             if sw is not None:
                 sw.apply_theme(theme)
 

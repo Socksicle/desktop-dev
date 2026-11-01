@@ -159,7 +159,7 @@ class ConnectionManager(QObject):
                 "mux_protocol", MUX_DEFAULT_PROTOCOL)
             self._engine.mux_max_connections = self._settings.get(
                 "mux_max_connections", MUX_MAX_CONNECTIONS_DEFAULT)
-        self.kill_switch_enabled = bool(self._settings.get("killswitch", False))
+        self.kill_switch_enabled = False
         engine_val = self._settings.get("engine", "auto")
         if tun_mode:
             from .engines.base import EngineType

@@ -631,30 +631,20 @@ class RoundedWindow(QWidget):
             if not self._ensure_backend():
                 return
             tun_mode = bool(self.settings.get("tun_mode", False))
-            kill_switch = bool(self.settings.get("killswitch", False))
-            if tun_mode or kill_switch:
+            if tun_mode:
                 from utils.platform_utils import (
                     is_admin, elevate_restart, is_windows, is_linux,
                     grant_tun_capabilities
                 )
-                if is_windows() and tun_mode and kill_switch:
-                    MessageBox.warning(
-                        self, tr("dlg.ks_tun_title"), tr("dlg.ks_tun_text"))
-                    return
                 if is_windows() and not is_admin():
-                    text = tr("dlg.admin_text") if tun_mode else tr("dlg.admin_ks_text")
                     reply = MessageBox.question(
-                        self, tr("dlg.admin_title"), text,
+                        self, tr("dlg.admin_title"), tr("dlg.admin_text"),
                         MessageBox.Yes | MessageBox.No,
                         MessageBox.Yes)
                     if reply == MessageBox.Yes:
                         elevate_restart()
                     return
-                if kill_switch and is_linux() and not is_admin():
-                    MessageBox.warning(
-                        self, tr("dlg.admin_title"), tr("dlg.admin_ks_linux_text"))
-                    return
-                if tun_mode and is_linux():
+                if is_linux():
                     # grant_tun_capabilities is a silent no-op when privileges
                     # are already in place; prompts once through Polkit otherwise.
                     engine = self.connection_manager.engine

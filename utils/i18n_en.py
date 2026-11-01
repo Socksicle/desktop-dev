@@ -259,7 +259,7 @@ STRINGS = {
     "set.hub_appearance": "Appearance",
     "set.hub_appearance_sub": "Colors, themes, scroll direction",
     "set.hub_connection": "Connection",
-    "set.hub_connection_sub": "Proxy core, TUN, Kill Switch, DNS, SOCKS5 port",
+    "set.hub_connection_sub": "Proxy core, TUN, DNS, SOCKS5 port",
     "set.hub_routing": "Routing (beta)",
     "set.hub_routing_sub": "Rules for apps, processes, domains, and IPs",
     "set.hub_tunnel": "Tunnel",

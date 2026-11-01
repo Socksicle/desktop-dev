@@ -88,13 +88,11 @@ class ConnectionManagerApplySettingsTest(unittest.TestCase):
         mgr_xray.apply_settings({"hy2_insecure": True})
         self.assertFalse(hasattr(mgr_xray.engine, "hy2_insecure"))
 
-        # killswitch toggle
+        # killswitch permanently disabled
         mgr_ks = ConnectionManager({"killswitch": True})
-        self.assertTrue(mgr_ks.kill_switch_enabled)
-        mgr_ks.apply_settings({"killswitch": False})
         self.assertFalse(mgr_ks.kill_switch_enabled)
         mgr_ks.apply_settings({"killswitch": True})
-        self.assertTrue(mgr_ks.kill_switch_enabled)
+        self.assertFalse(mgr_ks.kill_switch_enabled)
 
         # tunnel options (fragment, mux)
         try:

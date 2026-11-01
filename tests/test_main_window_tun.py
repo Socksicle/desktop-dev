@@ -72,45 +72,19 @@ def test_platform_elevation_and_killswitch_rules(main_win, monkeypatch):
     assert tr("dlg.admin_title") in questions_win[0][0]
     assert len(elevate_win) == 1
 
-    # 2. Windows Kill Switch asks for UAC elevation
+    # 2. Kill switch is fully off: settings['killswitch'] = True does not trigger elevation
     main_win.settings["tun_mode"] = False
     main_win.settings["killswitch"] = True
     questions_ks = []
-    elevate_ks = []
     toggled = []
     monkeypatch.setattr(QMessageBox, "question", lambda p, t, txt, b, d: questions_ks.append((t, txt)) or QMessageBox.Yes)
-    monkeypatch.setattr("utils.platform_utils.elevate_restart", lambda: elevate_ks.append(True))
     monkeypatch.setattr(main_win.connection_manager, "toggle", lambda srv, connect: toggled.append((srv, connect)))
 
+    from PySide6.QtCore import QThreadPool
     main_win.toggle_connection(True)
-    assert len(questions_ks) == 1
-    assert tr("dlg.admin_ks_text") in questions_ks[0][1]
-    assert len(elevate_ks) == 1
-    assert toggled == []
-
-    # 3. Windows refuses Killswitch + TUN combo
-    main_win.settings["tun_mode"] = True
-    main_win.settings["killswitch"] = True
-    warnings_combo = []
-    monkeypatch.setattr(QMessageBox, "warning", lambda p, t, txt: warnings_combo.append((t, txt)))
-
-    main_win.toggle_connection(True)
-    assert len(warnings_combo) == 1
-    assert tr("dlg.ks_tun_text") in warnings_combo[0][1]
-    assert toggled == []
-
-    # 4. Linux Kill Switch requires root
-    main_win.settings["tun_mode"] = False
-    main_win.settings["killswitch"] = True
-    monkeypatch.setattr("utils.platform_utils.sys.platform", "linux")
-    monkeypatch.setattr("sys.platform", "linux")
-    warnings_linux = []
-    monkeypatch.setattr(QMessageBox, "warning", lambda p, t, txt: warnings_linux.append((t, txt)))
-
-    main_win.toggle_connection(True)
-    assert len(warnings_linux) == 1
-    assert tr("dlg.admin_ks_linux_text") in warnings_linux[0][1]
-    assert toggled == []
+    QThreadPool.globalInstance().waitForDone(2000)
+    assert questions_ks == []
+    assert len(toggled) == 1
 
 
 def test_connecting_animation_and_status(main_win):

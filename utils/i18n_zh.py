@@ -259,7 +259,7 @@ STRINGS = {
     "set.hub_appearance": "外观",
     "set.hub_appearance_sub": "配色、主题、滚动方向",
     "set.hub_connection": "连接",
-    "set.hub_connection_sub": "代理内核、TUN、断网保护、DNS、SOCKS5 端口",
+    "set.hub_connection_sub": "代理内核、TUN、DNS、SOCKS5 端口",
     "set.hub_routing": "分流路由 (beta)",
     "set.hub_routing_sub": "应用、进程、域名和 IP 规则",
     "set.hub_tunnel": "隧道",

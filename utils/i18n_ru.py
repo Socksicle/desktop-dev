@@ -261,7 +261,7 @@ STRINGS = {
     "set.hub_appearance": "Тема и интерфейс",
     "set.hub_appearance_sub": "Цвета, темы оформления, направление прокрутки",
     "set.hub_connection": "Соединение",
-    "set.hub_connection_sub": "Ядро прокси, TUN, Kill Switch, DNS, порт SOCKS5",
+    "set.hub_connection_sub": "Ядро прокси, TUN, DNS, порт SOCKS5",
     "set.hub_routing": "Маршрутизация (beta)",
     "set.hub_routing_sub": "Правила для приложений, процессов, сайтов и IP",
     "set.hub_tunnel": "Туннель",
