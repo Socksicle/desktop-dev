@@ -1,13 +1,6 @@
 name: Tests
 
 on:
-  push:
-    branches: [main, master]
-    # Path filters are push-only on purpose: a skipped workflow on pull_request
-    # leaves its required check pending and blocks the merge.
-    paths-ignore:
-      - "**.md"
-      - "LICENSE"
   pull_request:
   workflow_dispatch:
 
