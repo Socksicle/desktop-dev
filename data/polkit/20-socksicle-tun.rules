@@ -6,6 +6,10 @@ polkit.addRule(function(action, subject) {
         "org.freedesktop.resolve1.set-dns-servers": true,
         "org.freedesktop.resolve1.set-domains": true,
         "org.freedesktop.resolve1.set-default-route": true,
+        "org.freedesktop.resolve1.set-dns-over-tls": true,
+        "org.freedesktop.resolve1.set-mdns": true,
+        "org.freedesktop.resolve1.set-llmnr": true,
+        "org.freedesktop.resolve1.flush-caches": true,
         "org.freedesktop.resolve1.revert": true
     };
     if (!allowed[action.id]) {
