@@ -15,17 +15,30 @@ from typing import Callable
 
 from PySide6.QtCore import QObject, Qt, QThreadPool, QRunnable, Signal, QRectF, Slot
 from PySide6.QtGui import (
-    QPainter, QPixmap, QIcon, QPainterPath, QColor, QFont, QPen, QBrush
+    QPainter, QPixmap, QIcon, QPainterPath, QColor, QFont, QPen, QBrush, QImage
 )
 from PySide6.QtWidgets import QWidget, QFileIconProvider
 
 from utils.platform_utils import get_config_dir
+from utils.routing_rules import ACTION_BLOCK, ACTION_PROXY
+from utils.subscription_fetch import require_public_url, open_safe_request, read_limited_body
 
 log = logging.getLogger(__name__)
 
-_FAVICON_CACHE_DIR = get_config_dir() / "favicons"
+MAX_FAVICON_BYTES = 512 * 1024
 _MEMORY_ICON_CACHE: dict[str, QPixmap] = {}
 _INSTALLED_APPS_CACHE: list[dict] | None = None
+
+
+def get_favicon_cache_dir() -> Path:
+    """Return directory for cached favicons, resolving get_config_dir dynamically."""
+    return get_config_dir() / "favicons"
+
+
+def __getattr__(name: str):
+    if name == "_FAVICON_CACHE_DIR":
+        return get_favicon_cache_dir()
+    raise AttributeError(f"module '{__name__}' has no attribute '{name}'")
 
 
 def render_squircle_pixmap(
@@ -125,32 +138,53 @@ class SquircleIconWidget(QWidget):
             painter.drawPixmap(0, 0, self._pixmap)
 
 
+class _WorkerSignals(QObject):
+    success = Signal(str, bytes)
+    failure = Signal(str)
+
+
 class _FaviconFetchWorker(QRunnable):
-    def __init__(self, domain: str, cache_file: Path, on_success: Callable[[str, bytes], None]):
+    def __init__(
+        self,
+        domain: str,
+        cache_file: Path,
+        on_success: Callable[[str, bytes], None] | None = None,
+    ):
         super().__init__()
         self.domain = domain
         self.cache_file = cache_file
         self.on_success = on_success
+        self.signals = _WorkerSignals()
 
     def run(self):
-        urls = [
-            f"https://www.google.com/s2/favicons?domain={self.domain}&sz=64",
-            f"https://{self.domain}/favicon.ico",
-        ]
+        url = f"https://{self.domain}/favicon.ico"
         headers = {"User-Agent": "Mozilla/5.0 Socksicle/1.0"}
-        for url in urls:
-            try:
-                req = urllib.request.Request(url, headers=headers)
-                with urllib.request.urlopen(req, timeout=2.5) as resp:
-                    if resp.status == 200:
-                        data = resp.read()
-                        if len(data) >= 64:
+        try:
+            require_public_url(url)
+            req = urllib.request.Request(url, headers=headers)
+            with open_safe_request(req, timeout=2.5) as resp:
+                status = getattr(resp, "status", getattr(resp, "code", 200))
+                if status == 200:
+                    data = read_limited_body(resp, max_bytes=MAX_FAVICON_BYTES, timeout=2.5)
+                    if len(data) >= 64:
+                        img = QImage()
+                        if img.loadFromData(data) and not img.isNull():
                             self.cache_file.parent.mkdir(parents=True, exist_ok=True)
                             self.cache_file.write_bytes(data)
-                            self.on_success(self.domain, data)
+                            if self.on_success:
+                                self.on_success(self.domain, data)
+                            try:
+                                self.signals.success.emit(self.domain, data)
+                            except RuntimeError:
+                                pass
                             return
-            except Exception as e:
-                log.debug("Favicon fetch failed for %s from %s: %s", self.domain, url, e)
+        except Exception as e:
+            log.debug("Favicon fetch failed for %s from %s: %s", self.domain, url, e)
+
+        try:
+            self.signals.failure.emit(self.domain)
+        except RuntimeError:
+            pass
 
 
 class FaviconResolver(QObject):
@@ -169,23 +203,60 @@ class FaviconResolver(QObject):
     def __init__(self):
         super().__init__()
         self._pending: set[str] = set()
+        self._pending_requests: dict[str, list[tuple[int, Any, Any, str]]] = {}
+        self._active_signals: set[QObject] = set()
 
-    def get_favicon(self, domain: str, size: int = 40, bg_color=None, border_color=None) -> QPixmap:
-        """Return squircle favicon immediately (cached or fallback) and fetch async if needed."""
-        clean = domain.strip().lower()
+    def clear_cache(self):
+        """Clear memory cache and pending requests (useful for tests)."""
+        _MEMORY_ICON_CACHE.clear()
+        self._pending.clear()
+        self._pending_requests.clear()
+        self._active_signals.clear()
+
+    @Slot(str, bytes)
+    def _on_fetch_success(self, domain: str, data: bytes):
+        requests = self._pending_requests.pop(domain, [])
+        self._pending.discard(domain)
+        pm = QPixmap()
+        if pm.loadFromData(data) and not pm.isNull():
+            for size, bg_color, border_color, mem_key in requests:
+                sq = render_squircle_pixmap(pm, size=size, bg_color=bg_color, border_color=border_color)
+                _MEMORY_ICON_CACHE[mem_key] = sq
+                self.faviconReady.emit(domain, sq)
+
+    @Slot(str)
+    def _on_fetch_failure(self, domain: str):
+        self._pending_requests.pop(domain, None)
+        self._pending.discard(domain)
+
+    def get_favicon(
+        self,
+        domain: str,
+        size: int = 40,
+        bg_color=None,
+        border_color=None,
+        rule_action: str | None = None,
+        action: str | None = None,
+    ) -> QPixmap:
+        """Return squircle favicon immediately (cached or fallback) and fetch async if allowed."""
+        effective_action = action if action is not None else rule_action
+        clean = (domain or "").strip().lower()
         if clean.startswith("*."):
             clean = clean[2:]
         if "://" in clean:
             clean = clean.split("://", 1)[1]
-        clean = clean.split("/", 1)[0].split(":", 1)[0].strip()
+        clean = clean.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0].split(":", 1)[0].strip()
 
         mem_key = f"favicon:{clean}:{size}:{bg_color}"
         if mem_key in _MEMORY_ICON_CACHE:
             return _MEMORY_ICON_CACHE[mem_key]
 
         # Check disk cache
+        safe_name = "".join(c if (c.isalnum() or c in ".-_") else "_" for c in clean)[:64].strip("._")
+        if not safe_name:
+            safe_name = "domain"
         h = hashlib.md5(clean.encode("utf-8")).hexdigest()[:12]
-        cache_file = _FAVICON_CACHE_DIR / f"{clean}_{h}.png"
+        cache_file = get_favicon_cache_dir() / f"{safe_name}_{h}.png"
 
         if cache_file.exists():
             pm = QPixmap(str(cache_file))
@@ -204,19 +275,31 @@ class FaviconResolver(QObject):
             fallback_text=fallback_letter,
         )
 
+        # Do not perform unproxied or direct network requests for blocked or proxied rules
+        if effective_action in (ACTION_BLOCK, ACTION_PROXY):
+            return fallback_pixmap
+
         # Trigger async fetch if not already in progress
-        if clean and clean not in self._pending:
+        if clean and "." in clean:
+            if clean in self._pending:
+                self._pending_requests.setdefault(clean, []).append((size, bg_color, border_color, mem_key))
+                return fallback_pixmap
+
             self._pending.add(clean)
+            self._pending_requests[clean] = [(size, bg_color, border_color, mem_key)]
 
-            def _on_fetched(dom: str, data: bytes):
-                self._pending.discard(dom)
-                pm = QPixmap()
-                if pm.loadFromData(data):
-                    sq = render_squircle_pixmap(pm, size=size, bg_color=bg_color, border_color=border_color)
-                    _MEMORY_ICON_CACHE[mem_key] = sq
-                    self.faviconReady.emit(dom, sq)
+            worker = _FaviconFetchWorker(clean, cache_file)
+            signals = worker.signals
+            self._active_signals.add(signals)
 
-            worker = _FaviconFetchWorker(clean, cache_file, _on_fetched)
+            def _cleanup(*_args):
+                self._active_signals.discard(signals)
+
+            signals.success.connect(self._on_fetch_success)
+            signals.failure.connect(self._on_fetch_failure)
+            signals.success.connect(_cleanup)
+            signals.failure.connect(_cleanup)
+
             QThreadPool.globalInstance().start(worker)
 
         return fallback_pixmap

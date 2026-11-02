@@ -70,6 +70,9 @@ def _require_public_url(url):
     _require_public_host(host)
 
 
+require_public_url = _require_public_url
+
+
 class _PinnedHTTPSConnection(http.client.HTTPSConnection):
     """HTTPS connection pinned to one validated IP (DNS-rebinding guard).
 
@@ -179,20 +182,23 @@ def _create_ssl_context():
     return ctx
 
 
-def _open_subscription_request(req, timeout=10):
+def open_safe_request(req, timeout=10):
     return urllib.request.build_opener(
         _SafeRedirectHandler,
         _PinnedHTTPSHandler(context=_create_ssl_context())
     ).open(req, timeout=timeout)
 
 
-def _read_limited_body(response, timeout=MAX_SUBSCRIPTION_READ_TIMEOUT):
+_open_subscription_request = open_safe_request
+
+
+def read_limited_body(response, max_bytes=MAX_SUBSCRIPTION_BYTES, timeout=MAX_SUBSCRIPTION_READ_TIMEOUT):
     try:
         declared = response.headers.get("Content-Length")
     except AttributeError:
         declared = None
     try:
-        over_limit = declared is not None and int(declared) > MAX_SUBSCRIPTION_BYTES
+        over_limit = declared is not None and int(declared) > max_bytes
     except (ValueError, TypeError):
         over_limit = False
     if over_limit:
@@ -213,6 +219,9 @@ def _read_limited_body(response, timeout=MAX_SUBSCRIPTION_READ_TIMEOUT):
         if not chunk:
             break
         body += chunk
-        if len(body) > MAX_SUBSCRIPTION_BYTES:
+        if len(body) > max_bytes:
             raise _BlockedSubscription(tr("sub.body_too_big"))
     return bytes(body)
+
+
+_read_limited_body = read_limited_body

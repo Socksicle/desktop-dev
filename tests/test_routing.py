@@ -164,6 +164,198 @@ def test_favicon_resolver_offline(qapp, tmp_path, monkeypatch):
     assert not pm.isNull()
     assert int(pm.width() / pm.devicePixelRatio()) == 40
     assert len(started) == 1
+    resolver.clear_cache()
+
+
+def test_clean_rule_value_query_and_fragment():
+    assert clean_rule_value(RULE_TYPE_DOMAIN, "example.com?a=1") == "example.com"
+    assert clean_rule_value(RULE_TYPE_DOMAIN, "example.com#section") == "example.com"
+    assert clean_rule_value(RULE_TYPE_DOMAIN, "example.com:8080?a=1#section") == "example.com"
+    valid, _ = validate_rule_value(RULE_TYPE_DOMAIN, "example.com?a=1")
+    assert valid is True
+
+
+def test_favicon_cache_dir_isolation_and_getattr(tmp_path, monkeypatch):
+    from utils.icon_resolver import get_favicon_cache_dir
+    import utils.icon_resolver as ir
+
+    monkeypatch.setattr("utils.icon_resolver.get_config_dir", lambda: tmp_path)
+    assert get_favicon_cache_dir() == tmp_path / "favicons"
+    assert ir._FAVICON_CACHE_DIR == tmp_path / "favicons"
+
+
+def test_favicon_resolver_privacy_rules(qapp, tmp_path, monkeypatch):
+    monkeypatch.setattr("utils.icon_resolver.get_config_dir", lambda: tmp_path)
+    started = []
+    monkeypatch.setattr("PySide6.QtCore.QThreadPool.start", lambda self, worker: started.append(worker))
+    resolver = FaviconResolver.instance()
+    resolver.clear_cache()
+
+    # Blocked rule: never fetch over network (test both action= and rule_action=)
+    pm_block = resolver.get_favicon("blocked-domain.com", size=40, rule_action=ACTION_BLOCK)
+    assert not pm_block.isNull()
+    assert len(started) == 0
+
+    pm_block2 = resolver.get_favicon("blocked2-domain.com", size=40, action=ACTION_BLOCK)
+    assert not pm_block2.isNull()
+    assert len(started) == 0
+
+    # Proxied rule: never fetch unproxied over direct network
+    pm_proxy = resolver.get_favicon("proxied-domain.com", size=40, action=ACTION_PROXY)
+    assert not pm_proxy.isNull()
+    assert len(started) == 0
+
+    # Direct rule: safe to fetch
+    pm_direct = resolver.get_favicon("direct-domain.com", size=40, action=ACTION_DIRECT)
+    assert not pm_direct.isNull()
+    assert len(started) == 1
+    assert started[0].domain == "direct-domain.com"
+    resolver.clear_cache()
+
+
+def test_favicon_safe_filename_windows_chars(qapp, tmp_path, monkeypatch):
+    monkeypatch.setattr("utils.icon_resolver.get_config_dir", lambda: tmp_path)
+    started = []
+    monkeypatch.setattr("PySide6.QtCore.QThreadPool.start", lambda self, worker: started.append(worker))
+    resolver = FaviconResolver.instance()
+    resolver.clear_cache()
+
+    # Rule with Windows-invalid characters: ?, *, :, |, <, >, "
+    pm = resolver.get_favicon("example.com?a=1*2|3", size=40)
+    assert not pm.isNull()
+    assert len(started) == 1
+    cache_file = started[0].cache_file
+    for bad in ('<', '>', ':', '"', '/', '\\', '|', '?', '*'):
+        assert bad not in cache_file.name
+    resolver.clear_cache()
+
+
+def test_favicon_worker_ssrf_and_limits(tmp_path, monkeypatch):
+    from utils.icon_resolver import _FaviconFetchWorker
+
+    # 1. Non-public IP literals blocked
+    cache_file = tmp_path / "ico.png"
+    for blocked_ip in ("127.0.0.1", "10.0.0.1", "169.254.169.254", "192.168.1.1"):
+        worker = _FaviconFetchWorker(blocked_ip, cache_file)
+        failures = []
+        worker.signals.failure.connect(lambda dom: failures.append(dom))
+        worker.run()
+        assert failures == [blocked_ip]
+        assert not cache_file.exists()
+
+    # 2. Oversize body (> 512 KB) aborted
+    big_body = b"A" * (600 * 1024)
+    class BigResp:
+        status = 200
+        headers = {"Content-Length": str(len(big_body))}
+        def read(self, *args):
+            return big_body
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            pass
+
+    monkeypatch.setattr("utils.icon_resolver.require_public_url", lambda url: None)
+    monkeypatch.setattr("utils.icon_resolver.open_safe_request", lambda req, timeout=2.5: BigResp())
+
+    worker = _FaviconFetchWorker("example.org", cache_file)
+    failures = []
+    worker.signals.failure.connect(lambda dom: failures.append(dom))
+    worker.run()
+    assert failures == ["example.org"]
+    assert not cache_file.exists()
+
+    # 3. Invalid image data (e.g. HTML 404 response) rejected
+    html_resp = b"<!DOCTYPE html><html><body>404 Not Found</body></html>"
+    class HtmlResp:
+        status = 200
+        headers = {"Content-Length": str(len(html_resp))}
+        def read(self, *args):
+            return html_resp
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            pass
+
+    monkeypatch.setattr("utils.icon_resolver.open_safe_request", lambda req, timeout=2.5: HtmlResp())
+    worker = _FaviconFetchWorker("example.org", cache_file)
+    failures = []
+    worker.signals.failure.connect(lambda dom: failures.append(dom))
+    worker.run()
+    assert failures == ["example.org"]
+    assert not cache_file.exists()
+
+    # 4. Valid PNG image data accepted and written
+    from PySide6.QtGui import QImage, QColor
+    from PySide6.QtCore import QByteArray, QBuffer, QIODevice
+    valid_img = QImage(16, 16, QImage.Format_RGBA8888)
+    valid_img.fill(QColor("red"))
+    ba = QByteArray()
+    buf = QBuffer(ba)
+    buf.open(QIODevice.WriteOnly)
+    valid_img.save(buf, "PNG")
+    buf.close()
+    valid_bytes = bytes(ba.data())
+
+    class ValidResp:
+        status = 200
+        headers = {"Content-Length": str(len(valid_bytes))}
+        def __init__(self):
+            self._data = valid_bytes
+        def read(self, *args):
+            d, self._data = self._data, b""
+            return d
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            pass
+
+    monkeypatch.setattr("utils.icon_resolver.open_safe_request", lambda req, timeout=2.5: ValidResp())
+    worker = _FaviconFetchWorker("example.org", cache_file)
+    successes = []
+    worker.signals.success.connect(lambda dom, data: successes.append((dom, data)))
+    worker.run()
+    assert len(successes) == 1
+    assert successes[0][0] == "example.org"
+    assert cache_file.exists()
+    assert cache_file.read_bytes() == valid_bytes
+
+
+def test_favicon_resolver_thread_safety_signals(qapp, tmp_path, monkeypatch):
+    monkeypatch.setattr("utils.icon_resolver.get_config_dir", lambda: tmp_path)
+    resolver = FaviconResolver.instance()
+    resolver.clear_cache()
+
+    ready_emits = []
+    resolver.faviconReady.connect(lambda dom, pm: ready_emits.append((dom, pm)))
+
+    from PySide6.QtGui import QImage, QColor
+    from PySide6.QtCore import QByteArray, QBuffer, QIODevice
+    valid_img = QImage(16, 16, QImage.Format_RGBA8888)
+    valid_img.fill(QColor("green"))
+    ba = QByteArray()
+    buf = QBuffer(ba)
+    buf.open(QIODevice.WriteOnly)
+    valid_img.save(buf, "PNG")
+    buf.close()
+    valid_bytes = bytes(ba.data())
+
+    # Simulate worker queued signal on main thread
+    resolver.get_favicon("ready-test.com", size=40)
+    assert "ready-test.com" in resolver._pending
+
+    resolver._on_fetch_success("ready-test.com", valid_bytes)
+    assert "ready-test.com" not in resolver._pending
+    assert len(ready_emits) == 1
+    assert ready_emits[0][0] == "ready-test.com"
+    assert not ready_emits[0][1].isNull()
+
+    # Simulate failure
+    resolver.get_favicon("fail-test.com", size=40)
+    assert "fail-test.com" in resolver._pending
+    resolver._on_fetch_failure("fail-test.com")
+    assert "fail-test.com" not in resolver._pending
+    resolver.clear_cache()
 
 
 def test_singbox_config_includes_routing_rules():
@@ -178,6 +370,7 @@ def test_singbox_config_includes_routing_rules():
     routing_rules = [
         {"id": "1", "target_type": "app", "value": "chrome", "action": "direct", "enabled": True},
         {"id": "2", "target_type": "domain", "value": "blocked.com", "action": "block", "enabled": True},
+        {"id": "3", "target_type": "domain", "value": "direct.com", "action": "direct", "enabled": True},
     ]
 
     cfg = _generate_config(
@@ -192,6 +385,11 @@ def test_singbox_config_includes_routing_rules():
     assert any("chrome" in r.get("process_name", []) and r.get("outbound") == "direct" for r in rules)
     # Verify blocked.com rule is present as reject
     assert any("blocked.com" in r.get("domain", []) and r.get("action") == "reject" for r in rules)
+
+    # Verify direct.com is routed to direct and has a DNS rule on local-dns
+    assert any("direct.com" in r.get("domain", []) and r.get("outbound") == "direct" for r in rules)
+    dns_rules = cfg["dns"].get("rules", [])
+    assert any("direct.com" in r.get("domain", []) and r.get("server") == "local-dns" for r in dns_rules)
 
 
 def test_settings_screen_routing_section(qapp):

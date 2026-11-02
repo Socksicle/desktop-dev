@@ -85,7 +85,7 @@ def validate_rule_value(target_type: str, value: str) -> tuple[bool, str]:
         clean = val
         if "://" in clean:
             clean = clean.split("://", 1)[1]
-        clean = clean.split("/", 1)[0].split(":", 1)[0].strip().lower()
+        clean = clean.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0].split(":", 1)[0].strip().lower()
         if clean.startswith("*."):
             clean = clean[2:]
         if not clean or "." not in clean:
@@ -114,7 +114,7 @@ def clean_rule_value(target_type: str, value: str) -> str:
     elif target_type == RULE_TYPE_DOMAIN:
         if "://" in val:
             val = val.split("://", 1)[1]
-        val = val.split("/", 1)[0].split(":", 1)[0].strip().lower()
+        val = val.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0].split(":", 1)[0].strip().lower()
         return val
     elif target_type == RULE_TYPE_IP:
         return val.strip()

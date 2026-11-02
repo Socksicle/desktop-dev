@@ -159,7 +159,8 @@ class RoutingProfileBar(QWidget):
             idx = self.combo_profiles.findText(clean)
             if idx >= 0:
                 self.combo_profiles.setCurrentIndex(idx)
-            self.profileChanged.emit(clean)
+            else:
+                self.profileChanged.emit(clean)
         except ValueError as e:
             MessageBox.warning(self, tr("routing.new_profile_title"), str(e))
 
@@ -178,7 +179,8 @@ class RoutingProfileBar(QWidget):
             idx = self.combo_profiles.findText(clean)
             if idx >= 0:
                 self.combo_profiles.setCurrentIndex(idx)
-            self.profileChanged.emit(clean)
+            else:
+                self.profileChanged.emit(clean)
         except ValueError as e:
             MessageBox.warning(self, tr("routing.clone_profile_title"), str(e))
 

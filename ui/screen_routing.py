@@ -93,6 +93,8 @@ class RoutingRuleRow(QFrame):
         self.btn_delete.clicked.connect(lambda: self.deleted.emit(self.rule.id))
         row_lay.addWidget(self.btn_delete, 0, Qt.AlignVCenter)
 
+        FaviconResolver.instance().faviconReady.connect(self._on_favicon_ready)
+
     def apply_theme(self, theme):
         self.theme = theme
         if not theme:
@@ -140,9 +142,8 @@ class RoutingRuleRow(QFrame):
             self.icon_widget.set_pixmap(pm)
         elif t_type == RULE_TYPE_DOMAIN:
             resolver = FaviconResolver.instance()
-            pm = resolver.get_favicon(self.rule.value, size=40)
+            pm = resolver.get_favicon(self.rule.value, size=40, action=self.rule.action)
             self.icon_widget.set_pixmap(pm)
-            resolver.faviconReady.connect(self._on_favicon_ready)
         else:
             sq = render_squircle_pixmap(None, size=40, radius=11, fallback_text="IP")
             self.icon_widget.set_pixmap(sq)
@@ -150,7 +151,7 @@ class RoutingRuleRow(QFrame):
     @Slot(str, object)
     def _on_favicon_ready(self, domain: str, pixmap):
         if self.rule.target_type == RULE_TYPE_DOMAIN:
-            clean = self.rule.value.strip().lower()
+            clean = clean_rule_value(RULE_TYPE_DOMAIN, self.rule.value)
             if clean.startswith("*."):
                 clean = clean[2:]
             if domain == clean:
@@ -162,6 +163,7 @@ class RoutingRuleRow(QFrame):
         new_action = cycle[(idx + 1) % len(cycle)]
         self.rule.action = new_action
         self._update_action_btn()
+        self._load_icon()
         self.actionChanged.emit(self.rule.id, new_action)
 
     def _update_action_btn(self):
