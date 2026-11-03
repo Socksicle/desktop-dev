@@ -27,7 +27,7 @@ polkit.addRule(function(action, subject) {
             var re = /Cap(?:Eff|Prm):\s*([0-9a-fA-F]+)/g;
             var m;
             while ((m = re.exec(status)) !== null) {
-                caps |= parseInt(m[1], 16);
+                caps |= parseInt(m[1].slice(-8), 16);
             }
             // CAP_NET_ADMIN = bit 12
             return (caps & 0x1000) !== 0;

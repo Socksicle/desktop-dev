@@ -99,7 +99,7 @@ def test_platform_admin_and_elevation():
                 platform_utils.elevate_restart()
             popen.assert_called_once_with(
                 ["pkexec", fake_appimage, "--flag", "--restarted"],
-                cwd="/home/user/Applications",
+                cwd=str(Path(fake_appimage).parent),
             )
 
     # 4. Windows elevate_restart: script mode and frozen mode
@@ -391,5 +391,88 @@ def test_grant_tun_capabilities_copies_from_read_only_appimage(tmp_path, monkeyp
     assert copied_bin.is_file()
     assert copied_bin.read_bytes() == b"ELF-fake-singbox"
     assert any(str(copied_bin) in arg for cmd in run_cmds for arg in cmd)
+
+
+def test_grant_tun_capabilities_windows_missing_statvfs(tmp_path, monkeypatch):
+    bin_path = tmp_path / "sing-box"
+    bin_path.write_bytes(b"ELF")
+    monkeypatch.setattr(platform_utils, "is_linux", lambda: True)
+    monkeypatch.delattr(os, "statvfs", raising=False)
+    monkeypatch.delattr(os, "ST_RDONLY", raising=False)
+    monkeypatch.setattr(platform_utils, "check_tun_capabilities", lambda p: True)
+    monkeypatch.setattr(platform_utils, "_systemd_resolved_active", lambda: False)
+    monkeypatch.setattr(platform_utils, "_find_getcap", lambda: None)
+    monkeypatch.setattr("shutil.which", lambda cmd: f"/usr/bin/{cmd}")
+    assert platform_utils.grant_tun_capabilities(bin_path) is True
+
+
+def test_files_match(tmp_path):
+    f1 = tmp_path / "f1"
+    f2 = tmp_path / "f2"
+    f3 = tmp_path / "f3"
+    f1.write_bytes(b"ABCDEF123456")
+    f2.write_bytes(b"ABCDEF123456")
+    f3.write_bytes(b"UVWXYZ123456")  # same size, different content
+
+    assert platform_utils._files_match(f1, f2) is True
+    assert platform_utils._files_match(f1, f3) is False
+    assert platform_utils._files_match(f1, tmp_path / "nonexistent") is False
+
+
+def test_grant_tun_capabilities_updates_when_sha256_differs_same_size(tmp_path, monkeypatch):
+    ro_dir = tmp_path / "mount_appimage" / "usr" / "bin"
+    ro_dir.mkdir(parents=True)
+    ro_bin = ro_dir / "sing-box"
+    ro_bin.write_bytes(b"ELF-NEW-VERSION-B")  # 17 bytes
+
+    cfg_dir = tmp_path / "config"
+    target_dir = cfg_dir / "bin" / "singbox"
+    target_dir.mkdir(parents=True)
+    existing_bin = target_dir / "sing-box"
+    existing_bin.write_bytes(b"ELF-OLD-VERSION-A")  # exactly 17 bytes
+
+    monkeypatch.setattr(platform_utils, "get_config_dir", lambda: cfg_dir)
+    monkeypatch.setattr(platform_utils, "is_linux", lambda: True)
+    monkeypatch.setattr("os.access", lambda path, mode: False if str(path).startswith(str(ro_dir)) else True)
+    monkeypatch.setattr("shutil.which", lambda cmd: f"/usr/bin/{cmd}")
+    monkeypatch.setattr(platform_utils, "check_tun_capabilities", lambda p: False)
+    monkeypatch.setattr(platform_utils, "_systemd_resolved_active", lambda: False)
+    monkeypatch.setattr(platform_utils, "_find_getcap", lambda: None)
+    monkeypatch.setattr("subprocess.run", lambda *a, **kw: mock.Mock(returncode=0, stderr=""))
+
+    res = platform_utils.grant_tun_capabilities(ro_bin)
+    assert res is True
+    # Must have overwritten with new content even though size was identical
+    assert existing_bin.read_bytes() == b"ELF-NEW-VERSION-B"
+
+
+def test_grant_tun_capabilities_syncs_from_appdir_when_passed_config_path(tmp_path, monkeypatch):
+    appdir = tmp_path / "mount_appimage"
+    ro_bin_dir = appdir / "bin" / "singbox"
+    ro_bin_dir.mkdir(parents=True)
+    appimage_bin = ro_bin_dir / "sing-box"
+    appimage_bin.write_bytes(b"ELF-NEW-APPIMAGE-BIN")
+
+    cfg_dir = tmp_path / "config"
+    target_dir = cfg_dir / "bin" / "singbox"
+    target_dir.mkdir(parents=True)
+    stale_cfg_bin = target_dir / "sing-box"
+    stale_cfg_bin.write_bytes(b"ELF-OLD-STALE-BIN")
+
+    monkeypatch.setenv("APPDIR", str(appdir))
+    monkeypatch.setattr(platform_utils, "get_config_dir", lambda: cfg_dir)
+    monkeypatch.setattr(platform_utils, "is_linux", lambda: True)
+    monkeypatch.setattr("shutil.which", lambda cmd: f"/usr/bin/{cmd}")
+    monkeypatch.setattr(platform_utils, "check_tun_capabilities", lambda p: False)
+    monkeypatch.setattr(platform_utils, "_systemd_resolved_active", lambda: False)
+    monkeypatch.setattr(platform_utils, "_find_getcap", lambda: None)
+    monkeypatch.setattr("subprocess.run", lambda *a, **kw: mock.Mock(returncode=0, stderr=""))
+
+    # Even if stale_cfg_bin is passed, it checks against $APPDIR and updates it
+    res = platform_utils.grant_tun_capabilities(stale_cfg_bin)
+    assert res is True
+    assert stale_cfg_bin.read_bytes() == b"ELF-NEW-APPIMAGE-BIN"
+
+
 
 
