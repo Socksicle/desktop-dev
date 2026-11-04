@@ -74,7 +74,7 @@ STRINGS = {
     "engine.unsupported": "{engine} 内核不支持该协议：{proto}",
     "engine.singbox_outdated_title": "建议更新 sing-box",
     "engine.singbox_outdated_text": "当前安装的 sing-box {version} 低于最低支持版本 {minimum}，部分功能可能无法正常工作。\n\n请下载新版本：\n{url}",
-    "engine.tls_verify": "服务器证书校验未通过（x509）。如果是自签名证书的 Hysteria2，可在“设置 → 连接”里开启对应选项",
+    "engine.tls_verify": "服务器证书校验未通过（x509）。请检查节点链接中的 'insecure' 参数或订阅设置",
     "engine.port_label": "本地 SOCKS5 端口",
     "tun.off": "关",
     "tun.no_device": "TUN 模式需要 /dev/net/tun 设备，但当前系统没有这个设备。请先启用该设备（例如执行 'modprobe tun'），确认 TUN 内核模块已加载后再重试。",

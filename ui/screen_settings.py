@@ -907,16 +907,9 @@ class SettingsScreen(QWidget):
         conn_layout.setContentsMargins(16, 16, 16, 16)
         conn_layout.setSpacing(14)
 
-        # Fall back to default engine if stored id is unknown or removed
-        if self.settings.get("engine", ENGINE_FALLBACK) not in ENGINE_IDS:
-            self.settings["engine"] = ENGINE_FALLBACK
-        self.engine_combo = self._add_combo_row(
-            conn_layout,
-            tr("set.engine_label"),
-            [(val, tr(label_key)) for val, label_key in ENGINE_OPTIONS],
-            self.settings.get("engine", ENGINE_FALLBACK)
-        )
-        self.engine_combo.currentIndexChanged.connect(self._on_engine_changed)
+        # Engine is fixed to auto
+        self.settings["engine"] = "auto"
+        self.engine_combo = None
 
         port_row = QHBoxLayout()
         port_row.setSpacing(12)
@@ -1814,8 +1807,7 @@ class SettingsScreen(QWidget):
         self.hub_row_ping.set_subtitle(f"{method_str}, {timeout_str}, {display_str}")
 
         port = self.settings.get("local_port", self.settings.get("socks5_port", 1080))
-        engine_str = self.settings.get("engine", ENGINE_FALLBACK)
-        self.hub_row_connection.set_subtitle(f"{port}, {engine_str}")
+        self.hub_row_connection.set_subtitle(str(port))
         self.hub_row_connection.hide_badge()
 
         if hasattr(self, "hub_row_routing"):

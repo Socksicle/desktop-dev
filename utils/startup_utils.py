@@ -732,7 +732,8 @@ def find_usable_backend(engine_type=None) -> Path | None:
 
     if engine_type is None:
         try:
-            engine_type = EngineType(settings.get("engine", "sing-box"))
+            eng_val = settings.get("engine", "sing-box")
+            engine_type = EngineType.SINGBOX if eng_val == "auto" else EngineType(eng_val)
         except ValueError:
             engine_type = EngineType.SINGBOX
 

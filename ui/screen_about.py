@@ -38,7 +38,7 @@ def get_real_core_engine(selected_engine: str | None = None) -> str:
     from utils.engines.engine_manager import get_engine, EngineType
 
     try:
-        et = EngineType(selected_engine) if selected_engine else EngineType.SINGBOX
+        et = EngineType(selected_engine) if (selected_engine and selected_engine != "auto") else EngineType.SINGBOX
     except ValueError:
         et = EngineType.SINGBOX
 

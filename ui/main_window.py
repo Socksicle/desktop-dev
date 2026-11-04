@@ -589,9 +589,10 @@ class RoundedWindow(QWidget):
                 curr = self.connection_manager.current_server
                 if curr and curr.key == selected.key:
                     return
-                selected_is_xhttp = (getattr(selected, "transport", "") or "").lower() in ("xhttp", "splithttp")
-                curr_is_xhttp = (getattr(curr, "transport", "") or "").lower() in ("xhttp", "splithttp") if curr else False
-                if selected_is_xhttp or curr_is_xhttp:
+                from utils.engines.common import needs_xray_bridge
+                selected_needs_bridge = needs_xray_bridge(selected)
+                curr_needs_bridge = needs_xray_bridge(curr) if curr else False
+                if selected_needs_bridge or curr_needs_bridge:
                     if curr:
                         curr_target = server_identity(curr)
                         curr_idx = next((i for i, s in enumerate(servers) if server_identity(s) == curr_target), -1)
@@ -673,9 +674,10 @@ class RoundedWindow(QWidget):
                 if self.connection_manager.is_connected or self.connection_manager.is_connecting:
                     curr = self.connection_manager.current_server
                     if curr and curr.key != server.key:
-                        selected_is_xhttp = (getattr(server, "transport", "") or "").lower() in ("xhttp", "splithttp")
-                        curr_is_xhttp = (getattr(curr, "transport", "") or "").lower() in ("xhttp", "splithttp") if curr else False
-                        if selected_is_xhttp or curr_is_xhttp:
+                        from utils.engines.common import needs_xray_bridge
+                        selected_needs_bridge = needs_xray_bridge(server)
+                        curr_needs_bridge = needs_xray_bridge(curr) if curr else False
+                        if selected_needs_bridge or curr_needs_bridge:
                             curr_target = server_identity(curr)
                             curr_idx = next((i for i, s in enumerate(servers) if server_identity(s) == curr_target), -1)
                             if curr_idx >= 0:
@@ -1048,7 +1050,8 @@ class RoundedWindow(QWidget):
                             expires_at=expires_at, use_remote_title=True):
                         imported_subs_count += 1
                 except Exception as e:
-                    log.error("Failed to add subscription %s: %s", single_link, e)
+                    safe_url = f"{urlparse(single_link).scheme}://{urlparse(single_link).hostname or 'subscription'}"
+                    log.error("Failed to add subscription %s: %s", safe_url, e)
             else:
                 try:
                     srv = self.server_manager.add_from_link(
@@ -1060,7 +1063,8 @@ class RoundedWindow(QWidget):
                         last_imported_srv = srv
                         imported_servers_count += 1
                 except Exception as e:
-                    log.error("Failed to add server link %s: %s", single_link, e)
+                    scheme = single_link.split("://", 1)[0] if "://" in single_link else "server"
+                    log.error("Failed to add %s link: %s", scheme, e)
 
         if imported_subs_count > 0 or imported_servers_count > 0:
             if last_imported_srv:

@@ -74,7 +74,7 @@ STRINGS = {
     "engine.unsupported": "{engine} engine does not support protocol: {proto}",
     "engine.singbox_outdated_title": "sing-box update recommended",
     "engine.singbox_outdated_text": "Installed sing-box {version} is older than the minimum supported {minimum}. Some features may not work correctly.\n\nDownload a newer release:\n{url}",
-    "engine.tls_verify": "Server certificate failed verification (x509). For self-signed Hysteria2, enable the option under Settings → Connection",
+    "engine.tls_verify": "Server certificate failed verification (x509). Check the 'insecure' parameter in the link or your subscription settings",
     "engine.port_label": "local SOCKS5 port",
     "tun.off": "Off",
     "tun.no_device": "TUN Mode requires the Linux /dev/net/tun device, which is missing on this system. Enable it (e.g. 'modprobe tun') and ensure the TUN kernel module is loaded, then try again.",
