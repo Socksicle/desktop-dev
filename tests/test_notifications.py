@@ -169,7 +169,6 @@ def test_settings_screen_notifications_hub_and_navigation():
     assert screen.sw_notif_connection_error.isChecked() is True
     assert screen.sw_notif_sub_updated.isChecked() is True
     assert screen.sw_notif_sub_error.isChecked() is True
-    assert screen.sw_notif_killswitch.isChecked() is True
     assert screen.sw_notif_tray_minimized.isChecked() is True
     assert screen.notif_types_box.isEnabled() is True
 
@@ -197,7 +196,7 @@ def test_settings_screen_notifications_toggles_and_live_values():
     screen.sw_notif_connecting.toggled.emit(False)
     assert ("notify_connecting", False) in emitted
     assert screen.settings["notify_connecting"] is False
-    assert screen.hub_row_notifications.subtitle_text == tr("set.notify_status_count").format(enabled=7, total=8)
+    assert screen.hub_row_notifications.subtitle_text == tr("set.notify_status_count").format(enabled=6, total=7)
 
     # Master switch toggled off turns off all child toggles and updates subtitle
     screen.sw_notif_master.toggled.emit(False)
@@ -215,7 +214,7 @@ def test_settings_screen_notifications_toggles_and_live_values():
     assert screen.sw_notif_master.isChecked() is True
     assert screen.sw_notif_connected.isChecked() is True
     assert screen.sw_notif_connecting.isChecked() is False
-    assert screen.hub_row_notifications.subtitle_text == tr("set.notify_status_count").format(enabled=1, total=8)
+    assert screen.hub_row_notifications.subtitle_text == tr("set.notify_status_count").format(enabled=1, total=7)
 
     # Master switch turned off turns all off again
     screen.sw_notif_master.toggled.emit(False)
@@ -231,7 +230,6 @@ def test_settings_screen_notifications_toggles_and_live_values():
     assert screen.sw_notif_connection_error.isChecked() is True
     assert screen.sw_notif_sub_updated.isChecked() is True
     assert screen.sw_notif_sub_error.isChecked() is True
-    assert screen.sw_notif_killswitch.isChecked() is True
     assert screen.sw_notif_tray_minimized.isChecked() is True
     assert screen.hub_row_notifications.subtitle_text == tr("set.notify_status_on")
 
