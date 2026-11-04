@@ -17,165 +17,157 @@ Socksicle 是一款适用于 Windows 和 Linux 的 Material 3 设计风格桌面
 
 | 主界面 | 设置 | 关于 |
 |:---:|:---:|:---:|
-| <img src="assets/readme/main.png" width="260" alt="主界面"> | <img src="assets/readme/settings.png" width="260" alt="设置界面"> | <img src="assets/readme/about.png" width="260" alt="关于界面"> |
+| <img src="assets/readme/main.png" width="260" alt="Socksicle 主界面"> | <img src="assets/readme/settings.png" width="260" alt="Socksicle 设置界面"> | <img src="assets/readme/about.png" width="260" alt="Socksicle 关于界面"> |
 
  </div>
 
-
-<br>
-
 ## 功能特性
 
-- **协议支持：** Shadowsocks、VLESS、VMess、Hysteria 2、Trojan 以及 TUIC。
-- **内核切换：** 支持在 `sing-box` 和 `Xray` 之间自动切换，亦可为每个节点单独指定。
-- **路由模式：** 本地 SOCKS5 代理（默认 `127.0.0.1:1080`）或全局 TUN 模式。
-- **订阅管理：** 支持从 HTTPS 链接导入（纯文本、Base64 或 SIP008 JSON 格式）并支持自动更新。
-- **安全防护：** 安全的订阅获取，具备防 SSRF 与重定向限制防护。
-- **延迟测试：** 实时 TCP 握手和 HTTP 延迟检测。
-- **现代外观：** Material 3 界面规范，支持深色/浅色主题及系统托盘最小化。
+- **协议支持：** Shadowsocks、VLESS、VMess、Hysteria 2、Trojan 和 TUIC。
+- **内核支持：** sing-box 与 Xray（支持自动选择或按节点配置）。
+- **运行模式：** 本地 SOCKS5 代理和系统级 TUN 模式。
+- **订阅管理：** 支持 HTTPS、Base64 和 SIP008 格式导入及自动更新。
+- **安全保障：** 防 SSRF 攻击与安全重定向防护。
+- **其他功能：** 延迟测试、系统托盘、深色/浅色主题。
 
-## 协议支持列表
+> 订阅链接必须使用 HTTPS，并具备针对不安全目标地址、重定向、超大响应与超时的防护机制。有关漏洞报告与本地数据处理的详细信息，请参阅 [Security](SECURITY.md)。
 
-| 协议 | 内核 | 备注 |
-|---|---|---|
-| **Shadowsocks** | sing-box, Xray | SIP003 插件已解析，暂未向内核传递 |
-| **VLESS** | sing-box, Xray | XHTTP 传输协议需要使用 Xray |
-| **VMess** | sing-box, Xray | 支持 TCP、WebSocket、gRPC |
-| **Hysteria 2** | sing-box | 开启混淆时必须提供 obfs 类型及密码 |
-| **Trojan** | sing-box | 标准 TLS 传输 |
-| **TUIC** | sing-box | TUIC v5 |
+## 协议支持
 
-支持的链接格式：
-```text
-ss://  vless://  vmess://  hysteria2://  hy2://  trojan://  trojan-go://  tuic://  tws3://
-```
+| 协议 | 测试状态 |
+|---|---|
+| Shadowsocks | 已测试 |
+| VLESS | 已测试（含 XHTTP） |
+| VMess | 未测试 |
+| Hysteria 2 | 已测试 |
+| Trojan | 未测试 |
+| TUIC | 未测试 |
 
-## 安装使用
+## 下载与安装
 
-可前往 [GitHub Releases](https://github.com/Socksicle/desktop/releases) 下载预编译安装包。
+请前往 [GitHub Releases](https://github.com/Socksicle/desktop/releases) 下载最新版本。预编译原生包目前支持 x86-64 架构。
 
 ### Linux
 
-Socksicle 提供预编译 AppImage 以及源码直接安装两种方式：
+使用官方安装脚本进行安装：
 
-- **快速安装 AppImage：**
-  ```bash
-  curl -fsSL https://iwtsd.online/socksicle/get | bash
-  ```
+**AppImage**
+```bash
+curl -fsSL https://iwtsd.online/socksicle/get | bash
+```
 
-- **从源码安装（推荐，Linux 下更稳定）：**
-  从源码安装将直接使用系统原生的 Python、Qt 和 Wayland 库，避免 AppImage 与 FUSE 容器化的兼容性问题，提供更佳的系统主题与桌面集成体验：
-  ```bash
-  curl -fsSL https://iwtsd.online/socksicle/get | bash -s -- --source
-  ```
-  安装脚本会自动克隆仓库到 `~/.local/share/socksicle/source`，创建独立的虚拟环境，配置 `sing-box` 内核，并添加系统桌面快捷方式。
+**源码安装（推荐）**
+```bash
+curl -fsSL https://iwtsd.online/socksicle/get | bash -s -- --source
+```
 
-- **手动下载：**
-  从发布页面下载 AppImage 或 `.tar.xz` 压缩包：
-  ```bash
-  # 运行 AppImage：
-  chmod +x Socksicle-<version>-x86_64.AppImage
-  ./Socksicle-<version>-x86_64.AppImage
+源码安装使用系统的 Python 与 Qt 库，创建独立的虚拟环境，配置所需内核并添加桌面集成项。
 
-  # 或解压 tar.xz 归档：
-  tar -xf Socksicle-<version>-Linux-x86_64.tar.xz
-  ./Socksicle/socksicle
-  ```
+你也可以从 Releases 页面手动下载并运行 AppImage，或解压 `.tar.xz` 压缩包。
+
+在运行安装脚本前可查阅 [`packaging/linux/install.sh`](packaging/linux/install.sh)。Linux 下的 TUN 模式可能会请求 Polkit 授权以赋予内核网络权限。
 
 ### Windows
 
-- **安装版：** 运行 `Socksicle-Setup-<version>-x64.exe`。
-- **便携版：** 解压 `Socksicle-<version>-Windows-Portable-x64.zip` 后运行 `Socksicle.exe`。
+下载并运行 `Socksicle-Setup-<version>-x64.exe` 安装程序，或使用免安装 Portable ZIP 压缩包。
 
-### 发行版本类型与格式说明
+TUN 模式需要管理员权限及随附的 Wintun 驱动程序。
 
-每次发布提供三种不同内核打包的版本：
+### 发行版本
 
-| 版本分类 | 内置内核 | 适用场景 |
-|---|---|---|
-| **标准版** *(默认)* | `sing-box`（Windows 下附带 `wintun.dll`） | 适合绝大多数用户，开箱即用，资源开销较小。 |
-| **含 Xray 完整版** (`With-Xray`) | `sing-box` + `Xray-core`（附带 geoip/geosite 路由数据） | 完整协议支持，适合需要 VLESS XHTTP 或 Xray 特性的用户。 |
-| **无内核纯净版** (`Coreless`) | *不含内核* | 体积小巧（约 20 MB）。使用系统 `PATH` 中的内核或手动放入 `bin/` 目录。 |
+| 版本 | 包含内核 | 
+|---|---|
+| Standard | `sing-box` |
+| With-Xray | `sing-box`, Xray |
+| Coreless | 无 |
 
-#### 文件格式说明：
-- **Windows：**
-  - `Socksicle-Setup-*.exe` — 安装包程序，包含快捷方式与卸载程序。
-  - `Socksicle-*-Windows-Portable-*.zip` — 免安装便携绿色压缩包。
-- **Linux：**
-  - `Socksicle-*.AppImage` — 单文件免安装包，兼容主流现代 Linux 发行版。
-  - `Socksicle-*.tar.xz` — 包含主程序、依赖库和桌面启动项的绿色压缩包。
+With-Xray 版本适用于仅 Xray 支持的传输协议（如 VLESS XHTTP）。Coreless 版本需要在 `bin/` 目录或系统 `PATH` 中提供兼容的内核。
 
-## 快速上手
+Linux 发布包含以上三种版本的 AppImage 和 `.tar.xz` 文件。Windows 提供 Standard 和 With-Xray 的安装包，以及全部三种版本的便携版 ZIP。
 
-1. **添加节点：** 点击 **“添加”** 按钮，粘贴节点链接（如 `vless://`、`ss://`）或导入订阅地址。
-2. **选择模式：**
-   - **SOCKS5（默认）：** 在浏览器或应用程序中配置代理服务器为 `127.0.0.1:1080`。
-   - **TUN：** 全局网络接管，将整个系统的流量导向代理。
-3. **建立连接：** 点击中央电源开关图标。
+## 快速开始
 
-> **TUN 模式系统要求：**
-> - **Windows：** 需要管理员权限，且 `sing-box.exe` 旁边需存在 `wintun.dll`。
-> - **Linux：** 需要 `pkexec`（Polkit）授权以配置网络路由和规则。
+1. 启动 Socksicle 并通过支持的节点链接或 HTTPS 订阅添加服务器。
+2. 选择服务器与连接模式：
+   - **SOCKS5：** 本地代理 `127.0.0.1:1080`（或自定义端口）。
+   - **TUN：** 将整个系统流量通过代理路由。需要对应平台的管理员权限，可能与其他 VPN 或防火墙软件产生冲突。
+3. 点击连接。
 
-## 从源码运行
+## 源码运行
 
-运行环境：Python 3.10+ 及内核可执行文件。
+**环境要求：** Python 3.10+、Qt 系统库（Linux）及兼容的代理内核文件。
 
 ```bash
-# 克隆代码仓库
-git clone https://github.com/socksicle/desktop.git
+git clone https://github.com/Socksicle/desktop.git
 cd desktop
-
-# 创建虚拟环境
 python -m venv .venv
-source .venv/bin/activate       # Windows 系统：.venv\Scripts\Activate.ps1
-
-# 安装依赖
-pip install -e ".[dev]"
-
-# 启动程序
+source .venv/bin/activate
+python -m pip install -e ".[dev]"
 python main.py
 ```
 
-### 内核放置路径
+在 Windows PowerShell 中激活虚拟环境：
 
-从源码运行程序时，请下载对应平台的内核并放入 `bin/` 目录或系统 `PATH` 路径中：
+```powershell
+.venv\Scripts\Activate.ps1
+```
+
+### 代理内核
+
+将兼容的内核文件放置在 `bin/` 目录、系统 `PATH` 或用户配置目录中。
+
+| 内核 | 所需版本 / 文件 |
+|---|---|
+| sing-box | 1.14 或更高版本 |
+| Xray | 26 或更高版本 |
+| Wintun | `wintun.dll`（Windows TUN 所需） |
+
+用户配置目录路径：
+- **Windows：** `%APPDATA%\socksicle\bin\`
+- **Linux：** `~/.config/socksicle/bin/`
+
+预期目录结构：
 
 ```text
 bin/
 ├── singbox/
-│   ├── sing-box          # Linux
-│   ├── sing-box.exe      # Windows（要求 sing-box >= 1.14）
-│   └── wintun.dll        # Windows（TUN 模式必需）
+│   ├── sing-box
+│   ├── sing-box.exe
+│   └── wintun.dll
 └── xray/
-    ├── xray              # Linux
-    └── xray.exe          # Windows
+    ├── xray
+    └── xray.exe
 ```
 
-命令行参数：
-- `--minimized`：启动后直接最小化到系统托盘。
-- `--debug`：输出内核的详细调试日志。
+### 命令行参数
 
-## 配置与日志目录
+- `--minimized`, `-m`：启动时最小化到系统托盘。
+- `--debug`：启用 sing-box 完整调试日志。
 
-| 操作系统 | 配置目录 | 日志目录 |
+## 配置与日志
+
+| 平台 | 配置文件路径 | 日志路径 |
 |---|---|---|
-| **Windows** | `%APPDATA%\socksicle\` | `%LOCALAPPDATA%\socksicle\logs\` |
-| **Linux** | `~/.config/socksicle/` | `~/.config/socksicle/logs/` |
+| Windows | `%APPDATA%\socksicle\` | `%LOCALAPPDATA%\socksicle\logs\` |
+| Linux | `$XDG_CONFIG_HOME/socksicle/`（默认 `~/.config/socksicle/`） | 配置目录下的 `logs/` |
 
-所有设置、节点和订阅均以 JSON 格式存储。敏感字段（密码、UUID、私钥等）在写入磁盘前均经过 AES-256-GCM 高度加密。
+应用设置、节点配置与订阅数据均保存在本地。部分凭据字段使用 AES-GCM 进行了静态加密，但由于密钥随应用一起打包，因此它不能作为绝对安全密钥库，无法防范能直接访问同一系统账户或应用文件的用户。导出的配置文件可能包含明文凭据，请妥善保管配置目录与导出的文件。
 
-## 已知限制
+## 已知问题
 
-- **TUN 模式：** 目前处于公测阶段。如遇程序异常崩溃，可能需要重新启动一次 Socksicle 以恢复默认系统路由。
-- **Xray DoT：** Xray 核心不支持 DNS-over-TLS（`tls://`）。如需加密 DNS，请使用 DNS-over-HTTPS（`https://`）或切换为 sing-box 核心。
+- **TUN 模式：** 运行情况取决于操作系统防火墙、路由规则及其他 VPN 软件。在连接异常中断后，请务必在确认网络受保护前检查系统网络状态。
+- **Shadowsocks：** SIP003 插件参数已被解析，但暂未传递给代理内核。
+- **VLESS XHTTP：** 需要 Xray 内核支持。
+- **DNS-over-TLS：** Xray 在本应用中不支持 `tls://` 格式的 DNS。如需使用 DoT，请改用 DNS-over-HTTPS (`https://`) 或使用 sing-box。
 - **macOS：** 暂不支持。
 
-## 社区与交流
+## 帮助与贡献
 
-- 问题反馈与建议：[GitHub Issues](https://github.com/Socksicle/desktop/issues)
-- 最新动态推送：Telegram [@iwtsddev](https://t.me/iwtsddev)
+- **问题反馈：** [提交 Bug 或建议新功能](https://github.com/Socksicle/desktop/issues)。
+- **参与开发：** 环境搭建与贡献指南详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- **安全报告：** 发现安全漏洞请通过 [SECURITY.md](SECURITY.md)。
+- **社区交流：** [Telegram](https://t.me/iwtsddev)。
 
-## 开源协议
+## 开源许可
 
-本项目采用 [MIT](LICENSE) 协议开源。`sing-box` 与 `Xray-core` 为第三方独立项目，受各自开源协议约束。
+Socksicle 基于 [MIT](LICENSE) 协议开源。内置与随附的第三方组件受各自开源协议保护。
