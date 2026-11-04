@@ -24,12 +24,15 @@ Socksicle 是一款适用于 Windows 和 Linux 的 Material 3 设计风格桌面
 ## 功能特性
 
 - **协议支持：** Shadowsocks、VLESS、VMess、Hysteria 2、Trojan 和 TUIC。
-- **内核支持：** sing-box 与 Xray（支持自动选择或按节点配置）。
+- **分流路由：** 支持按应用、域名及 IP/CIDR 规则分流，提供路由配置方案（Profiles）。
+- **内核支持：** sing-box 与 Xray（全自动选择：sing-box + Xray 透明桥接）。
 - **运行模式：** 本地 SOCKS5 代理和系统级 TUN 模式。
 - **订阅管理：** 支持 HTTPS、Base64 和 SIP008 格式导入及自动更新。
 - **安全保障：** 防 SSRF 攻击与安全重定向防护。
 - **其他功能：** 延迟测试、系统托盘、深色/浅色主题。
 
+> 了解已实现的功能与后续开发计划，请参阅 [ROADMAP.md](ROADMAP.md)。
+>
 > 订阅链接必须使用 HTTPS，并具备针对不安全目标地址、重定向、超大响应与超时的防护机制。有关漏洞报告与本地数据处理的详细信息，请参阅 [Security](SECURITY.md)。
 
 ## 协议支持
@@ -158,13 +161,14 @@ bin/
 - **TUN 模式：** 运行情况取决于操作系统防火墙、路由规则及其他 VPN 软件。在连接异常中断后，请务必在确认网络受保护前检查系统网络状态。
 - **Shadowsocks：** SIP003 插件参数已被解析，但暂未传递给代理内核。
 - **VLESS XHTTP：** 需要 Xray 内核支持。
-- **DNS-over-TLS：** Xray 在本应用中不支持 `tls://` 格式的 DNS。如需使用 DoT，请改用 DNS-over-HTTPS (`https://`) 或使用 sing-box。
+- **DNS-over-TLS：** 得益于自动桥接机制（由入口 sing-box 负责解析 DNS），DoT（`tls://`）现在同样支持 Xray 节点。该限制仅在缺少 sing-box 的 Coreless（无内核）独立运行 Xray 时存在。
 - **macOS：** 暂不支持。
 
 ## 帮助与贡献
 
 - **问题反馈：** [提交 Bug 或建议新功能](https://github.com/Socksicle/desktop/issues)。
 - **参与开发：** 环境搭建与贡献指南详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- **路线图：** 计划中的功能与开发进度详见 [ROADMAP.md](ROADMAP.md)。
 - **安全报告：** 发现安全漏洞请通过 [SECURITY.md](SECURITY.md)。
 - **社区交流：** [Telegram](https://t.me/iwtsddev)。
 
