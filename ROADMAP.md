@@ -1,41 +1,35 @@
 # Roadmap
 
-### Completed:
+### Completed
 
-- [x] Automatic proxy core selection (sing-box + transparent xray-bridge)
-- [x] SOCKS5 and system-wide TUN modes (with Bypass LAN support)
-- [x] Routing rules (Per-App, domain, IP/CIDR) and routing profiles (JSON import/export)
-- [x] Clash API integration for live server hot-switching
-- [x] Certificate pinning (`pinSHA256` / `pcs`, `verify_peer_cert_by_name` / `pcn`)
-- [x] Subscription import (HTTPS, Base64, SIP008) with auto-updates and group pinning
-- [x] Hardened subscription fetcher with SSRF protection and read deadlines
-- [x] MUX (multiplexing) and TLS fragmentation tunnel settings
-- [x] Real-time TCP handshake and HTTP latency checks
-- [x] Smart server filters (by protocol, country, ping, offline) and sorting
-- [x] Material 3 interface with dynamic Material You wallpaper accent extraction
-- [x] Modernized system tray menu with status indicator and mode switch
-- [x] Power-user keyboard shortcuts for quick actions
-- [x] Single-instance lock and window restoration on secondary launch
-- [x] Linux Polkit capability escalation and AppImage binary sync
-- [x] Linux one-line installer with AppImage and source build options
-- [x] Multi-edition packages (Standard, With-Xray, Coreless for Windows and Linux)
-- [x] Automated test suite (500+ unit and integration tests)
+- [x] Advanced routing rules (Per-App, domain, IP/CIDR)
+- [x] Clash API integration for live server switching
+- [x] TLS certificate pinning (`pinSHA256` / `pcs`, `pcn`)
+- [x] Subscription group pinning and hardened fetching (SSRF protection, read deadlines)
+- [x] MUX and TLS fragmentation
+- [x] TCP handshake and HTTP latency checks
+- [x] Smart server filtering and sorting
 
-#### Protocols:
+### Protocol Testing
+
 - [x] Shadowsocks
-- [x] VLESS (including XHTTP and Reality)
+- [x] VLESS (XHTTP, Reality)
 - [x] Hysteria 2
-- [ ] 🚧 VMess
-- [ ] 🚧 Trojan
-- [ ] 🚧 TUIC
+- [x] 🚧 VMess
+- [x] 🚧 Trojan
+- [x] 🚧 TUIC
+- [ ] AmneziaWG
+- [ ] SOCKS4/5
+- [ ] AnyTLS
+- [ ] NaiveProxy
+- [ ] ShadowTLS
+- [ ] SSH
 
-### Planned:
+### Planned
 
-- [ ] Kill Switch 2.0
-- [ ] Complete automatic in-app updates
+- [ ] Kill Switch
 - [ ] Delta updates
 - [ ] IPv6 support
 - [ ] URLTest and automatic server selection
 - [ ] Automatic failover
-- [ ] Traffic statistics
 - [ ] Proxy sharing
