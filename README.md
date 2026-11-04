@@ -160,7 +160,6 @@ Settings, server profiles, and subscription data are stored locally. Some creden
 - **TUN:** Behavior depends on OS firewall, routing, and other VPN software. After an interrupted session, verify your network state before assuming protection is active.
 - **Shadowsocks:** SIP003 plugin fields are parsed but not passed to the proxy cores.
 - **VLESS XHTTP:** Requires the Xray core.
-- **DNS-over-TLS:** Thanks to the automatic bridge where the inbound sing-box resolves DNS, DoT (`tls://`) works on Xray nodes as well. The limitation only remains for Coreless setups running Xray without sing-box.
 - **macOS:** Not supported.
 
 ## Help and Contributing

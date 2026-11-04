@@ -161,7 +161,6 @@ bin/
 - **TUN 模式：** 运行情况取决于操作系统防火墙、路由规则及其他 VPN 软件。在连接异常中断后，请务必在确认网络受保护前检查系统网络状态。
 - **Shadowsocks：** SIP003 插件参数已被解析，但暂未传递给代理内核。
 - **VLESS XHTTP：** 需要 Xray 内核支持。
-- **DNS-over-TLS：** 得益于自动桥接机制（由入口 sing-box 负责解析 DNS），DoT（`tls://`）现在同样支持 Xray 节点。该限制仅在缺少 sing-box 的 Coreless（无内核）独立运行 Xray 时存在。
 - **macOS：** 暂不支持。
 
 ## 帮助与贡献
