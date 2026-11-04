@@ -51,7 +51,7 @@ def test_settings_screen_hub_layout_navigation_and_live_values():
 
     # 2. Live values and badges
     assert screen.hub_row_ping.subtitle_text == "HTTP-HEAD, 3 сек, Цифры"
-    assert screen.hub_row_connection.subtitle_text == "2080, xray"
+    assert screen.hub_row_connection.subtitle_text == "2080"
     assert screen.hub_row_connection.badge_lbl.isHidden() is True
 
     screen._emit_setting("ping_method", "thp")
@@ -64,10 +64,10 @@ def test_settings_screen_hub_layout_navigation_and_live_values():
     assert screen.hub_row_connection.badge_lbl.isHidden() is True
 
     screen._emit_setting("engine", "sing-box")
-    assert screen.hub_row_connection.subtitle_text == "2080, sing-box"
+    assert screen.hub_row_connection.subtitle_text == "2080"
 
     screen._emit_setting("local_port", 3080)
-    assert screen.hub_row_connection.subtitle_text == "3080, sing-box"
+    assert screen.hub_row_connection.subtitle_text == "3080"
 
     # 3. Hub navigation: initial state, enter section, back button, escape key
     assert screen.card_hub.isHidden() is False
@@ -173,16 +173,17 @@ def test_connection_section_engine_and_dns_combos():
     screen.show()
     screen.open_section("connection", "Connection")
 
-    # Available engines
-    values = [screen.engine_combo.itemData(i) for i in range(screen.engine_combo.count())]
-    assert values == ["auto", "sing-box", "xray"]
+    # Engine combo is hidden; engine is fixed to auto
+    assert screen.engine_combo is None
+    assert screen.settings["engine"] == "auto"
+    assert screen.hub_row_connection.subtitle_text == "1080"
 
-    # Unknown engine heals to auto
+    # Any engine setting heals/locks to auto
     settings2 = {"theme_preset": "lavender", "engine": "unknown"}
     screen2 = SettingsScreen(settings2, theme)
     screen2.open_section("connection", "Connection")
     assert settings2["engine"] == "auto"
-    assert screen2.engine_combo.currentData() == "auto"
+    assert screen2.engine_combo is None
 
     # DNS combo updates custom_dns
     emitted = []

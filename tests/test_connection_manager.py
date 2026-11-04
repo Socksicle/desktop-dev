@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest import mock
 import pytest
 
-from utils.engines.base import EngineType, DEFAULT_LOCAL_PORT
+from utils.engines.base import EngineType, DEFAULT_LOCAL_PORT, CheckResult
 from utils.engines.xray_engine import XrayEngine
 from utils.engines.engine_manager import get_engine
 from utils.ping import ProxyPingJob, PING_PROBE_HOST
@@ -251,12 +251,14 @@ class ConnectionManagerToggleTest(unittest.TestCase):
             self.assertFalse(mgr.probe_timer.isActive())
             self.assertFalse(mgr.ping_timer.isActive())
 
-        # Auto-switch keeps custom DNS
+        # Auto-switch keeps custom DNS on fallback to Xray
         DNS_URL = "https://dns.quad9.net/dns-query"
         mgr_as = ConnectionManager({"custom_dns": DNS_URL})
         server_xhttp = SimpleNamespace(host="1.2.3.4", port=443, password="pw", transport="xhttp")
         xray = get_engine(EngineType.XRAY)
-        with mock.patch.object(xray, "start", return_value=True):
+        with mock.patch("utils.engines.engine_manager.check_engine",
+                        side_effect=lambda et: CheckResult(False, "") if et == EngineType.SINGBOX else CheckResult(True, "")), \
+             mock.patch.object(xray, "start", return_value=True):
             self.assertTrue(mgr_as.toggle(server_xhttp, connect=True))
             self.assertIs(mgr_as.engine, xray)
             self.assertEqual(xray.custom_dns, DNS_URL)
