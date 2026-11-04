@@ -11,7 +11,7 @@
  
 [English](README.md) · [Русский](README_ru.md) · [简体中文](README_zh.md)
 
-Socksicle is a desktop proxy client for Windows and Linux. It manages the `sing-box` and Xray proxy cores and routes traffic through a local SOCKS5 proxy or a system-wide TUN interface.
+Socksicle is a desktop proxy client for Windows and Linux with a Material 3 interface.
 
 <br>
 

@@ -1,14 +1,28 @@
-# Socksicle
+<div align="center"> <img src="icon.svg" width="88" height="88" alt="Socksicle Logo">
+  <h1>Socksicle</h1>
+<p>
+    <a href="https://github.com/Socksicle/desktop/releases"><img src="https://img.shields.io/github/v/release/Socksicle/desktop?include_prereleases&style=flat-square&label=release&labelColor=1D1B20&color=6750A4" alt="Release"></a>
+    <a href="https://github.com/Socksicle/desktop/releases"><img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-6750A4?style=flat-square&labelColor=1D1B20" alt="Platform"></a>
+    <a href="https://github.com/Socksicle/desktop/actions"><img src="https://img.shields.io/github/actions/workflow/status/Socksicle/desktop/release.yml?style=flat-square&label=build&labelColor=1D1B20" alt="Build"></a>
+  <a href="https://github.com/Socksicle/desktop/releases"><img src="https://img.shields.io/badge/status-beta-EAB308?style=flat-square&labelColor=1D1B20" alt="Status: Beta"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/Socksicle/desktop?style=flat-square&labelColor=1D1B20&color=6750A4" alt="License"></a>
+    <a href="https://t.me/iwtsddev"><img src="https://img.shields.io/badge/Telegram-%40iwtsddev-26A5E4?style=flat-square&logo=telegram&logoColor=white&labelColor=1D1B20" alt="Telegram"></a>
+</p>
+ 
+[English](README.md) · [Русский](README_ru.md) · [简体中文](README_zh.md)
 
-[English](README.md) | [Русский](README_ru.md) | [简体中文](README_zh.md)
+Socksicle — десктопный прокси-клиент для Windows и Linux с интерфейсом в стиле Material 3.
 
-Socksicle — десктопный прокси-клиент для Windows и Linux с интерфейсом в стиле Material 3. Приложение настраивает и управляет отдельными ядрами ([sing-box](https://github.com/SPlayer/sing-box) и [Xray-core](https://github.com/XTLS/Xray-core)), направляя трафик через локальный SOCKS5-прокси или системный TUN-адаптер.
-
-> **Статус:** Ранняя разработка (`0.1.3`). Возможны ошибки и несовместимые изменения.
+<br>
 
 | Главная | Настройки | О программе |
 |:---:|:---:|:---:|
 | <img src="assets/readme/main.png" width="260" alt="Главное окно"> | <img src="assets/readme/settings.png" width="260" alt="Экран настроек"> | <img src="assets/readme/about.png" width="260" alt="О программе"> |
+
+ </div>
+
+
+<br>
 
 ## Возможности
 

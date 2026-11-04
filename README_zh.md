@@ -1,14 +1,28 @@
-# Socksicle
+<div align="center"> <img src="icon.svg" width="88" height="88" alt="Socksicle Logo">
+  <h1>Socksicle</h1>
+<p>
+    <a href="https://github.com/Socksicle/desktop/releases"><img src="https://img.shields.io/github/v/release/Socksicle/desktop?include_prereleases&style=flat-square&label=release&labelColor=1D1B20&color=6750A4" alt="Release"></a>
+    <a href="https://github.com/Socksicle/desktop/releases"><img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-6750A4?style=flat-square&labelColor=1D1B20" alt="Platform"></a>
+    <a href="https://github.com/Socksicle/desktop/actions"><img src="https://img.shields.io/github/actions/workflow/status/Socksicle/desktop/release.yml?style=flat-square&label=build&labelColor=1D1B20" alt="Build"></a>
+  <a href="https://github.com/Socksicle/desktop/releases"><img src="https://img.shields.io/badge/status-beta-EAB308?style=flat-square&labelColor=1D1B20" alt="Status: Beta"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/Socksicle/desktop?style=flat-square&labelColor=1D1B20&color=6750A4" alt="License"></a>
+    <a href="https://t.me/iwtsddev"><img src="https://img.shields.io/badge/Telegram-%40iwtsddev-26A5E4?style=flat-square&logo=telegram&logoColor=white&labelColor=1D1B20" alt="Telegram"></a>
+</p>
+ 
+[English](README.md) · [Русский](README_ru.md) · [简体中文](README_zh.md)
 
-[English](README.md) | [Русский](README_ru.md) | [简体中文](README_zh.md)
+Socksicle 是一款适用于 Windows 和 Linux 的 Material 3 设计风格桌面代理客户端。
 
-Socksicle 是一款适用于 Windows 和 Linux 的 Material 3 设计风格桌面代理客户端。它支持配置和管理独立的代理内核（[sing-box](https://github.com/SPlayer/sing-box) 与 [Xray-core](https://github.com/XTLS/Xray-core)），可通过本地 SOCKS5 代理或全局 TUN 虚拟网卡路由网络流量。
-
-> **状态：** 早期开发阶段（`0.1.3`）。可能会遇到问题或产生非兼容性变更。
+<br>
 
 | 主界面 | 设置 | 关于 |
 |:---:|:---:|:---:|
 | <img src="assets/readme/main.png" width="260" alt="主界面"> | <img src="assets/readme/settings.png" width="260" alt="设置界面"> | <img src="assets/readme/about.png" width="260" alt="关于界面"> |
+
+ </div>
+
+
+<br>
 
 ## 功能特性
 
