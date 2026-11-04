@@ -2,24 +2,25 @@
 
 ### Completed:
 
-- [x] Shadowsocks, VLESS, VMess, Hysteria 2, Trojan, TUIC
-- [x] Automatic proxy core selection
+- [x] Automatic proxy core selection (sing-box + xray-bridge)
 - [x] SOCKS5 and TUN modes
-- [x] Subscription import (HTTPS, Base64, SIP008)
-- [x] Automatic subscription updates
-- [x] Secure subscription fetching and SSRF protection
+- [x] Routing rules (Per-App, domain, IP) and routing profiles
+- [x] Subscription import (HTTPS, Base64, SIP008) and auto-updates
+- [x] SSRF protection and safe redirect handling
+- [x] Clash API server hot-switching
 - [x] Connection latency checks
 - [x] Server and profile management
-- [x] System tray and autostart
-- [x] Material 3 interface and themes
-- [x] Windows and Linux packages
-- [x] Automated test suite
-- [x] Linux Polkit integration
+- [x] MUX and TLS fragmentation
+- [x] Material 3 interface and dynamic theming
+- [x] System tray controls and autostart
+- [x] Linux Polkit integration and AppImage binary sync
 - [x] Single-instance handling
-- [x] MUX support
+- [x] Windows and Linux distribution packages
+- [x] Automated test suite
+
+#### Protocols:
 - [x] Shadowsocks
-- [x] VLESS
-- [x] VLESS XHTTP
+- [x] VLESS (including XHTTP and Reality)
 - [x] Hysteria 2
 - [ ] 🚧 VMess
 - [ ] 🚧 Trojan
@@ -34,6 +35,4 @@
 - [ ] URLTest and automatic server selection
 - [ ] Automatic failover
 - [ ] Traffic statistics
-- [ ] Fragmentation
 - [ ] Proxy sharing
-- [ ] QR code import
