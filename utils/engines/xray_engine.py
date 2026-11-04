@@ -46,6 +46,11 @@ def _check_usable(path) -> "CheckResult":
 def _build_xray_stream_settings(server) -> dict:
     """Build streamSettings for VLESS/VMess outbounds."""
     transport = (getattr(server, 'transport', 'tcp') or 'tcp').lower()
+    if transport == "splithttp":
+        transport = "xhttp"
+    elif transport == "mkcp":
+        transport = "kcp"
+
     if transport in ('http', 'h2', 'h3', 'quic'):
         raise ValueError(
             f"Xray 26+ does not support '{transport}' transport (removed in Xray 26; use XHTTP instead)"
@@ -156,6 +161,10 @@ def _build_xray_stream_settings(server) -> dict:
 def _build_xray_vless_outbound(server) -> dict:
     """Generate outbound dict for a VLESS server."""
     transport = (getattr(server, 'transport', 'tcp') or 'tcp').lower()
+    if transport == "splithttp":
+        transport = "xhttp"
+    elif transport == "mkcp":
+        transport = "kcp"
     security = (getattr(server, 'security', 'none') or 'none').lower()
     flow = getattr(server, 'flow', '') or ''
     user = {

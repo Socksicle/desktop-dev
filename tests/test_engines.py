@@ -261,6 +261,35 @@ class EngineBinaryDiscoveryAndUsabilityTest(unittest.TestCase):
              mock.patch.object(common.shutil, "which", return_value=None):
             self.assertEqual(common._find_binary("sing-box"), fake_sb)
 
+        # Both exist and match: config binary returned (holds capabilities)
+        fake_sb_cfg = _make_file(self.root / "config" / "bin" / "singbox" / common._binary_name("sing-box"))
+        with mock.patch("utils.platform_utils.get_app_dir", return_value=self.root), \
+             mock.patch("utils.platform_utils.get_config_dir", return_value=self.root / "config"), \
+             mock.patch.object(common.shutil, "which", return_value=None):
+            self.assertEqual(common._find_binary("sing-box"), fake_sb_cfg)
+
+        # Both exist but differ (AppImage updated on Linux): new app binary returned, not stale config binary
+        fake_sb.write_bytes(b"NEW_SINGBOX_VERSION_DATA_1234567890" * 35000)  # > 1MB
+        fake_sb_cfg.write_bytes(b"OLD_SINGBOX_VERSION_DATA_0987654321" * 35000)  # > 1MB
+        with mock.patch("utils.platform_utils.get_app_dir", return_value=self.root), \
+             mock.patch("utils.platform_utils.get_config_dir", return_value=self.root / "config"), \
+             mock.patch.object(common.shutil, "which", return_value=None), \
+             mock.patch.dict(os.environ, {"APPDIR": str(self.root)}), \
+             mock.patch("sys.platform", "linux"):
+            self.assertEqual(common._find_binary("sing-box"), fake_sb)
+
+        # On Windows, custom config binary overrides bundled app binary even if different
+        win_sb_app = _make_file(self.root / "bin" / "singbox" / "sing-box.exe", size=1_500_000)
+        win_sb_cfg = _make_file(self.root / "config" / "bin" / "singbox" / "sing-box.exe", size=1_500_000)
+        win_sb_app.write_bytes(b"BUNDLED_EXE_DATA" * 100000)
+        win_sb_cfg.write_bytes(b"CUSTOM_EXE_DATA" * 100000)
+        with mock.patch("utils.platform_utils.get_app_dir", return_value=self.root), \
+             mock.patch("utils.platform_utils.get_config_dir", return_value=self.root / "config"), \
+             mock.patch.object(common.shutil, "which", return_value=None), \
+             mock.patch.dict(os.environ, {"APPDIR": ""}), \
+             mock.patch.object(common.sys, "platform", "win32"):
+            self.assertEqual(common._find_binary("sing-box"), win_sb_cfg)
+
         # Flat binary preference over subdir (Windows)
         if os.name == "nt":
             expected = _make_file(self.root / "bin" / common._binary_name("xray"))

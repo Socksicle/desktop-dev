@@ -51,15 +51,47 @@ def _local_bin_subdir(engine_name: str) -> str:
 def _find_binary(engine_name: str,
                  min_size: int = MIN_PLAUSIBLE_SIZE) -> Path | None:
     """Locate an engine binary across app, config and PATH locations."""
-    from utils.platform_utils import get_config_dir, get_app_dir
+    import os
+    from utils.platform_utils import get_config_dir, get_app_dir, _files_match
     name = _binary_name(engine_name)
     subdir = _local_bin_subdir(engine_name)
-    for candidate in (get_config_dir() / "bin" / subdir / name,
-                      get_config_dir() / "bin" / name,
-                      get_app_dir() / "bin" / subdir / name,
-                      get_app_dir() / "bin" / name):
-        if candidate.is_file() and candidate.stat().st_size > min_size:
-            return candidate
+
+    app_candidates = [
+        get_app_dir() / "bin" / subdir / name,
+        get_app_dir() / "bin" / name,
+    ]
+    appdir = os.environ.get("APPDIR")
+    if appdir:
+        app_candidates.extend([
+            Path(appdir) / "bin" / subdir / name,
+            Path(appdir) / "bin" / name,
+            Path(appdir) / "usr" / "bin" / name,
+        ])
+    app_bin = next((c for c in app_candidates if c.is_file() and c.stat().st_size > min_size), None)
+
+    cfg_candidates = (
+        get_config_dir() / "bin" / subdir / name,
+        get_config_dir() / "bin" / name,
+    )
+    cfg_bin = next((c for c in cfg_candidates if c.is_file() and c.stat().st_size > min_size), None)
+
+    # In Linux AppImage (SquashFS read-only mount), sing-box is copied to config dir for setcap.
+    # When the AppImage is updated, the config binary becomes stale and we must return the new
+    # AppImage binary to trigger grant_tun_capabilities. Once synced, cfg_bin (with cap_net_admin)
+    # is returned. On all other platforms (Windows, macOS, non-AppImage Linux), cfg_bin represents
+    # a user-configured or custom binary and takes unconditional precedence over app_bin.
+    is_linux_appimage = sys.platform.startswith("linux") and bool(
+        appdir or (app_bin and "/tmp/.mount_" in str(app_bin))
+    )
+
+    if is_linux_appimage and app_bin and cfg_bin:
+        return cfg_bin if _files_match(app_bin, cfg_bin) else app_bin
+
+    if cfg_bin:
+        return cfg_bin
+    if app_bin:
+        return app_bin
+
     found = shutil.which(name)
     if found:
         p = Path(found)
@@ -98,3 +130,41 @@ def _check_usable(path, display_name, version_arg=("version",),
             f"{display_name} version exited with code {proc.returncode}")
     except (OSError, subprocess.SubprocessError) as e:
         return CheckResult(False, f"Could not run {p.name}: {e}")
+
+
+def needs_xray_bridge(server) -> bool:
+    """Return True if the server requires an Xray bridge instead of native sing-box."""
+    if server is None:
+        return False
+
+    def _val(attr, fallback=""):
+        if isinstance(server, dict):
+            return server.get(attr, fallback)
+        return getattr(server, attr, fallback)
+
+    transport = (_val("transport") or "").lower().strip()
+    if transport in ("xhttp", "splithttp", "kcp", "mkcp"):
+        return True
+
+    header_type = (_val("header_type") or "").lower().strip()
+    if transport == "tcp" and header_type and header_type != "none":
+        return True
+
+    proto = _val("protocol")
+    if hasattr(proto, "value"):
+        proto = proto.value
+    proto_str = str(proto).lower().strip() if proto else ""
+    if proto_str in ("vless", "vmess", "trojan"):
+        pcs = _val("pinned_peer_cert_sha256") or _val("pcs")
+        if pcs:
+            return True
+        pcn = (
+            _val("verify_peer_cert_by_name")
+            or _val("verifyPeerCertByName")
+            or _val("pcn")
+            or _val("vcn")
+        )
+        if pcn:
+            return True
+
+    return False
