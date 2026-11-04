@@ -4,7 +4,7 @@
 
 Socksicle is a desktop proxy client for Windows and Linux. It manages the `sing-box` and Xray proxy cores and routes traffic through a local SOCKS5 proxy or a system-wide TUN interface.
 
-> **Project status:** Beta (`0.1.3-rc.1`). Expect bugs; settings and behavior may change between releases.
+> **Project status:** Beta (`0.1.3`). Expect bugs; settings and behavior may change between releases.
 
 | Main window | Settings | About |
 |:---:|:---:|:---:|
@@ -16,7 +16,7 @@ Socksicle is a desktop proxy client for Windows and Linux. It manages the `sing-
 - **Proxy cores:** `sing-box` and Xray, selected automatically or configured for a profile where supported.
 - **Connection modes:** local SOCKS5 proxy (default `127.0.0.1:1080`) and system-wide TUN.
 - **Subscriptions:** HTTPS links, Base64 link lists, and SIP008 JSON, with subscription updates.
-- **Network protection:** optional Kill Switch using Windows Firewall or Linux nftables.
+- **Security:** safe subscription fetching with SSRF protection and restricted redirects.
 - **Other:** connection latency checks, system-tray controls, and light/dark themes.
 
 Subscription URLs must use HTTPS. The client checks resolved and redirected destinations and limits response size and read time. See [Security](SECURITY.md) for responsible vulnerability reporting and local-data considerations.
@@ -139,7 +139,7 @@ Settings, server profiles, and subscription data are stored locally. Some creden
 
 ## Known limitations
 
-- TUN and Kill Switch behavior depends on OS firewall, routing, and other VPN software. These features are still evolving; after an interrupted session, inspect your network state before assuming protection is active.
+- TUN behavior depends on OS firewall, routing, and other VPN software. This feature is still evolving; after an interrupted session, inspect your network state before assuming protection is active.
 - Xray does not support DNS-over-TLS (`tls://`) in this application; use DNS-over-HTTPS (`https://`) or `sing-box` for DoT.
 - macOS is not supported.
 

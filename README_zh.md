@@ -4,7 +4,7 @@
 
 Socksicle 是一款适用于 Windows 和 Linux 的 Material 3 设计风格桌面代理客户端。它支持配置和管理独立的代理内核（[sing-box](https://github.com/SPlayer/sing-box) 与 [Xray-core](https://github.com/XTLS/Xray-core)），可通过本地 SOCKS5 代理或全局 TUN 虚拟网卡路由网络流量。
 
-> **状态：** 早期开发阶段（`0.1.3-rc.1`）。可能会遇到问题或产生非兼容性变更。
+> **状态：** 早期开发阶段（`0.1.3`）。可能会遇到问题或产生非兼容性变更。
 
 | 主界面 | 设置 | 关于 |
 |:---:|:---:|:---:|
@@ -16,7 +16,7 @@ Socksicle 是一款适用于 Windows 和 Linux 的 Material 3 设计风格桌面
 - **内核切换：** 支持在 `sing-box` 和 `Xray` 之间自动切换，亦可为每个节点单独指定。
 - **路由模式：** 本地 SOCKS5 代理（默认 `127.0.0.1:1080`）或全局 TUN 模式。
 - **订阅管理：** 支持从 HTTPS 链接导入（纯文本、Base64 或 SIP008 JSON 格式）并支持自动更新。
-- **安全防护：** 内置 Kill Switch 防泄漏开关（Windows 防火墙 / Linux nftables）以及防 SSRF 订阅拉取防护。
+- **安全防护：** 安全的订阅获取，具备防 SSRF 与重定向限制防护。
 - **延迟测试：** 实时 TCP 握手和 HTTP 延迟检测。
 - **现代外观：** Material 3 界面规范，支持深色/浅色主题及系统托盘最小化。
 
@@ -153,7 +153,7 @@ bin/
 
 ## 已知限制
 
-- **TUN 与 Kill Switch：** 目前处于公测阶段。如遇程序异常崩溃，可能需要重新启动一次 Socksicle 以恢复默认系统路由及防火墙规则。
+- **TUN 模式：** 目前处于公测阶段。如遇程序异常崩溃，可能需要重新启动一次 Socksicle 以恢复默认系统路由。
 - **Xray DoT：** Xray 核心不支持 DNS-over-TLS（`tls://`）。如需加密 DNS，请使用 DNS-over-HTTPS（`https://`）或切换为 sing-box 核心。
 - **macOS：** 暂不支持。
 
