@@ -55,6 +55,7 @@ class Server:
     vmess_security: str = "auto"
     path: str = ""
     host_header: str = ""
+    header_type: str = ""
     xhttp_mode: str = "auto"
     alpn: list[str] = field(default_factory=list)
     is_private: bool = False
@@ -196,7 +197,7 @@ class Server:
                     except Exception as e:
                         log.warning("Failed to extract TLS pin parameter from query string: %s", e)
                 if not pcs:
-                    log.warning("Server key specifies TLS pinning but pin could not be restored: %s", key)
+                    log.warning("Server specifies TLS pinning but pin could not be restored")
             elif sec == 'tls' and 'security=none' in key:
                 sec = 'none'
             if (xhttp_mode == 'auto' or not alpn) and ('mode=' in key or 'alpn=' in key):
@@ -237,6 +238,7 @@ class Server:
             vmess_security=data.get('vmess_security', 'auto'),
             path=data.get('path', ''),
             host_header=data.get('host_header', ''),
+            header_type=data.get('header_type', ''),
             is_private=data.get('is_private', False),
             insecure=bool(data.get('insecure', False)),
             pinned_peer_cert_sha256=pcs,
@@ -298,6 +300,8 @@ class Server:
             d["path"] = self.path
         if self.host_header:
             d["host_header"] = self.host_header
+        if self.header_type:
+            d["header_type"] = self.header_type
         if self.is_private:
             d["is_private"] = True
         if self.insecure:

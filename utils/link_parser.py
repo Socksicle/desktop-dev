@@ -213,7 +213,8 @@ def _parse_vless(raw_link, default_name=None):
         pbk = _param('pbk') or _param('publicKey') or _param('pk')
         sid = _param('sid') or _param('shortId')
         enc = _param('encryption') or 'none'
-        host_header = _param('host') or _param('host_header') or _param('headerType')
+        header_type = _param('headerType') or _param('headertype') or _param('header_type')
+        host_header = _param('host') or _param('host_header')
         path = _param('path') or _param('serviceName') or _param('servicename')
         pcs = _param('pcs') or _param('pinSHA256') or _param('pinnedPeerCertSha256') or _param('pinned_peer_cert_sha256')
         pcn = _param('pcn') or _param('vcn') or _param('verifyPeerCertByName') or _param('verify_peer_cert_by_name')
@@ -243,6 +244,7 @@ def _parse_vless(raw_link, default_name=None):
             short_id=sid,
             path=path,
             host_header=host_header,
+            header_type=header_type,
             pinned_peer_cert_sha256=pcs,
             verify_peer_cert_by_name=pcn,
             is_private=is_priv,
@@ -277,6 +279,7 @@ def _parse_vmess(raw_link, default_name=None):
         fp = data.get('fp', 'chrome')
         host_header = data.get('host', '')
         path = data.get('path', '')
+        header_type = data.get('type', '') or data.get('headerType', '')
 
         security = 'tls' if tls == 'tls' else 'none'
 
@@ -309,6 +312,7 @@ def _parse_vmess(raw_link, default_name=None):
             vmess_security=vmess_sec,
             path=path,
             host_header=host_header,
+            header_type=header_type,
             is_private=is_priv,
             alpn=alpn,
         )
@@ -366,7 +370,8 @@ def _parse_trojan(raw_link, default_name=None):
         transport = _param('type') or _param('transport') or _param('net') or 'tcp'
         if transport == 'original':
             transport = 'tcp'
-        host_header = _param('host') or _param('host_header') or _param('headerType')
+        header_type = _param('headerType') or _param('headertype') or _param('header_type')
+        host_header = _param('host') or _param('host_header')
         path = _param('path')
         pcs = _param('pcs') or _param('pinSHA256') or _param('pinnedPeerCertSha256') or _param('pinned_peer_cert_sha256')
         pcn = _param('pcn') or _param('vcn') or _param('verifyPeerCertByName') or _param('verify_peer_cert_by_name')
@@ -398,6 +403,7 @@ def _parse_trojan(raw_link, default_name=None):
             fingerprint=fp,
             path=path,
             host_header=host_header,
+            header_type=header_type,
             insecure=insecure,
             pinned_peer_cert_sha256=pcs,
             verify_peer_cert_by_name=pcn,
