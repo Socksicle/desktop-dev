@@ -2,21 +2,24 @@
 
 ### Completed:
 
-- [x] Automatic proxy core selection (sing-box + xray-bridge)
-- [x] SOCKS5 and TUN modes
-- [x] Routing rules (Per-App, domain, IP) and routing profiles
-- [x] Subscription import (HTTPS, Base64, SIP008) and auto-updates
-- [x] SSRF protection and safe redirect handling
-- [x] Clash API server hot-switching
-- [x] Connection latency checks
-- [x] Server and profile management
-- [x] MUX and TLS fragmentation
-- [x] Material 3 interface and dynamic theming
-- [x] System tray controls and autostart
-- [x] Linux Polkit integration and AppImage binary sync
-- [x] Single-instance handling
-- [x] Windows and Linux distribution packages
-- [x] Automated test suite
+- [x] Automatic proxy core selection (sing-box + transparent xray-bridge)
+- [x] SOCKS5 and system-wide TUN modes (with Bypass LAN support)
+- [x] Routing rules (Per-App, domain, IP/CIDR) and routing profiles (JSON import/export)
+- [x] Clash API integration for live server hot-switching
+- [x] Certificate pinning (`pinSHA256` / `pcs`, `verify_peer_cert_by_name` / `pcn`)
+- [x] Subscription import (HTTPS, Base64, SIP008) with auto-updates and group pinning
+- [x] Hardened subscription fetcher with SSRF protection and read deadlines
+- [x] MUX (multiplexing) and TLS fragmentation tunnel settings
+- [x] Real-time TCP handshake and HTTP latency checks
+- [x] Smart server filters (by protocol, country, ping, offline) and sorting
+- [x] Material 3 interface with dynamic Material You wallpaper accent extraction
+- [x] Modernized system tray menu with status indicator and mode switch
+- [x] Power-user keyboard shortcuts for quick actions
+- [x] Single-instance lock and window restoration on secondary launch
+- [x] Linux Polkit capability escalation and AppImage binary sync
+- [x] Linux one-line installer with AppImage and source build options
+- [x] Multi-edition packages (Standard, With-Xray, Coreless for Windows and Linux)
+- [x] Automated test suite (500+ unit and integration tests)
 
 #### Protocols:
 - [x] Shadowsocks
@@ -29,7 +32,7 @@
 ### Planned:
 
 - [ ] Kill Switch 2.0
-- [ ] Complete automatic updates
+- [ ] Complete automatic in-app updates
 - [ ] Delta updates
 - [ ] IPv6 support
 - [ ] URLTest and automatic server selection
