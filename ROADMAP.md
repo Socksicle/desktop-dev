@@ -35,6 +35,5 @@
 - [ ] Automatic failover
 - [ ] Traffic statistics
 - [ ] Fragmentation
-
 - [ ] Proxy sharing
 - [ ] QR code import
