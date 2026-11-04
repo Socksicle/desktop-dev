@@ -196,18 +196,22 @@ class SingBoxEngine(ProxyEngine):
         self._xray_port: int | None = None
 
     def _needs_xray_bridge(self, server) -> bool:
-        return (getattr(server, "transport", "") or "").lower() in ("xhttp", "splithttp")
+        from .common import needs_xray_bridge
+        return needs_xray_bridge(server)
 
     def _start_xray_bridge(self, server) -> bool:
         from .xray_engine import _find_binary as find_xray_binary, _generate_config as generate_xray_config
         xray_bin = find_xray_binary()
         if not xray_bin:
-            log.error("Xray binary not found for xhttp bridge")
+            err = tr("engine.binary_not_found").format(name="Xray")
+            log.error("Xray binary not found for xray-bridge: %s", err)
+            self.statusChanged.emit(err, True)
             return False
 
         self._xray_port = _find_free_port()
+        bridge_dns = None if (self.custom_dns and str(self.custom_dns).strip().startswith("tls://")) else self.custom_dns
         cfg = generate_xray_config(
-            server, self._xray_port, custom_dns=self.custom_dns
+            server, self._xray_port, custom_dns=bridge_dns
         )
 
         fd, path = tempfile.mkstemp(prefix="xray-sb-bridge-", suffix=".json")

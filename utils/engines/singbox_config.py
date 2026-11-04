@@ -163,15 +163,15 @@ def _build_dns_servers(custom_dns=None) -> list[dict]:
 
 def _build_node_outbound(server, hy2_insecure: bool, xray_port: int | None = None) -> dict:
     """Build one node outbound; the caller assigns the node tag."""
-    transport = (getattr(server, "transport", "tcp") or "tcp").strip().lower()
-    if transport in ("xhttp", "splithttp"):
+    from .common import needs_xray_bridge
+    if needs_xray_bridge(server):
         if xray_port:
             return {
                 "type": "socks",
                 "server": "127.0.0.1",
                 "server_port": int(xray_port),
             }
-        raise ValueError(f"sing-box does not support transport: {transport}")
+        raise ValueError("sing-box does not support this server natively; xray-bridge required")
     proto = getattr(server, "protocol", ProxyProtocol.SHADOWSOCKS)
     if proto == ProxyProtocol.HYSTERIA2:
         return _build_singbox_hysteria2_outbound(server, allow_insecure=hy2_insecure)
@@ -256,14 +256,14 @@ def _generate_config(
     tunnel or tearing down the TUN adapter.
     """
     mux_block = _build_mux_block(mux_enabled, mux_protocol, mux_max_connections)
-    active_transport = (getattr(server, "transport", "tcp") or "tcp").strip().lower()
-    active_is_xhttp = active_transport in ("xhttp", "splithttp")
+    from .common import needs_xray_bridge
+    active_needs_bridge = needs_xray_bridge(server)
 
-    if available_servers and not active_is_xhttp:
-        # Exclude xhttp/splithttp nodes so they do not clutter the Clash API selector
+    if available_servers and not active_needs_bridge:
+        # Exclude nodes requiring xray-bridge so they do not clutter the Clash API selector
         candidates = [
             s for s in available_servers
-            if (getattr(s, "transport", "tcp") or "tcp").strip().lower() not in ("xhttp", "splithttp")
+            if not needs_xray_bridge(s)
         ]
         active_id = server_identity(server)
         if not any(server_identity(s) == active_id for s in candidates):
@@ -311,18 +311,17 @@ def _generate_config(
         host = getattr(candidate, "host", "") or ""
         if not host:
             continue
-        c_transport = (getattr(candidate, "transport", "tcp") or "tcp").strip().lower()
-        is_xhttp = c_transport in ("xhttp", "splithttp")
+        is_bridge = needs_xray_bridge(candidate)
         try:
             ip = ipaddress.ip_address(host)
         except ValueError:
             server_domains.setdefault(host, None)
-            if tun_mode and is_xhttp:
+            if tun_mode and is_bridge:
                 blocked_domains.setdefault(host, None)
         else:
             cidr = f"{host}/32" if ip.version == 4 else f"{host}/128"
             server_ip_cidrs.setdefault(cidr, None)
-            if tun_mode and is_xhttp:
+            if tun_mode and is_bridge:
                 blocked_ip_cidrs.setdefault(cidr, None)
 
     if server_tag_map_out is not None:
@@ -361,7 +360,9 @@ def _generate_config(
         if sys.platform.startswith("linux"):
             # sdelay.txt architecture: nftables fast path and kernel-level
             # bypass pre-matching keep local/game traffic out of sing-box.
+            bypass_procs = ["xray", "xray.exe"] if xray_port else ()
             rules.extend(linux_tun.build_pre_match_rules(
+                bypass_processes=bypass_procs,
                 dns_hijack_inbound="tun-in", bypass_lan=bypass_lan))
         else:
             rules.append({"action": "sniff"})
@@ -373,6 +374,8 @@ def _generate_config(
         rules.append({"port": 53, "action": "sniff"})
         rules.append({"protocol": "dns", "action": "route", "outbound": "proxy"})
     rules.append({"port": 123, "action": "route", "outbound": "direct"})
+    if tun_mode and xray_port:
+        rules.append({"process_name": ["xray", "xray.exe"], "action": "route", "outbound": "direct"})
     if blocked_ip_cidrs:
         rules.append({"ip_cidr": list(blocked_ip_cidrs), "action": "reject"})
     if blocked_domains:
@@ -423,10 +426,35 @@ def _generate_config(
         "listen_port": int(local_port),
     })
 
+    dns_rules: list[dict] = []
+    if routing_rules:
+        from utils.routing_rules import RoutingRule, clean_rule_value, RULE_TYPE_DOMAIN, ACTION_DIRECT
+        direct_doms: list[str] = []
+        direct_sufs: list[str] = []
+        for r in routing_rules:
+            rule = r if isinstance(r, RoutingRule) else RoutingRule.from_dict(r)
+            if rule.enabled and rule.value and rule.target_type == RULE_TYPE_DOMAIN and rule.action == ACTION_DIRECT:
+                v = clean_rule_value(RULE_TYPE_DOMAIN, rule.value)
+                if v:
+                    if v.startswith("*."):
+                        direct_sufs.append(v[2:])
+                    else:
+                        direct_doms.append(v)
+                        direct_sufs.append(f".{v}")
+        if direct_doms or direct_sufs:
+            d_entry: dict[str, Any] = {"server": "local-dns"}
+            if direct_doms:
+                d_entry["domain"] = list(dict.fromkeys(direct_doms))
+            if direct_sufs:
+                d_entry["domain_suffix"] = list(dict.fromkeys(direct_sufs))
+            dns_rules.append(d_entry)
+
     dns: dict = {
         "servers": _build_dns_servers(custom_dns),
         "strategy": "prefer_ipv4",
     }
+    if dns_rules:
+        dns["rules"] = dns_rules
     if tun_mode:
         dns["reverse_mapping"] = True
 
