@@ -232,6 +232,12 @@ def test_settings_architecture_lazy_build_and_option_keys():
     assert screen.sw_show_flags is None
     assert screen._built_sections == set()
 
+    # apply_theme does not query dynamic swatches when appearance is not built
+    calls = []
+    screen._get_dynamic_swatch_colors = lambda *a, **k: calls.append(1)
+    screen.apply_theme(M3Theme(preset_key="ocean"))
+    assert len(calls) == 0
+
     screen.open_section("ping", "Пинг")
     assert "ping" in screen._built_sections
     assert screen.group_ping_display is not None

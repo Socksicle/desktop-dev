@@ -137,6 +137,8 @@ def test_legal_dialog_and_scroll_direction(qapp):
         dlg = LegalDialog(title=f"Тест {doc}", doc_name=doc, theme=theme)
         assert isinstance(dlg, MessageBox) and dlg.txt_informative.toPlainText() == text
         dlg.close()
+        dlg.deleteLater()
+    qapp.processEvents()
 
     # 2. M3 scroll area stylesheet and scroll directions
     qss = get_m3_scrollbar_stylesheet()
@@ -149,6 +151,7 @@ def test_legal_dialog_and_scroll_direction(qapp):
     scroll.setWidget(content)
     scroll.resize(200, 400)
     scroll.show()
+    qapp.processEvents()
 
     bar = scroll.verticalScrollBar()
     # Normal direction: wheel down (delta -120) scrolls down (> 0)
@@ -164,6 +167,9 @@ def test_legal_dialog_and_scroll_direction(qapp):
     scroll.wheelEvent(ev_up)
     QTest.qWait(300)
     assert bar.value() > 0
+    scroll.close()
+    scroll.deleteLater()
+    qapp.processEvents()
 
     # 3. Settings screen invert scroll toggle
     screen = SettingsScreen({"theme_preset": "lavender"}, theme)

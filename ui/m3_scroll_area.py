@@ -1,5 +1,5 @@
 from PySide6.QtWidgets import QScrollArea, QFrame, QWidget
-from PySide6.QtCore import Qt, QPropertyAnimation, QEasingCurve
+from PySide6.QtCore import Qt, QVariantAnimation, QEasingCurve
 from PySide6.QtGui import QPainter, QColor, QBrush
 
 
@@ -86,7 +86,7 @@ class _OverlayPill(QWidget):
 
     def paintEvent(self, event):
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.NoPen)
         if self._pressed:
             alpha = 0.65
@@ -97,6 +97,7 @@ class _OverlayPill(QWidget):
         p.setBrush(QBrush(QColor(255, 255, 255, int(alpha * 255))))
         r = self.width() / 2.0
         p.drawRoundedRect(0, 0, self.width(), self.height(), r, r)
+        p.end()
 
     def enterEvent(self, event):
         self._hovered = True
@@ -155,8 +156,10 @@ class M3ScrollArea(QScrollArea):
         bar = self.verticalScrollBar()
         bar.rangeChanged.connect(lambda _mn, _mx: self._sync_pill())
         bar.valueChanged.connect(lambda _v: self._sync_pill())
-        self._wheel_anim = QPropertyAnimation(bar, b"value", self)
-        self._wheel_anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._wheel_anim = QVariantAnimation(self)
+        self._wheel_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._wheel_anim.valueChanged.connect(self._on_wheel_anim_value)
+        self._wheel_anim.finished.connect(self._stop_wheel_scroll)
         self._wheel_target = None
         self.apply_theme()
 
@@ -217,9 +220,14 @@ class M3ScrollArea(QScrollArea):
         self._wheel_target = target
         self._wheel_anim.stop()
         self._wheel_anim.setDuration(140)
-        self._wheel_anim.setStartValue(bar.value())
-        self._wheel_anim.setEndValue(target)
+        self._wheel_anim.setStartValue(float(bar.value()))
+        self._wheel_anim.setEndValue(float(target))
         self._wheel_anim.start()
+
+    def _on_wheel_anim_value(self, val):
+        bar = self.verticalScrollBar()
+        if bar:
+            bar.setValue(int(round(float(val))))
 
     def _stop_wheel_scroll(self):
         self._wheel_target = None
