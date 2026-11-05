@@ -6,8 +6,8 @@ Material 3 preset palettes.
 
 Supports the classic M3 SPEC_2021 and the M3 Expressive SPEC_2025
 tonal-spot recipes. Tones are CIELAB L* (which is exactly what an M3
-"tone" is); hue/chroma live in CIELAB LCH as a close, dependency-free
-stand-in for CAM16-UCS.
+"tone" is); hue/chroma are CAM16, so the M3 recipe constants and hue
+rotations apply in their native HCT units.
 """
 import json
 import logging
@@ -19,6 +19,8 @@ import subprocess
 import sys
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QImage
+
+from utils.hct import hct_to_rgb, rgb_to_hct
 
 log = logging.getLogger("theme")
 
@@ -190,11 +192,6 @@ def _srgb_to_linear(c: float) -> float:
     return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
 
 
-def _linear_to_srgb(c: float) -> float:
-    c = max(0.0, min(1.0, c))
-    return 12.92 * c if c <= 0.0031308 else 1.055 * (c ** (1.0 / 2.4)) - 0.055
-
-
 def _rgb_to_lch(color: "QColor") -> tuple[float, float, float]:
     """sRGB -> CIELAB L* (the M3 tone) + LCH hue/chroma. Returns (L, C, H)."""
     r = _srgb_to_linear(color.redF())
@@ -218,64 +215,33 @@ def _rgb_to_lch(color: "QColor") -> tuple[float, float, float]:
     return lab_l, chroma, hue
 
 
-def _lch_to_rgbTone(lightness: float, chroma: float, hue: float) -> tuple[int, int, int] | None:
-    """LCH -> sRGB bytes. Returns None when the color is out of gamut."""
-    import math as _math
-
-    hue_rad = _math.radians(hue)
-    lab_a = chroma * _math.cos(hue_rad)
-    lab_b = chroma * _math.sin(hue_rad)
-    fy = (lightness + 16.0) / 116.0
-    fx = fy + lab_a / 500.0
-    fz = fy - lab_b / 200.0
-
-    def _finv(t: float) -> float:
-        return t ** 3 if t > 0.206893 else (t - 16.0 / 116.0) / 7.787
-
-    x = _finv(fx) * 0.95047
-    y = _finv(fy) * 1.0
-    z = _finv(fz) * 1.08883
-    r = 3.2404542 * x - 1.5371385 * y - 0.4985314 * z
-    g = -0.9692660 * x + 1.8760108 * y + 0.0415560 * z
-    b = 0.0556434 * x - 0.2040259 * y + 1.0572252 * z
-    if min(r, g, b) < -0.001 or max(r, g, b) > 1.001:
-        return None
-    return (
-        int(round(_linear_to_srgb(r) * 255)),
-        int(round(_linear_to_srgb(g) * 255)),
-        int(round(_linear_to_srgb(b) * 255)),
-    )
-
-
 def _palette_tone(hue: float, chroma: float, tone: float) -> "QColor":
     """Color of a tonal palette at the given M3 tone (0-100).
 
     Keeps the requested chroma when the sRGB gamut allows it, otherwise
     bisects chroma down (same idea as TonalPalette gamut mapping).
     """
-    from PySide6.QtGui import QColor as _QColor
-
     tone = max(0.0, min(100.0, tone))
     if tone <= 0.5:
-        return _QColor(0, 0, 0)
+        return QColor(0, 0, 0)
     if tone >= 99.5:
-        return _QColor(255, 255, 255)
-    result = _lch_to_rgbTone(tone, chroma, _sanitize_degrees(hue))
+        return QColor(255, 255, 255)
+    result = hct_to_rgb(_sanitize_degrees(hue), chroma, tone)
     if result is not None:
-        return _QColor(*result)
+        return QColor(*result)
     lo, hi, best = 0.0, chroma, None
     for _ in range(12):
         mid = (lo + hi) / 2.0
-        trial = _lch_to_rgbTone(tone, mid, _sanitize_degrees(hue))
+        trial = hct_to_rgb(_sanitize_degrees(hue), mid, tone)
         if trial is not None:
             best = trial
             lo = mid
         else:
             hi = mid
     if best is not None:
-        return _QColor(*best)
-    gray = _lch_to_rgbTone(tone, 0.0, 0.0) or (0, 0, 0)
-    return _QColor(*gray)
+        return QColor(*best)
+    gray = hct_to_rgb(_sanitize_degrees(hue), 0.0, tone) or (0, 0, 0)
+    return QColor(*gray)
 
 
 def _get_preferred_scheme_type() -> str | None:
@@ -770,7 +736,8 @@ class M3Theme:
         SPEC_2021 keeps the seed hue more saturated; SPEC_2025 uses the
         M3 Expressive palette recipe with rotated tertiary/error hues.
         """
-        _, seed_chroma, seed_hue = _rgb_to_lch(seed)
+        seed_hue, seed_chroma, _ = rgb_to_hct(seed.red(), seed.green(), seed.blue())
+        seed_lab_hue = _rgb_to_lch(seed)[2]
         is_2025 = self.spec == SPEC_2025
         is_blue = 250.0 <= seed_hue < 270.0
 
@@ -830,13 +797,13 @@ class M3Theme:
         # For yellow/olive/green hues (40-140 deg in CIELAB), dark neutral tones
         # with chroma > 3 look like murky swamp mud. Clamp neutral chroma so
         # dark surfaces remain clean, elegant charcoal with a gentle warm tint.
-        if 40.0 <= seed_hue <= 140.0:
+        if 40.0 <= seed_lab_hue <= 140.0:
             neutral_chroma = min(neutral_chroma, 2.0)
             neutral_variant_chroma = min(neutral_variant_chroma, 3.5)
 
         # Google Material Dislike rule: yellow-green / olive hues (88 to 115 deg)
         # look sickly when oversaturated, so clamp primary chroma to avoid mustard:
-        if 88.0 <= seed_hue <= 115.0:
+        if 88.0 <= seed_lab_hue <= 115.0:
             primary_chroma = min(primary_chroma, 16.0)
 
         primary = (seed_hue, primary_chroma)

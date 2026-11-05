@@ -168,6 +168,50 @@ def test_lerp_color_and_tokens():
     assert lerp_theme_tokens(start, end, 1.0) == end
 
 
+def test_hct_matches_material_reference():
+    from utils.hct import rgb_to_hct
+
+    cases = {
+        (255, 0, 0): (27.408, 113.358, 53.233),
+        (0, 255, 0): (142.140, 108.410, 87.737),
+        (0, 0, 255): (282.788, 87.231, 32.303),
+    }
+    for rgb, expected in cases.items():
+        for actual, wanted in zip(rgb_to_hct(*rgb), expected):
+            assert abs(actual - wanted) < 0.01
+    assert abs(rgb_to_hct(255, 255, 255)[2] - 100.0) < 0.01
+
+
+def test_hct_blue_seed_keeps_its_hue_in_palette():
+    from utils.hct import rgb_to_hct
+
+    for hex_value in ("#0000FF", "#2962FF", "#0078D7"):
+        seed = QColor(hex_value)
+        theme = M3Theme(preset_key="custom", seed=seed)
+        seed_hue = rgb_to_hct(seed.red(), seed.green(), seed.blue())[0]
+        primary = QColor(theme.primary)
+        primary_hue, _, primary_tone = rgb_to_hct(primary.red(), primary.green(), primary.blue())
+        delta = abs((primary_hue - seed_hue + 180.0) % 360.0 - 180.0)
+        assert delta < 4.0, f"{hex_value}: primary hue drifted {delta:.1f} deg"
+        assert abs(primary_tone - 80.0) < 1.0
+
+
+def test_hct_to_rgb_gamut_and_round_trip():
+    from utils.hct import hct_to_rgb, rgb_to_hct
+
+    for hue in (27.0, 142.0, 282.0):
+        for tone in (20, 50, 80):
+            rgb = hct_to_rgb(hue, 20.0, tone)
+            assert rgb is not None
+            h, c, t = rgb_to_hct(*rgb)
+            assert abs(t - tone) < 0.2
+            assert c <= 20.5
+            assert abs((h - hue + 180.0) % 360.0 - 180.0) < 3.0
+
+    # Saturated blue at tone 90 cannot stay in the sRGB gamut.
+    assert hct_to_rgb(282.788, 87.230, 90.0) is None
+
+
 def test_custom_seed_resolution():
     from PySide6.QtGui import QColor
 
