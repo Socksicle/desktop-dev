@@ -24,7 +24,7 @@ STRINGS = {
     "groups.manual": "My servers",
     # Server list / empty state
     "servers.empty_title": "No servers yet",
-    "servers.empty_hint": "Click «+» at the bottom to add a server or subscription",
+    "servers.empty_hint": 'Click "+" at the bottom to add a server or subscription',
     "servers.search_empty": "No servers found",
     "servers.search_empty_hint": "Try a different search query",
     # Tray
@@ -164,7 +164,7 @@ STRINGS = {
     "dlg.hotswap_xhttp_text": "Hot-swapping between regular nodes and nodes requiring Xray is not supported yet. Please disconnect from the current server first.",
     "dlg.decrypt_failed": "Failed to decrypt TwinSock share: {e}",
     "dlg.sub_failed_title": "Subscription update failed",
-    "dlg.sub_failed_text": "Could not update subscription «{sub}».\n\n{err}",
+    "dlg.sub_failed_text": 'Could not update subscription "{sub}".\n\n{err}',
     "dlg.bad_link_title": "Invalid link",
     "dlg.bad_link_text": "Could not import the provided links.\n\nSupported formats: ss://, vless://, vmess://, trojan://, tuic://, hysteria2://, subscription URL or tws3://",
     "dlg.expired_title": "Expired Link",
@@ -180,6 +180,8 @@ STRINGS = {
     "add.hint": "Paste ss://, vless://, vmess://, trojan://, tuic://, hysteria2://, subscription URL or tws3://",
     "add.placeholder": "ss://... / vless://... / vmess://... / trojan://... / tuic://... / hy2://... / https://... / tws3://...",
     "add.detected": "Detected: {detected}",
+    "add.type_twinsock": "TwinSock Share",
+    "add.type_subscription": "Subscription URL",
     # Connection log
     "log.title": "\U0001f4cb  Connection Log",
     # Edit-subscription dialog
@@ -434,7 +436,10 @@ STRINGS = {
     "routing.dlg_cancel": "Cancel",
     "routing.empty_title": "No routing rules",
     "routing.empty_sub": "Add apps, websites, or IP addresses to bypass proxy or block traffic",
-    "routing.active_rules": "{count} active rules",
+    "routing.active_rules": {
+        "one": "{count} active rule",
+        "other": "{count} active rules",
+    },
     "routing.profiles": "Profile:",
     "routing.new_profile": "New Profile…",
     "routing.clone_profile": "Clone Current…",
@@ -465,6 +470,14 @@ STRINGS = {
     "routing.browse_file": "Browse…",
     "routing.import_empty_error": "Specify a file or paste JSON to import.",
     "routing.import_file_placeholder": "Path to .json file",
+    "routing.profile_exists_error": 'Profile "{name}" already exists.',
+    "routing.profile_not_found_error": 'Profile "{name}" not found.',
+    "routing.err_file_not_found": "{path}: file not found.",
+    "routing.err_unsupported_format": "Unsupported configuration payload format.",
+    "routing.err_empty_proc": "Process or executable name cannot be empty.",
+    "routing.err_invalid_domain": "Domain must contain at least one dot (e.g. example.com).",
+    "routing.err_invalid_ip": "Invalid IP address or CIDR subnet.",
+    "routing.err_unknown_type": "Unknown rule type: {type}",
     "ping.thp_help_title": "What is THP?",
     "ping.thp_help_text": (
         "THP (TCP Handshake Probe) is a fast and accurate way to test servers.\n\n"

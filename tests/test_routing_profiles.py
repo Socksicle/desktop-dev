@@ -305,3 +305,20 @@ def test_save_and_load_routing_rules_active_profile_sync():
     loaded = load_routing_rules(settings)
     assert len(loaded) == 1
     assert loaded[0].value == "csgo.exe"
+
+
+def test_format_routing_error():
+    from utils.routing_rules import format_routing_error
+    from utils.i18n import set_language
+
+    set_language("ru")
+    assert format_routing_error(ValueError("Profile 'Work' already exists")) == "Профиль «Work» уже существует."
+    assert format_routing_error(ValueError("Profile 'Office' not found")) == "Профиль «Office» не найден."
+    assert format_routing_error(ValueError("Cannot delete the last remaining routing profile")) == "Нельзя удалить единственный профиль маршрутизации."
+    assert format_routing_error(ValueError("Profile name cannot be empty")) == "Имя профиля не может быть пустым."
+    assert format_routing_error(ValueError("Unsupported configuration payload format")) == "Неподдерживаемый формат данных конфигурации."
+
+    set_language("en")
+    assert format_routing_error(ValueError("Profile 'Work' already exists")) == 'Profile "Work" already exists.'
+    assert format_routing_error(ValueError("Profile 'Office' not found")) == 'Profile "Office" not found.'
+    set_language("ru")

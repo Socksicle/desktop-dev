@@ -20,6 +20,8 @@ import uuid
 from dataclasses import dataclass, asdict
 from typing import Any
 
+from .i18n import tr
+
 
 RULE_TYPE_APP = "app"
 RULE_TYPE_DOMAIN = "domain"
@@ -71,13 +73,13 @@ def validate_rule_value(target_type: str, value: str) -> tuple[bool, str]:
     """Validate *value* for given *target_type*. Return (is_valid, error_msg)."""
     val = (value or "").strip()
     if not val:
-        return False, "Value cannot be empty"
+        return False, tr("routing.empty_name_error")
 
     if target_type == RULE_TYPE_APP:
         # Process name: reject dangerous path traversal or empty
         clean = val.replace("\\", "/").split("/")[-1].strip()
         if not clean:
-            return False, "Invalid process name"
+            return False, tr("routing.err_empty_proc")
         return True, ""
 
     if target_type == RULE_TYPE_DOMAIN:
@@ -89,7 +91,7 @@ def validate_rule_value(target_type: str, value: str) -> tuple[bool, str]:
         if clean.startswith("*."):
             clean = clean[2:]
         if not clean or "." not in clean:
-            return False, "Domain must contain at least one dot (e.g. example.com)"
+            return False, tr("routing.err_invalid_domain")
         return True, ""
 
     if target_type == RULE_TYPE_IP:
@@ -100,9 +102,9 @@ def validate_rule_value(target_type: str, value: str) -> tuple[bool, str]:
                 ipaddress.ip_network(val, strict=False)
             return True, ""
         except ValueError as e:
-            return False, f"Invalid IP/CIDR: {e}"
+            return False, tr("routing.err_invalid_ip")
 
-    return False, f"Unknown rule type: {target_type}"
+    return False, tr("routing.err_unknown_type").format(type=target_type)
 
 
 def clean_rule_value(target_type: str, value: str) -> str:
@@ -376,6 +378,24 @@ def import_routing_rules(
     if settings is not None:
         save_routing_rules(settings, rules)
     return rules
+
+
+def format_routing_error(e: Exception) -> str:
+    """Format exceptions from routing operations into localized user-friendly messages."""
+    msg = str(e)
+    m_exists = re.search(r"Profile ['\"](.+?)['\"] already exists", msg)
+    if m_exists:
+        return tr("routing.profile_exists_error").format(name=m_exists.group(1))
+    m_not_found = re.search(r"Profile ['\"](.+?)['\"] not found", msg, re.IGNORECASE)
+    if m_not_found:
+        return tr("routing.profile_not_found_error").format(name=m_not_found.group(1))
+    if "last remaining" in msg:
+        return tr("routing.delete_last_error")
+    if "empty" in msg.lower() and "name" in msg.lower():
+        return tr("routing.empty_name_error")
+    if "unsupported" in msg.lower():
+        return tr("routing.err_unsupported_format")
+    return msg
 
 
 def __getattr__(name: str):

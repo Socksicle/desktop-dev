@@ -17,9 +17,9 @@ _PROTOCOL_HINTS = {
     "tuic://": "TUIC",
     "hysteria2://": "Hysteria 2",
     "hy2://": "Hysteria 2",
-    "tws3://": "TwinSock Share",
-    "https://": "Subscription URL",
-    "http://": "Subscription URL",
+    "tws3://": "add.type_twinsock",
+    "https://": "add.type_subscription",
+    "http://": "add.type_subscription",
 }
 
 
@@ -208,7 +208,7 @@ class AddServerDialog(QWidget):
         detected = None
         for prefix, label in _PROTOCOL_HINTS.items():
             if text.startswith(prefix):
-                detected = label
+                detected = tr(label) if label.startswith("add.") else label
                 break
         if detected:
             self.hint_label.setText(tr("add.detected").format(detected=detected))

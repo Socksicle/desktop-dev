@@ -45,7 +45,7 @@ def test_add_server_dialog_protocol_hints(qapp, theme):
     assert "Hysteria 2" in dlg.hint_label.text()
 
     dlg.input_field.setText("https://sub.link/vpn")
-    assert "Subscription" in dlg.hint_label.text()
+    assert "подписк" in dlg.hint_label.text().lower() or "Subscription" in dlg.hint_label.text()
 
     dlg.input_field.setText("unknown://custom")
     assert dlg.hint_label.text() == ""

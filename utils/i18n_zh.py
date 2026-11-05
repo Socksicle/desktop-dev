@@ -122,7 +122,7 @@ STRINGS = {
     "sub.default_name": "订阅",
     # Subscription display formats
     "sub.expired": "已过期",
-    "sub.unlimited": "不限流量",
+    "sub.unlimited": "长期有效",
     "sub.days_left": {
         "one": "剩余 {n} 天",
         "other": "剩余 {n} 天",
@@ -180,6 +180,8 @@ STRINGS = {
     "add.hint": "粘贴 ss://、vless://、vmess://、trojan://、tuic://、hysteria2://、订阅地址或 tws3:// 链接",
     "add.placeholder": "ss://... / vless://... / vmess://... / trojan://... / tuic://... / hy2://... / https://... / tws3://...",
     "add.detected": "已识别：{detected}",
+    "add.type_twinsock": "TwinSock 分享链接",
+    "add.type_subscription": "订阅地址",
     # Connection log
     "log.title": "\U0001f4cb  连接日志",
     # Edit-subscription dialog
@@ -197,7 +199,7 @@ STRINGS = {
     "sub.website": "个人中心 / 网站",
     "sub.no_support_url": "未提供支持链接",
     "sub.no_website_url": "未提供网站链接",
-    "sub.allow_insecure": "Allow Insecure",
+    "sub.allow_insecure": "允许不安全证书",
     "sub.allow_insecure_sub": "允许此订阅节点使用自签名或无效证书",
     "sub.unpin": "取消置顶",
     "sub.pin": "置顶",
@@ -434,7 +436,10 @@ STRINGS = {
     "routing.dlg_cancel": "取消",
     "routing.empty_title": "暂无路由规则",
     "routing.empty_sub": "添加应用程序、网站或 IP 地址以直连或拦截流量",
-    "routing.active_rules": "{count} 条启用规则",
+    "routing.active_rules": {
+        "one": "{count} 条启用规则",
+        "other": "{count} 条启用规则",
+    },
     "routing.profiles": "分流配置：",
     "routing.new_profile": "新建配置…",
     "routing.clone_profile": "克隆当前配置…",
@@ -465,6 +470,14 @@ STRINGS = {
     "routing.browse_file": "浏览…",
     "routing.import_empty_error": "请指定文件或粘贴要导入的 JSON。",
     "routing.import_file_placeholder": ".json 文件路径",
+    "routing.profile_exists_error": "分流配置“{name}”已存在。",
+    "routing.profile_not_found_error": "未找到分流配置“{name}”。",
+    "routing.err_file_not_found": "{path}：文件不存在。",
+    "routing.err_unsupported_format": "不支持的配置数据格式。",
+    "routing.err_empty_proc": "进程名或可执行文件名不能为空。",
+    "routing.err_invalid_domain": "域名必须包含至少一个点（例如：example.com）。",
+    "routing.err_invalid_ip": "无效的 IP 地址或 CIDR 网段。",
+    "routing.err_unknown_type": "未知的规则类型：{type}",
     "ping.thp_help_title": "什么是 THP？",
     "ping.thp_help_text": (
         "THP（TCP 握手探测）是一种快速且准确的服务器测速方式。\n\n"

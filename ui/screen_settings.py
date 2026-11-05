@@ -37,7 +37,7 @@ from utils.engines.singbox_config import (
     MUX_MAX_CONNECTIONS_DEFAULT,
     MUX_MAX_CONNECTIONS_LIMIT,
 )
-from utils.i18n import tr
+from utils.i18n import tr, trn
 from utils.startup_utils import is_autostart_enabled, set_autostart
 from utils import icons
 from utils.window_utils import compositing_available
@@ -839,7 +839,7 @@ class SettingsScreen(QWidget):
 
         self.sw_amoled = self._add_toggle_row(
             app_layout,
-            "AMOLED Pure Dark",
+            tr("set.amoled"),
             tr("set.amoled_sub"),
             self.settings.get("theme_preset") == "amoled"
         )
@@ -1814,7 +1814,7 @@ class SettingsScreen(QWidget):
             rules = self.settings.get("routing_rules", [])
             active_count = sum(1 for r in rules if r.get("enabled", True))
             if active_count > 0:
-                self.hub_row_routing.set_subtitle(tr("routing.active_rules").format(count=active_count))
+                self.hub_row_routing.set_subtitle(trn("routing.active_rules", active_count).format(count=active_count))
             else:
                 self.hub_row_routing.set_subtitle(tr("set.hub_routing_sub"))
 

@@ -102,7 +102,7 @@ AUTO_UPDATE_INTERVAL_OPTIONS: list[tuple[float, str]] = [
 LANGUAGE_OPTIONS: list[tuple[str, str]] = [
     ("ru", "Русский"),
     ("en", "English"),
-    ("zh", "中文"),
+    ("zh", "简体中文"),
 ]
 
 SERVER_SORT_OPTIONS: list[tuple[str, str]] = [

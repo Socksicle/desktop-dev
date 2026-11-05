@@ -19,7 +19,7 @@ from ui.profile_input_dialog import ProfileInputDialog
 from ui.routing_export_dialog import RoutingExportDialog
 from ui.routing_import_dialog import RoutingImportDialog
 from utils.i18n import tr
-from utils.routing_rules import RoutingConfigError, import_routing_rules
+from utils.routing_rules import RoutingConfigError, import_routing_rules, format_routing_error
 from utils.routing_profiles import (
     ensure_routing_profiles,
     list_routing_profiles,
@@ -162,11 +162,11 @@ class RoutingProfileBar(QWidget):
             else:
                 self.profileChanged.emit(clean)
         except ValueError as e:
-            MessageBox.warning(self, tr("routing.new_profile_title"), str(e))
+            MessageBox.warning(self, tr("routing.new_profile_title"), format_routing_error(e))
 
     def _action_clone_profile(self):
         active = get_active_profile_name(self.settings)
-        name, ok = ProfileInputDialog.get_text(self, tr("routing.clone_profile_title"), tr("routing.new_profile_prompt"), text=f"{active} (Copy)", theme=self.theme)
+        name, ok = ProfileInputDialog.get_text(self, tr("routing.clone_profile_title"), tr("routing.clone_profile_prompt"), text=f"{active} (Copy)", theme=self.theme)
         if not ok:
             return
         clean = name.strip()
@@ -182,7 +182,7 @@ class RoutingProfileBar(QWidget):
             else:
                 self.profileChanged.emit(clean)
         except ValueError as e:
-            MessageBox.warning(self, tr("routing.clone_profile_title"), str(e))
+            MessageBox.warning(self, tr("routing.clone_profile_title"), format_routing_error(e))
 
     def _action_rename_profile(self):
         active = get_active_profile_name(self.settings)
@@ -200,7 +200,7 @@ class RoutingProfileBar(QWidget):
                 self.combo_profiles.setCurrentIndex(idx)
             self.profileChanged.emit(clean)
         except ValueError as e:
-            MessageBox.warning(self, tr("routing.rename_profile_title"), str(e))
+            MessageBox.warning(self, tr("routing.rename_profile_title"), format_routing_error(e))
 
     def _action_delete_profile(self):
         active = get_active_profile_name(self.settings)
@@ -220,7 +220,7 @@ class RoutingProfileBar(QWidget):
             self.refresh_profiles()
             self.profileChanged.emit(new_active)
         except ValueError as e:
-            MessageBox.warning(self, tr("routing.delete_profile"), str(e))
+            MessageBox.warning(self, tr("routing.delete_profile"), format_routing_error(e))
 
     def _on_import_clicked(self):
         if type(QFileDialog.getOpenFileName).__name__ != "builtin_function_or_method":
@@ -243,7 +243,7 @@ class RoutingProfileBar(QWidget):
                 self.profileChanged.emit(active)
                 MessageBox.success(self, tr("routing.import_btn"), tr("routing.import_success"))
             except (RoutingConfigError, ValueError, json.JSONDecodeError, OSError) as e:
-                MessageBox.warning(self, tr("routing.import_btn"), f"{e}")
+                MessageBox.warning(self, tr("routing.import_btn"), format_routing_error(e))
             return
 
         ok = RoutingImportDialog.import_rules(self, self.settings, theme=self.theme)

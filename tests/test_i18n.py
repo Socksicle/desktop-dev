@@ -46,12 +46,19 @@ def test_i18n_core_and_fallbacks(monkeypatch):
     assert trn("tray.nodes_added", 21).format(n=21) == "Добавлен 21 новый узел."
     assert trn("sub.days_left", 1).format(n=1) == "Остался 1 день"
     assert trn("sub.days_left", 2).format(n=2) == "Осталось 2 дня"
+    assert trn("routing.active_rules", 1).format(count=1) == "1 активное правило"
+    assert trn("routing.active_rules", 3).format(count=3) == "3 активных правила"
+    assert trn("routing.active_rules", 5).format(count=5) == "5 активных правил"
+    assert trn("routing.active_rules", 21).format(count=21) == "21 активное правило"
     set_language("en")
     assert trn("tray.nodes_added", 1).format(n=1) == "Added 1 new node."
     assert trn("tray.nodes_added", 2).format(n=2) == "Added 2 new nodes."
+    assert trn("routing.active_rules", 1).format(count=1) == "1 active rule"
+    assert trn("routing.active_rules", 2).format(count=2) == "2 active rules"
     set_language("zh")
     assert trn("tray.nodes_added", 1).format(n=1) == "已添加 1 个新节点。"
     assert trn("tray.nodes_added", 5).format(n=5) == "已添加 5 个新节点。"
+    assert trn("routing.active_rules", 1).format(count=1) == "1 条启用规则"
 
     # 4. Chinese fallback to English then Russian
     set_language("zh")
@@ -127,7 +134,7 @@ def test_widgets_and_dialogs_render_english(qapp):
     assert "THP (recommended)" in titles
     screen.open_section("appearance", "Appearance")
     langs = [screen.lang_combo.itemText(i) for i in range(screen.lang_combo.count())]
-    assert langs == ["Русский", "English", "中文"]
+    assert langs == ["Русский", "English", "简体中文"]
     assert screen.lbl_lang_hint.text() == "Applies after app restart"
 
     # 2. About and telemetry cards

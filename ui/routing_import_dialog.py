@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 from ui.file_dialog import prepare_file_dialog_theme
 from ui.message_box import MessageBox
 from utils.i18n import tr
-from utils.routing_rules import RoutingConfigError, import_routing_rules
+from utils.routing_rules import RoutingConfigError, import_routing_rules, format_routing_error
 from utils.routing_profiles import (
     import_profile_payload,
     import_all_profiles_payload,
@@ -285,7 +285,7 @@ class RoutingImportDialog(QWidget):
                 return
             path = Path(file_path_str)
             if not path.is_file():
-                MessageBox.warning(self, tr("routing.import_btn"), f"{path}: File not found")
+                MessageBox.warning(self, tr("routing.import_btn"), tr("routing.err_file_not_found").format(path=path))
                 return
             try:
                 content = path.read_text(encoding="utf-8")
@@ -307,13 +307,13 @@ class RoutingImportDialog(QWidget):
                     self.settings["routing_profiles"][active] = [r.to_dict() for r in rules]
                 self.settings["routing_rules"] = [r.to_dict() for r in rules]
             else:
-                raise ValueError("Unsupported configuration payload format")
+                raise ValueError(tr("routing.err_unsupported_format"))
 
             self.accept()
             parent_widget = self._target_parent or self.parent()
             MessageBox.success(parent_widget, tr("routing.import_btn"), tr("routing.import_success"))
         except (RoutingConfigError, ValueError, json.JSONDecodeError, OSError) as e:
-            MessageBox.warning(self, tr("routing.import_btn"), str(e))
+            MessageBox.warning(self, tr("routing.import_btn"), format_routing_error(e))
 
     def accept(self):
         self._result = self.Accepted
