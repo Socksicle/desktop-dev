@@ -60,7 +60,7 @@ Usage: install.sh [options]
 
 Options:
   --version=TAG       Install a release tag (for example v0.1.2)
-  --variant=NAME      Package edition: standard, xray, or source
+  --variant=NAME      Package edition: standard, without-xray, or source
   --source            Install from source (distro-native Python/Qt, most stable on Linux)
   --bindir=PATH       Install directory (default: ~/.local/bin)
   --update            Update an existing installation to the latest release
@@ -102,9 +102,10 @@ parse_args() {
     || die "--bindir contains characters unsupported by desktop entries"
 
   case "$WANTED_VARIANT" in
-    default) WANTED_VARIANT="standard" ;;
-    ""|standard|xray|source) ;;
-    *) die "Unknown variant '${WANTED_VARIANT}' (expected standard, xray, or source)" ;;
+    default|xray|with-xray) WANTED_VARIANT="standard" ;;
+    without-xray|noxray) WANTED_VARIANT="without-xray" ;;
+    ""|standard|without-xray|source) ;;
+    *) die "Unknown variant '${WANTED_VARIANT}' (expected standard, without-xray, or source)" ;;
   esac
 }
 
@@ -117,7 +118,7 @@ installed_version() {
 installed_variant() {
   case "$(cat -- "$VARIANT_FILE" 2>/dev/null || true)" in
     source) printf 'source\n' ;;
-    xray) printf 'xray\n' ;;
+    without-xray|noxray) printf 'without-xray\n' ;;
     *) printf 'standard\n' ;;
   esac
 }
@@ -253,7 +254,7 @@ install_app() {
 
   case "$variant" in
     standard) asset="Socksicle-${version}-x86_64.AppImage" ;;
-    xray) asset="Socksicle-${version}-With-Xray-x86_64.AppImage" ;;
+    without-xray) asset="Socksicle-${version}-Without-Xray-x86_64.AppImage" ;;
   esac
   base_url="https://github.com/${REPO}/releases/download/${tag}"
   file="${TMP_DIR}/${asset}"
@@ -470,10 +471,10 @@ choose_variant() {
   WANTED_VARIANT="standard"
   (( INTERACTIVE )) || return 0
 
-  printf '\nInstallation method:\n  [1] Standard AppImage (Prebuilt with sing-box)\n  [2] With Xray AppImage\n  [3] From source (Python venv, most stable on Linux)\n' >&2
+  printf '\nInstallation method:\n  [1] Standard AppImage (Prebuilt with sing-box & Xray)\n  [2] Without Xray AppImage (sing-box only)\n  [3] From source (Python venv, most stable on Linux)\n' >&2
   answer="$(read_choice "Select [1]: ")" || return 0
   case "$answer" in
-    2) WANTED_VARIANT="xray" ;;
+    2) WANTED_VARIANT="without-xray" ;;
     3) WANTED_VARIANT="source" ;;
     ""|1) ;;
     *) die "Invalid choice: ${answer}" ;;

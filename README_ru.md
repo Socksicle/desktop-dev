@@ -80,13 +80,13 @@ curl -fsSL https://iwtsd.online/socksicle/get | bash -s -- --source
 
 | Редакция | Встроенные ядра | 
 |---|---|
-| Standard (Стандарт) | `sing-box` |
-| With-Xray (С Xray) | `sing-box`, Xray |
+| Standard (Стандарт) | `sing-box`, Xray |
+| Without-Xray (Без Xray) | `sing-box` |
 | Coreless (Без ядер) | Нет |
 
-Редакция With-Xray необходима для транспортов, поддерживаемых только Xray (например, VLESS XHTTP). Пакеты Coreless требуют наличия совместимых ядер в папке `bin/` или системном `PATH`.
+Редакция Standard включает оба ядра (`sing-box` и Xray), обеспечивая поддержку всех транспортов прямо «из коробки» (включая VLESS XHTTP). Редакция Without-Xray содержит только `sing-box` для тех, кому не требуется Xray. Пакеты Coreless требуют наличия совместимых ядер в папке `bin/` или системном `PATH`.
 
-Релизы для Linux включают все три редакции в форматах AppImage и `.tar.xz`. Релизы для Windows включают инсталляторы Standard и With-Xray, а также все три редакции в виде портативных ZIP-архивов.
+Релизы для Linux включают все три редакции в форматах AppImage и `.tar.xz`. Релизы для Windows включают инсталляторы Standard и Without-Xray, а также все три редакции в виде портативных ZIP-архивов.
 
 ## Быстрый старт
 

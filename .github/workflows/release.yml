@@ -150,19 +150,19 @@ jobs:
           Copy-Item -Path "dist/Socksicle.dist/*" -Destination "dist/variants/coreless" -Recurse -Force
           Package-PortableZip "dist/variants/coreless" "Socksicle-$env:VERSION-Windows-Portable-Coreless-x64.zip"
 
-          # 2. Default variant (sing-box + wintun)
-          New-Item -ItemType Directory -Force -Path dist/variants/default/bin/singbox
-          Copy-Item -Path "dist/Socksicle.dist/*" -Destination "dist/variants/default" -Recurse -Force
-          Copy-Item -Path "temp_cores/singbox/*" -Destination "dist/variants/default/bin/singbox" -Recurse -Force
-          Package-PortableZip "dist/variants/default" "Socksicle-$env:VERSION-Windows-Portable-x64.zip"
+          # 2. Standard variant (sing-box + wintun + xray)
+          New-Item -ItemType Directory -Force -Path dist/variants/standard/bin/singbox
+          New-Item -ItemType Directory -Force -Path dist/variants/standard/bin/xray
+          Copy-Item -Path "dist/Socksicle.dist/*" -Destination "dist/variants/standard" -Recurse -Force
+          Copy-Item -Path "temp_cores/singbox/*" -Destination "dist/variants/standard/bin/singbox" -Recurse -Force
+          Copy-Item -Path "temp_cores/xray/*" -Destination "dist/variants/standard/bin/xray" -Recurse -Force
+          Package-PortableZip "dist/variants/standard" "Socksicle-$env:VERSION-Windows-Portable-x64.zip"
 
-          # 3. With-Xray variant (sing-box + wintun + xray)
-          New-Item -ItemType Directory -Force -Path dist/variants/with-xray/bin/singbox
-          New-Item -ItemType Directory -Force -Path dist/variants/with-xray/bin/xray
-          Copy-Item -Path "dist/Socksicle.dist/*" -Destination "dist/variants/with-xray" -Recurse -Force
-          Copy-Item -Path "temp_cores/singbox/*" -Destination "dist/variants/with-xray/bin/singbox" -Recurse -Force
-          Copy-Item -Path "temp_cores/xray/*" -Destination "dist/variants/with-xray/bin/xray" -Recurse -Force
-          Package-PortableZip "dist/variants/with-xray" "Socksicle-$env:VERSION-Windows-Portable-With-Xray-x64.zip"
+          # 3. Without-Xray variant (sing-box + wintun)
+          New-Item -ItemType Directory -Force -Path dist/variants/without-xray/bin/singbox
+          Copy-Item -Path "dist/Socksicle.dist/*" -Destination "dist/variants/without-xray" -Recurse -Force
+          Copy-Item -Path "temp_cores/singbox/*" -Destination "dist/variants/without-xray/bin/singbox" -Recurse -Force
+          Package-PortableZip "dist/variants/without-xray" "Socksicle-$env:VERSION-Windows-Portable-Without-Xray-x64.zip"
 
       - name: Install Inno Setup
         shell: pwsh
@@ -172,18 +172,18 @@ jobs:
       - name: Build Installers (Inno Setup)
         shell: pwsh
         run: |
-          # Default installer (sing-box)
+          # Standard installer (sing-box + xray)
           & "C:\Program Files (x86)\Inno Setup 6\iscc.exe" `
             /DMyAppVersion="$env:VERSION" `
-            /DMySourceDir="..\..\dist\variants\default" `
+            /DMySourceDir="..\..\dist\variants\standard" `
             /DOutputBaseFilename="Socksicle-Setup-$env:VERSION-x64" `
             packaging/windows/installer.iss
 
-          # Full installer with Xray (sing-box + xray)
+          # Without-Xray installer (sing-box only)
           & "C:\Program Files (x86)\Inno Setup 6\iscc.exe" `
             /DMyAppVersion="$env:VERSION" `
-            /DMySourceDir="..\..\dist\variants\with-xray" `
-            /DOutputBaseFilename="Socksicle-Setup-$env:VERSION-With-Xray-x64" `
+            /DMySourceDir="..\..\dist\variants\without-xray" `
+            /DOutputBaseFilename="Socksicle-Setup-$env:VERSION-Without-Xray-x64" `
             packaging/windows/installer.iss
 
       - name: Upload Artifacts to GitHub Action Run
@@ -363,11 +363,11 @@ jobs:
             ARCH=x86_64 ./squashfs-root/AppRun AppDir "$appimage_file"
           }
 
-          # 1. Default (with sing-box)
-          build_variant "default" "Socksicle-${VERSION}-x86_64.AppImage" "Socksicle-${VERSION}-Linux-x86_64.tar.xz" 1 0
+          # 1. Standard (sing-box + xray)
+          build_variant "standard" "Socksicle-${VERSION}-x86_64.AppImage" "Socksicle-${VERSION}-Linux-x86_64.tar.xz" 1 1
 
-          # 2. With Xray (sing-box + xray)
-          build_variant "with-xray" "Socksicle-${VERSION}-With-Xray-x86_64.AppImage" "Socksicle-${VERSION}-Linux-With-Xray-x86_64.tar.xz" 1 1
+          # 2. Without-Xray (sing-box only)
+          build_variant "without-xray" "Socksicle-${VERSION}-Without-Xray-x86_64.AppImage" "Socksicle-${VERSION}-Linux-Without-Xray-x86_64.tar.xz" 1 0
 
           # 3. Coreless (no cores)
           build_variant "coreless" "Socksicle-${VERSION}-Coreless-x86_64.AppImage" "Socksicle-${VERSION}-Linux-Coreless-x86_64.tar.xz" 0 0

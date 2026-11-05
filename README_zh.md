@@ -80,13 +80,13 @@ TUN 模式需要管理员权限及随附的 Wintun 驱动程序。
 
 | 版本 | 包含内核 | 
 |---|---|
-| Standard | `sing-box` |
-| With-Xray | `sing-box`, Xray |
+| Standard | `sing-box`, Xray |
+| Without-Xray | `sing-box` |
 | Coreless | 无 |
 
-With-Xray 版本适用于仅 Xray 支持的传输协议（如 VLESS XHTTP）。Coreless 版本需要在 `bin/` 目录或系统 `PATH` 中提供兼容的内核。
+Standard 版本同时内置 `sing-box` 与 Xray 内核，开箱即用支持所有传输协议（包括 VLESS XHTTP）。Without-Xray 版本仅内置 `sing-box`，适用于不需要 Xray 的用户。Coreless 版本需要在 `bin/` 目录或系统 `PATH` 中提供兼容的内核。
 
-Linux 发布包含以上三种版本的 AppImage 和 `.tar.xz` 文件。Windows 提供 Standard 和 With-Xray 的安装包，以及全部三种版本的便携版 ZIP。
+Linux 发布包含以上三种版本的 AppImage 和 `.tar.xz` 文件。Windows 提供 Standard 和 Without-Xray 的安装包，以及全部三种版本的便携版 ZIP。
 
 ## 快速开始
 

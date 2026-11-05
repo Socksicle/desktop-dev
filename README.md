@@ -80,13 +80,13 @@ TUN mode requires administrator authorization and the bundled Wintun driver.
 
 | Edition | Included cores | 
 |---|---|
-| Standard | `sing-box` |
-| With-Xray | `sing-box`, Xray |
+| Standard | `sing-box`, Xray |
+| Without-Xray | `sing-box` |
 | Coreless | None |
 
-With-Xray is required for Xray-only transports such as VLESS XHTTP. Coreless packages require compatible cores in `bin/` or on `PATH`.
+The Standard edition bundles both `sing-box` and Xray, providing out-of-the-box support for all transports (including VLESS XHTTP). The Without-Xray edition includes only `sing-box` for users who do not require Xray. Coreless packages require compatible cores in `bin/` or on `PATH`.
 
-Linux releases include all three editions as AppImage and `.tar.xz`. Windows releases provide Standard and With-Xray installers, plus all three portable editions.
+Linux releases include all three editions as AppImage and `.tar.xz`. Windows releases provide Standard and Without-Xray installers, plus all three portable editions.
 
 ## Quick Start
 
