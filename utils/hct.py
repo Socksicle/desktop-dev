@@ -133,6 +133,8 @@ _VC = _default_viewing_conditions()
 
 def rgb_to_hct(red: int, green: int, blue: int) -> tuple[float, float, float]:
     """sRGB bytes -> (CAM16 hue, CAM16 chroma, CIELAB L* tone)."""
+    if red == green == blue:
+        return 0.0, 0.0, _lstar_from_y(_linearize(red))
     linear_rgb = (_linearize(red), _linearize(green), _linearize(blue))
     x, y, z = _matmul(_XYZ_FROM_LINRGB, linear_rgb)
     r_c, g_c, b_c = _matmul(_CAM16RGB_FROM_XYZ, (x, y, z))

@@ -778,16 +778,13 @@ class SettingsScreen(QWidget):
         self._built_sections.add(section_name)
         self.apply_theme(self.theme)
 
-    def _get_dynamic_swatch_colors(self) -> list[str]:
-        global _CACHED_DYNAMIC_SWATCH_COLORS
-        if _CACHED_DYNAMIC_SWATCH_COLORS and len(_CACHED_DYNAMIC_SWATCH_COLORS) >= 4:
-            return list(_CACHED_DYNAMIC_SWATCH_COLORS)
+    def _get_dynamic_swatch_colors(self, spec: str | None = None) -> list[str]:
+        current_spec = spec or self.settings.get("theme_spec", "2021")
         try:
             from utils.theme import M3Theme
-            dyn = M3Theme("dynamic")
+            dyn = M3Theme("dynamic", spec=current_spec)
             cols = dyn.get_swatch_quadrant_colors()
             if cols and len(cols) >= 4:
-                _CACHED_DYNAMIC_SWATCH_COLORS = list(cols)
                 return cols
         except (ImportError, AttributeError, ValueError, RuntimeError, OSError) as e:
             log.warning("Failed to obtain dynamic swatch colors, falling back to default palette: %s", e)
@@ -1718,6 +1715,10 @@ class SettingsScreen(QWidget):
         if not spec:
             return
         self.settings["theme_spec"] = spec
+        dyn_colors = self._get_dynamic_swatch_colors(spec=spec)
+        for btn in getattr(self, "_swatches", []):
+            if btn.is_dynamic:
+                btn.set_dynamic_colors(dyn_colors)
         self.themeChanged.emit(self.settings.get("theme_preset", "dynamic"))
 
     def _on_invert_scroll_toggled(self, checked: bool):
@@ -2118,12 +2119,11 @@ class SettingsScreen(QWidget):
         if hasattr(self, "routing_view") and self.routing_view:
             self.routing_view.apply_theme(theme)
 
-        if getattr(theme, "preset_key", "") == "dynamic" and hasattr(theme, "get_swatch_quadrant_colors"):
-            cols = theme.get_swatch_quadrant_colors()
-            if cols and len(cols) >= 4:
-                global _CACHED_DYNAMIC_SWATCH_COLORS
-                _CACHED_DYNAMIC_SWATCH_COLORS = list(cols)
-        dyn_colors = self._get_dynamic_swatch_colors()
+        dyn_colors = (
+            theme.get_swatch_quadrant_colors()
+            if getattr(theme, "preset_key", "") == "dynamic" and hasattr(theme, "get_swatch_quadrant_colors")
+            else self._get_dynamic_swatch_colors(spec=getattr(theme, "spec", None))
+        )
         for btn in getattr(self, "_swatches", []):
             if btn.is_dynamic:
                 btn.set_dynamic_colors(dyn_colors)

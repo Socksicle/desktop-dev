@@ -20,7 +20,7 @@ import sys
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QImage
 
-from utils.hct import DislikeAnalyzer, hct_to_rgb, rgb_to_hct
+from utils.hct import DislikeAnalyzer, _delinearize, _linearize, hct_to_rgb, rgb_to_hct
 
 log = logging.getLogger("theme")
 
@@ -194,6 +194,11 @@ def _srgb_to_linear(c: float) -> float:
 
 def _rgb_to_lch(color: "QColor") -> tuple[float, float, float]:
     """sRGB -> CIELAB L* (the M3 tone) + LCH hue/chroma. Returns (L, C, H)."""
+    if color.red() == color.green() == color.blue():
+        y = _srgb_to_linear(color.redF())
+        lab_l = 116.0 * (y ** (1.0 / 3.0) if y > 0.008856 else 7.787 * y + 16.0 / 116.0) - 16.0
+        return max(0.0, min(100.0, lab_l)), 0.0, 0.0
+
     r = _srgb_to_linear(color.redF())
     g = _srgb_to_linear(color.greenF())
     b = _srgb_to_linear(color.blueF())
@@ -519,7 +524,8 @@ def get_linux_wallpaper_accent_color(spec: str = SPEC_2021) -> tuple[QColor | No
                     "surface", "surface_dim", "surface_bright", "surface_container_lowest",
                     "surface_container_low", "surface_container", "surface_container_high",
                     "surface_container_highest", "surface_variant", "on_surface", "on_surface_variant",
-                    "outline", "outline_variant", "error", "on_error", "error_container", "on_error_container"
+                    "outline", "outline_variant", "error", "on_error", "error_container", "on_error_container",
+                    "inverse_surface", "inverse_on_surface", "inverse_primary", "scrim", "shadow"
                 ]:
                     role_info = c_dict.get(k, {})
                     if isinstance(role_info, dict):
@@ -548,6 +554,27 @@ def get_linux_wallpaper_accent_color(spec: str = SPEC_2021) -> tuple[QColor | No
     return result
 
 
+def _blend_hex(base_hex: str, overlay_hex: str, alpha: float) -> str:
+    """Composite overlay_hex with alpha over base_hex (linear light interpolation)."""
+    c_base = QColor(base_hex)
+    c_over = QColor(overlay_hex)
+    if not c_base.isValid() or not c_over.isValid():
+        return base_hex
+    t = max(0.0, min(1.0, alpha))
+    r_lin = _linearize(c_base.red()) + (_linearize(c_over.red()) - _linearize(c_base.red())) * t
+    g_lin = _linearize(c_base.green()) + (_linearize(c_over.green()) - _linearize(c_base.green())) * t
+    b_lin = _linearize(c_base.blue()) + (_linearize(c_over.blue()) - _linearize(c_base.blue())) * t
+    return QColor(_delinearize(r_lin), _delinearize(g_lin), _delinearize(b_lin)).name()
+
+
+def _hex_to_rgba(hex_color: str, alpha: float) -> str:
+    """Format hex_color as CSS rgba(r, g, b, alpha)."""
+    c = QColor(hex_color)
+    if not c.isValid():
+        return f"rgba(255, 255, 255, {alpha})"
+    return f"rgba({c.red()}, {c.green()}, {c.blue()}, {alpha})"
+
+
 class M3Theme:
     """Material 3 (Material You) Theme Manager."""
 
@@ -564,6 +591,7 @@ class M3Theme:
         self.on_primary = "#381E72"
         self.primary_container = "#4F378B"
         self.on_primary_container = "#EADDFF"
+        self.inverse_primary = "#6750A4"
 
         self.secondary = "#CCC2DC"
         self.on_secondary = "#332D41"
@@ -583,11 +611,16 @@ class M3Theme:
         self.surface_container = "#211F26"
         self.surface_container_high = "#2B2930"
         self.surface_container_highest = "#36343B"
+        self.surface_variant = "#49454F"
+        self.surface_elevated = "#2B2930"
 
         self.on_surface = "#E6E0E9"
         self.on_surface_variant = "#CAC4D0"
         self.outline = "#938F99"
         self.outline_variant = "#49454F"
+
+        self.inverse_surface = "#E6E0E9"
+        self.inverse_on_surface = "#313033"
 
         self.error = "#F2B8B5"
         self.on_error = "#601410"
@@ -597,10 +630,15 @@ class M3Theme:
         self.success = "#81C784"
         self.on_success = "#1B5E20"
         self.success_container = "#2E7D32"
+        self.on_success_container = "#C8E6C9"
 
         self.warning = "#F1C047"
         self.on_warning = "#422C00"
         self.warning_container = "#5F4100"
+        self.on_warning_container = "#FFE082"
+
+        self.scrim = "#000000"
+        self.shadow = "#000000"
 
     def get_swatch_quadrant_colors(self) -> list[str]:
         """Return [top_right, top_left, bottom_left, bottom_right] colors for dynamic theme swatch circle."""
@@ -676,6 +714,41 @@ class M3Theme:
                     log.info("Applying dynamic theme from Linux desktop tokens")
                     for k, v in tokens.items():
                         setattr(self, k, v)
+
+                    # Harmonize semantic status tokens (success*, warning*) and derived roles
+                    # with the active wallpaper accent seed, instead of leaving previous theme values.
+                    seed_color = accent if (accent and hasattr(accent, "isValid") and accent.isValid()) else QColor(tokens.get("primary", "#D0BCFF"))
+                    seed_hue, seed_chroma, _ = rgb_to_hct(seed_color.red(), seed_color.green(), seed_color.blue())
+
+                    success = (150.0, 60.0)
+                    warning_hue = (
+                        _harmonize_hue(_STATUS_WARNING_HUE, seed_hue, _STATUS_HUE_HARMONIZE_DEG)
+                        if seed_chroma >= 8.0
+                        else _STATUS_WARNING_HUE
+                    )
+                    warning = (warning_hue, 65.0)
+
+                    self.success = _palette_tone(success[0], success[1], 80).name()
+                    self.on_success = _palette_tone(success[0], success[1], 20).name()
+                    self.success_container = _palette_tone(success[0], success[1], 30).name()
+                    self.on_success_container = _palette_tone(success[0], success[1], 90).name()
+
+                    self.warning = _palette_tone(warning[0], warning[1], 80).name()
+                    self.on_warning = _palette_tone(warning[0], warning[1], 20).name()
+                    self.warning_container = _palette_tone(warning[0], warning[1], 30).name()
+                    self.on_warning_container = _palette_tone(warning[0], warning[1], 90).name()
+
+                    self.surface_elevated = getattr(self, "surface_container_high", "#2B2930")
+                    if not hasattr(self, "inverse_surface") or not self.inverse_surface:
+                        self.inverse_surface = getattr(self, "on_surface", "#E6E0E9")
+                    if not hasattr(self, "inverse_on_surface") or not self.inverse_on_surface:
+                        self.inverse_on_surface = getattr(self, "surface_container_lowest", "#141218")
+                    if not hasattr(self, "inverse_primary") or not self.inverse_primary:
+                        self.inverse_primary = getattr(self, "primary_container", "#4F378B")
+                    if not hasattr(self, "scrim") or not self.scrim:
+                        self.scrim = "#000000"
+                    if not hasattr(self, "shadow") or not self.shadow:
+                        self.shadow = "#000000"
                     return
 
                 if accent and hasattr(accent, "isValid") and accent.isValid():
@@ -886,10 +959,19 @@ class M3Theme:
         self.success = tone(success, 80)
         self.on_success = tone(success, 20)
         self.success_container = tone(success, 30)
+        self.on_success_container = tone(success, 90)
 
         self.warning = tone(warning, 80)
         self.on_warning = tone(warning, 20)
         self.warning_container = tone(warning, 30)
+        self.on_warning_container = tone(warning, 90)
+
+        self.surface_elevated = self.surface_container_high
+        self.inverse_surface = tone(neutral, 90)
+        self.inverse_on_surface = tone(neutral, 20)
+        self.inverse_primary = tone(primary, 40)
+        self.scrim = "#000000"
+        self.shadow = "#000000"
 
         if self.is_amoled:
             # Gray seed has no hue; tonal engine would tint accent greenish.
@@ -897,11 +979,23 @@ class M3Theme:
             self.on_primary = "#000000"
             self.primary_container = "#2E2E2E"
             self.on_primary_container = "#FFFFFF"
+            self.inverse_primary = "#2E2E2E"
 
             self.secondary = "#C7C7C7"
             self.on_secondary = "#1B1B1B"
             self.secondary_container = "#2E2E2E"
             self.on_secondary_container = "#F5F5F5"
+
+            self.tertiary = "#E0E0E0"
+            self.on_tertiary = "#1B1B1B"
+            self.tertiary_container = "#2E2E2E"
+            self.on_tertiary_container = "#F5F5F5"
+
+            self.surface_elevated = "#1C1C1C"
+            self.inverse_surface = "#F2F2F2"
+            self.inverse_on_surface = "#121212"
+            self.scrim = "#000000"
+            self.shadow = "#000000"
 
             self.on_surface = "#F2F2F2"
             self.on_surface_variant = "#B8B8B8"
@@ -910,7 +1004,11 @@ class M3Theme:
 
     def get_button_style(self, variant="filled") -> str:
         """Return Material 3 button stylesheet for various roles."""
+        disabled_bg = _hex_to_rgba(self.on_surface, 0.12)
+        disabled_fg = _hex_to_rgba(self.on_surface, 0.38)
         if variant == "filled":
+            hover_bg = _blend_hex(self.primary, self.on_primary, 0.08)
+            pressed_bg = _blend_hex(self.primary, self.on_primary, 0.12)
             return f"""
                 QPushButton {{
                     background-color: {self.primary};
@@ -924,18 +1022,21 @@ class M3Theme:
                     outline: none;
                 }}
                 QPushButton:hover {{
-                    background-color: {self.on_surface_variant};
-                    color: {self.surface};
+                    background-color: {hover_bg};
+                    color: {self.on_primary};
                 }}
                 QPushButton:pressed {{
-                    background-color: {self.outline};
+                    background-color: {pressed_bg};
+                    color: {self.on_primary};
                 }}
                 QPushButton:disabled {{
-                    background-color: rgba(255, 255, 255, 0.12);
-                    color: rgba(255, 255, 255, 0.38);
+                    background-color: {disabled_bg};
+                    color: {disabled_fg};
                 }}
             """
         elif variant == "tonal":
+            hover_bg = _blend_hex(self.secondary_container, self.on_secondary_container, 0.08)
+            pressed_bg = _blend_hex(self.secondary_container, self.on_secondary_container, 0.12)
             return f"""
                 QPushButton {{
                     background-color: {self.secondary_container};
@@ -949,14 +1050,21 @@ class M3Theme:
                     outline: none;
                 }}
                 QPushButton:hover {{
-                    background-color: {self.surface_container_highest};
+                    background-color: {hover_bg};
+                    color: {self.on_secondary_container};
                 }}
                 QPushButton:pressed {{
-                    background-color: {self.primary_container};
-                    color: {self.on_primary_container};
+                    background-color: {pressed_bg};
+                    color: {self.on_secondary_container};
+                }}
+                QPushButton:disabled {{
+                    background-color: {disabled_bg};
+                    color: {disabled_fg};
                 }}
             """
         elif variant == "text":
+            hover_bg = _hex_to_rgba(self.primary, 0.08)
+            pressed_bg = _hex_to_rgba(self.primary, 0.12)
             return f"""
                 QPushButton {{
                     color: {self.primary};
@@ -970,13 +1078,22 @@ class M3Theme:
                     outline: none;
                 }}
                 QPushButton:hover {{
-                    background-color: rgba(255, 255, 255, 0.08);
+                    background-color: {hover_bg};
+                    color: {self.primary};
                 }}
                 QPushButton:pressed {{
-                    background-color: rgba(255, 255, 255, 0.14);
+                    background-color: {pressed_bg};
+                    color: {self.primary};
+                }}
+                QPushButton:disabled {{
+                    background-color: transparent;
+                    color: {disabled_fg};
                 }}
             """
         elif variant == "outlined":
+            hover_bg = _hex_to_rgba(self.primary, 0.08)
+            pressed_bg = _hex_to_rgba(self.primary, 0.12)
+            disabled_border = _hex_to_rgba(self.on_surface, 0.12)
             return f"""
                 QPushButton {{
                     background: transparent;
@@ -990,8 +1107,19 @@ class M3Theme:
                     outline: none;
                 }}
                 QPushButton:hover {{
-                    background-color: rgba(255, 255, 255, 0.06);
+                    background-color: {hover_bg};
                     border-color: {self.primary};
+                    color: {self.primary};
+                }}
+                QPushButton:pressed {{
+                    background-color: {pressed_bg};
+                    border-color: {self.primary};
+                    color: {self.primary};
+                }}
+                QPushButton:disabled {{
+                    background-color: transparent;
+                    border-color: {disabled_border};
+                    color: {disabled_fg};
                 }}
             """
         return ""

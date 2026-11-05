@@ -12,8 +12,15 @@ class M3ThemeTest(unittest.TestCase):
         theme = M3Theme(preset_key="lavender")
         tokens = [
             theme.primary, theme.on_primary, theme.primary_container, theme.on_primary_container,
-            theme.secondary, theme.secondary_container, theme.tertiary, theme.surface,
-            theme.surface_container, theme.surface_container_high, theme.outline, theme.error, theme.success,
+            theme.inverse_primary, theme.secondary, theme.secondary_container, theme.tertiary,
+            theme.surface, theme.surface_dim, theme.surface_bright, theme.surface_container,
+            theme.surface_container_high, theme.surface_container_highest, theme.surface_variant,
+            theme.surface_elevated, theme.on_surface, theme.on_surface_variant,
+            theme.inverse_surface, theme.inverse_on_surface, theme.outline, theme.outline_variant,
+            theme.error, theme.on_error, theme.error_container, theme.on_error_container,
+            theme.success, theme.on_success, theme.success_container, theme.on_success_container,
+            theme.warning, theme.on_warning, theme.warning_container, theme.on_warning_container,
+            theme.scrim, theme.shadow,
         ]
         for tok in tokens:
             self.assertTrue(tok.startswith("#"))
@@ -65,10 +72,33 @@ class M3ThemeTest(unittest.TestCase):
 
     def test_theme_styles(self):
         theme = M3Theme(preset_key="ocean")
-        self.assertIn(theme.primary, theme.get_button_style("filled"))
-        self.assertIn(theme.secondary_container, theme.get_button_style("tonal"))
-        self.assertIn("transparent", theme.get_button_style("text"))
-        self.assertIn("border", theme.get_button_style("outlined"))
+        filled_qss = theme.get_button_style("filled")
+        self.assertIn(theme.primary, filled_qss)
+        self.assertIn("QPushButton:hover", filled_qss)
+        self.assertIn("QPushButton:pressed", filled_qss)
+        self.assertIn("QPushButton:disabled", filled_qss)
+        self.assertNotIn(theme.on_surface_variant, filled_qss)
+        self.assertNotIn(f"background-color: {theme.outline}", filled_qss)
+
+        tonal_qss = theme.get_button_style("tonal")
+        self.assertIn(theme.secondary_container, tonal_qss)
+        self.assertIn("QPushButton:hover", tonal_qss)
+        self.assertIn("QPushButton:pressed", tonal_qss)
+        self.assertIn("QPushButton:disabled", tonal_qss)
+        self.assertNotIn(theme.surface_container_highest, tonal_qss)
+        self.assertNotIn(theme.primary_container, tonal_qss)
+
+        text_qss = theme.get_button_style("text")
+        self.assertIn("transparent", text_qss)
+        self.assertIn("QPushButton:hover", text_qss)
+        self.assertIn("QPushButton:pressed", text_qss)
+        self.assertIn("QPushButton:disabled", text_qss)
+
+        outlined_qss = theme.get_button_style("outlined")
+        self.assertIn("border", outlined_qss)
+        self.assertIn("QPushButton:hover", outlined_qss)
+        self.assertIn("QPushButton:pressed", outlined_qss)
+        self.assertIn("QPushButton:disabled", outlined_qss)
 
         tt = M3Theme(preset_key="lavender").get_tooltip_style()
         self.assertIn("QToolTip", tt)
@@ -154,15 +184,20 @@ def test_lerp_color_and_tokens():
 
     assert lerp_color_hex("#000000", "#ffffff", 0.0) == "#000000"
     assert lerp_color_hex("#000000", "#ffffff", 1.0) == "#ffffff"
-    assert lerp_color_hex("#000000", "#ffffff", 0.5) == "#808080"
+    # Linear-light gamma-corrected midpoint (50% luminance = ~188 in sRGB = #bcbcbc)
+    assert lerp_color_hex("#000000", "#ffffff", 0.5) == "#bcbcbc"
     assert lerp_color_hex("#000000", "#ffffff", -1.0) == "#000000"
     assert lerp_color_hex("#000000", "#ffffff", 2.0) == "#ffffff"
     assert lerp_color_hex("not-a-color", "#ffffff", 0.5) == "#ffffff"
 
+    # Ocean (#4BA3E3) <-> Coral (#FF7043) linear midpoint maintains brightness, avoiding dark muddy gray
+    mid_oc = lerp_color_hex("#4BA3E3", "#FF7043", 0.5)
+    assert mid_oc == "#c18cac"
+
     start = {"primary": "#000000", "surface": "#101010"}
     end = {"primary": "#ffffff", "surface": "#101010"}
     mid = lerp_theme_tokens(start, end, 0.5)
-    assert mid["primary"] == "#808080"
+    assert mid["primary"] == "#bcbcbc"
     assert mid["surface"] == "#101010"
     assert lerp_theme_tokens(start, end, 0.0) == start
     assert lerp_theme_tokens(start, end, 1.0) == end
@@ -260,7 +295,7 @@ def test_transition_decimates_intermediate_frames(qapp):
     for v in (0.1, 0.2, 0.3, 0.4):
         anim._set_blend(v)
     assert len(seen) - before == 2
-    assert seen[-1] == {"primary": "#666666"}
+    assert seen[-1] == {"primary": "#aaaaaa"}
     anim.finish_now()
     assert seen[-1] == {"primary": "#ffffff"}
 
@@ -372,6 +407,69 @@ def test_yellow_and_gold_seed_preserves_chroma():
         assert primary_chroma > 35.0, f"{seed_hex}: primary chroma was clamped to {primary_chroma:.1f}"
         assert theme.primary != "#d2c6a1"
         assert theme.primary != "#d2c5a9"
+
+
+def test_amoled_palette_is_pure_monochrome():
+    from utils.theme import _rgb_to_lch
+    from utils.hct import rgb_to_hct
+
+    # Achromatic inputs must have 0 hue and 0 chroma
+    for gray in (0, 50, 158, 180, 255):
+        assert _rgb_to_lch(QColor(gray, gray, gray))[1] == 0.0
+        assert _rgb_to_lch(QColor(gray, gray, gray))[2] == 0.0
+        assert rgb_to_hct(gray, gray, gray)[0] == 0.0
+        assert rgb_to_hct(gray, gray, gray)[1] == 0.0
+
+    # In AMOLED mode, primary, secondary, and tertiary must have 0 chroma across both specs
+    for spec in ("2021", "2025"):
+        amoled = M3Theme(preset_key="amoled", spec=spec)
+        assert amoled.surface == "#000000"
+        for role_name in (
+            "primary", "on_primary", "primary_container", "on_primary_container",
+            "secondary", "on_secondary", "secondary_container", "on_secondary_container",
+            "tertiary", "on_tertiary", "tertiary_container", "on_tertiary_container",
+            "surface_bright", "surface_container", "surface_container_high",
+            "surface_container_highest", "surface_variant",
+            "on_surface", "on_surface_variant", "outline", "outline_variant",
+        ):
+            c = QColor(getattr(amoled, role_name))
+            assert c.isValid()
+            assert c.red() == c.green() == c.blue(), f"{role_name} in AMOLED ({spec}) is not monochrome: {c.name()}"
+
+
+def test_matugen_import_harmonization_and_status_tokens():
+    mock_tokens = {
+        "primary": "#4CAF50",
+        "surface": "#121212",
+        "surface_container_high": "#222222",
+    }
+    with patch("sys.platform", "linux"), \
+         patch("utils.theme.M3Theme._get_linux_wallpaper_accent_color", return_value=(QColor("#4CAF50"), "tonal-spot", mock_tokens)):
+        t = M3Theme(preset_key="dynamic")
+        assert t.primary == "#4CAF50"
+        # success and warning status tokens must be generated, not left as lavender defaults
+        assert t.success.startswith("#")
+        assert t.on_success_container.startswith("#")
+        assert t.warning.startswith("#")
+        assert t.on_warning_container.startswith("#")
+        assert t.surface_elevated.startswith("#")
+        assert t.inverse_surface.startswith("#")
+        assert t.scrim == "#000000"
+
+
+def test_dynamic_swatch_updates_with_spec():
+    from ui.screen_settings import SettingsScreen
+
+    theme = M3Theme(preset_key="lavender")
+    settings = {"theme_preset": "dynamic", "theme_spec": "2021"}
+    screen = SettingsScreen(settings, theme)
+
+    cols_2021 = screen._get_dynamic_swatch_colors(spec="2021")
+    cols_2025 = screen._get_dynamic_swatch_colors(spec="2025")
+    assert len(cols_2021) == 4
+    assert len(cols_2025) == 4
+    # The 2021 and 2025 specs use different palettes (tertiary hue rotation & chroma)
+    assert cols_2021 != cols_2025
 
 
 if __name__ == "__main__":
