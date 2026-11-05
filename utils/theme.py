@@ -20,7 +20,7 @@ import sys
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QImage
 
-from utils.hct import hct_to_rgb, rgb_to_hct
+from utils.hct import DislikeAnalyzer, hct_to_rgb, rgb_to_hct
 
 log = logging.getLogger("theme")
 
@@ -308,14 +308,14 @@ def _extract_dominant_color_from_image(image_path: str) -> tuple[QColor | None, 
         candidates, total_count = [], 0
         for cnt, r_sum, g_sum, b_sum in bins.values():
             qc = QColor(r_sum // cnt, g_sum // cnt, b_sum // cnt)
-            tone, chroma, hue = _rgb_to_lch(qc)
+            h_hct, c_hct, t_hct = rgb_to_hct(qc.red(), qc.green(), qc.blue())
             # Filter noise: too dark, too light, or pure gray
-            if tone < 20 or tone > 92 or chroma < 8.0:
+            if t_hct < 20 or t_hct > 92 or c_hct < 8.0:
                 continue
             # Google Dislike filter: muddy yellow-green olive
-            if 88.0 <= hue <= 115.0 and chroma > 16.0 and tone < 65.0:
+            if DislikeAnalyzer.is_disliked(h_hct, c_hct, t_hct):
                 continue
-            candidates.append((qc, tone, chroma, hue, cnt))
+            candidates.append((qc, t_hct, c_hct, h_hct, cnt))
             total_count += cnt
 
         if not candidates:
@@ -800,11 +800,6 @@ class M3Theme:
         if 40.0 <= seed_lab_hue <= 140.0:
             neutral_chroma = min(neutral_chroma, 2.0)
             neutral_variant_chroma = min(neutral_variant_chroma, 3.5)
-
-        # Google Material Dislike rule: yellow-green / olive hues (88 to 115 deg)
-        # look sickly when oversaturated, so clamp primary chroma to avoid mustard:
-        if 88.0 <= seed_lab_hue <= 115.0:
-            primary_chroma = min(primary_chroma, 16.0)
 
         primary = (seed_hue, primary_chroma)
         secondary = (seed_hue, secondary_chroma)

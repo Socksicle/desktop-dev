@@ -232,3 +232,31 @@ def hct_to_rgb(hue: float, chroma: float, tone: float) -> tuple[int, int, int] |
     if min(linear) < -0.01 or max(linear) > 100.01:
         return None
     return tuple(_delinearize(c) for c in linear)
+
+
+class DislikeAnalyzer:
+    """Material Design 3 DislikeAnalyzer.
+
+    Identifies and fixes universally disliked colors (muddy olive/khaki)
+    based on color preference research (Palmer & Schloss). Matches the
+    reference implementation in material-color-utilities (dislike_analyzer.ts):
+    triggers only when HCT hue is 90..111, chroma > 16, and tone < 65.
+    Fixes disliked colors by raising tone to 70.0 without reducing chroma.
+    """
+
+    @staticmethod
+    def is_disliked(hue: float, chroma: float, tone: float) -> bool:
+        """Return True if an HCT color matches the disliked dark yellow-green criteria."""
+        return (
+            90.0 <= round(hue) <= 111.0
+            and round(chroma) > 16.0
+            and round(tone) < 65.0
+        )
+
+    @staticmethod
+    def fix_if_disliked(hue: float, chroma: float, tone: float) -> tuple[float, float, float]:
+        """Brighten tone to 70.0 if disliked, preserving hue and chroma."""
+        if DislikeAnalyzer.is_disliked(hue, chroma, tone):
+            return (hue, chroma, 70.0)
+        return (hue, chroma, tone)
+

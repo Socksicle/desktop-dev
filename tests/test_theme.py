@@ -326,5 +326,53 @@ def test_window_theme_switching(qapp, monkeypatch, tmp_path):
         win.close()
 
 
+def test_dislike_analyzer():
+    from utils.hct import DislikeAnalyzer, rgb_to_hct
+
+    # 1. Official disliked criteria: HCT hue in 90..111, chroma > 16, tone < 65
+    assert DislikeAnalyzer.is_disliked(100.0, 25.0, 50.0) is True
+
+    # Dark olive (#706000) is disliked
+    olive_h, olive_c, olive_t = rgb_to_hct(112, 96, 0)
+    assert DislikeAnalyzer.is_disliked(olive_h, olive_c, olive_t) is True
+
+    # 2. Not disliked cases:
+    # Tone >= 65 is never disliked (light tones are not muddy)
+    assert DislikeAnalyzer.is_disliked(100.0, 25.0, 65.0) is False
+    assert DislikeAnalyzer.is_disliked(100.0, 25.0, 80.0) is False
+    # Chroma <= 16 is neutral, not sickly
+    assert DislikeAnalyzer.is_disliked(100.0, 16.0, 50.0) is False
+    # Hues outside 90..111 are not disliked
+    assert DislikeAnalyzer.is_disliked(89.0, 25.0, 50.0) is False
+    assert DislikeAnalyzer.is_disliked(112.0, 25.0, 50.0) is False
+
+    # Pure yellow (#FFD600) is tone ~86.7, chroma ~64.3 — NOT disliked
+    yellow_h, yellow_c, yellow_t = rgb_to_hct(255, 214, 0)
+    assert DislikeAnalyzer.is_disliked(yellow_h, yellow_c, yellow_t) is False
+
+    # 3. fix_if_disliked raises tone to 70.0, keeping hue and chroma
+    fixed_h, fixed_c, fixed_t = DislikeAnalyzer.fix_if_disliked(100.0, 25.0, 50.0)
+    assert (fixed_h, fixed_c, fixed_t) == (100.0, 25.0, 70.0)
+
+    # Non-disliked color remains unchanged
+    assert DislikeAnalyzer.fix_if_disliked(100.0, 25.0, 80.0) == (100.0, 25.0, 80.0)
+
+
+def test_yellow_and_gold_seed_preserves_chroma():
+    from utils.hct import rgb_to_hct
+
+    for seed_hex in ("#FFD600", "#FFC107", "#FFEB3B"):
+        seed = QColor(seed_hex)
+        theme = M3Theme(preset_key="custom", seed=seed)
+        primary = QColor(theme.primary)
+        _, primary_chroma, primary_tone = rgb_to_hct(primary.red(), primary.green(), primary.blue())
+
+        # Primary must be vibrant yellow/gold, tone 80, not clamped down to beige (chroma 16)
+        assert abs(primary_tone - 80.0) < 1.0
+        assert primary_chroma > 35.0, f"{seed_hex}: primary chroma was clamped to {primary_chroma:.1f}"
+        assert theme.primary != "#d2c6a1"
+        assert theme.primary != "#d2c5a9"
+
+
 if __name__ == "__main__":
     unittest.main()
