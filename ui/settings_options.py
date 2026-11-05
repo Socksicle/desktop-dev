@@ -25,14 +25,6 @@ THEME_SPEC_OPTIONS: list[tuple[str, str]] = [
     ("2025", "opt.theme_spec.2025"),
 ]
 
-ENGINE_IDS = ("auto", "sing-box", "xray")
-ENGINE_FALLBACK = "auto"
-ENGINE_OPTIONS: list[tuple[str, str]] = [
-    ("auto", "opt.engine.auto"),
-    ("sing-box", "opt.engine.singbox"),
-    ("xray", "opt.engine.xray"),
-]
-
 MUX_OPTIONS: list[tuple[str, str]] = [
     (protocol, f"opt.mux.{protocol}") for protocol in MUX_PROTOCOLS
 ]

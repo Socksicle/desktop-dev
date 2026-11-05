@@ -245,7 +245,7 @@ def test_settings_architecture_lazy_build_and_option_keys():
 
     # Option keys unique & ping methods match
     assert DEFAULT_PING_METHOD in [key for key, _, _ in opt.PING_METHOD_OPTIONS]
-    for table in (opt.ENGINE_OPTIONS, opt.DNS_OPTIONS, opt.USER_AGENT_OPTIONS):
+    for table in (opt.DNS_OPTIONS, opt.USER_AGENT_OPTIONS):
         keys = [key for key, _ in table]
         assert len(keys) == len(set(keys))
     swatches = [key for key, _, _, _ in opt.THEME_SWATCHES]
