@@ -789,6 +789,24 @@ class SettingsScreen(QWidget):
             log.warning("Failed to obtain dynamic swatch colors, falling back to default palette: %s", e)
         return ["#CCC2DC", "#D0BCFF", "#EFB8C8", "#4A4458"]
 
+    def _get_default_scale(self) -> str:
+        raw = self.settings.get("scale", "auto")
+        if isinstance(raw, bool):
+            return "auto"
+        try:
+            factor = float(raw)
+        except (TypeError, ValueError):
+            return "auto"
+        for value in ("1.0", "1.25", "1.5", "1.75", "2.0"):
+            if abs(float(value) - factor) < 1e-9:
+                return value
+        return "auto"
+
+    def _on_scale_changed(self, idx: int):
+        val = self.scale_combo.itemData(idx)
+        if val is not None:
+            self._emit_setting("scale", val)
+
     def _build_appearance(self):
         app_layout = QVBoxLayout(self.card_appearance)
         app_layout.setContentsMargins(16, 16, 16, 16)
@@ -880,6 +898,21 @@ class SettingsScreen(QWidget):
             self.settings.get("server_sort", "default"),
         )
         self.sort_combo.currentIndexChanged.connect(self._on_server_sort_changed)
+
+        self.scale_combo = self._add_combo_row(
+            app_layout,
+            tr("set.scale_label"),
+            [
+                ("auto", tr("set.scale_auto")),
+                ("1.0", tr("set.scale_100p")),
+                ("1.25", tr("set.scale_125p")),
+                ("1.5", tr("set.scale_150p")),
+                ("1.75", tr("set.scale_175p")),
+                ("2.0", tr("set.scale_200p")),
+            ],
+            self._get_default_scale()
+        )
+        self.scale_combo.currentIndexChanged.connect(self._on_scale_changed)
 
         self.lang_combo = self._add_combo_row(
             app_layout,

@@ -456,10 +456,41 @@ def desktop_file_name() -> str:
     return "Socksicle" if is_windows() else "Socksicle.desktop"
 
 
+def _read_scale_factor() -> str | None:
+    """Return the persisted UI scale override, or None for automatic scaling.
+
+    QT_SCALE_FACTOR must be set before QApplication is constructed, so this
+    reads settings.json directly instead of going through ServerManager.
+    """
+    try:
+        raw = _read_settings_file().get("scale", "auto")
+    except (OSError, ValueError) as e:
+        log.debug("Could not load UI scale from settings: %s", e)
+        return None
+    if isinstance(raw, bool):
+        return None
+    try:
+        factor = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not 1.0 <= factor <= 2.0:
+        return None
+    return f"{factor:g}"
+
+
 def apply_high_dpi_policy(app=None):
-    """Windows: PassThrough scale-factor rounding for the QApplication."""
+    """Apply the saved UI scale override and Windows DPI rounding policy.
+
+    Called before QApplication exists. A changed scale takes effect on the
+    next application start because Qt reads QT_SCALE_FACTOR at construction.
+    """
+    scale = _read_scale_factor()
+    if scale is not None:
+        os.environ["QT_SCALE_FACTOR"] = scale
+
     if not is_windows():
         return
+
     if app is not None and hasattr(app, "setHighDpiScaleFactorRoundingPolicy"):
         app.setHighDpiScaleFactorRoundingPolicy(
             Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)

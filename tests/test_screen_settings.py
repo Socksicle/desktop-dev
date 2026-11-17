@@ -305,6 +305,19 @@ def test_appearance_section_theme_spec_and_swatches(monkeypatch):
 
 
 
+
+
+def test_appearance_scale_control_persists_value():
+    theme = M3Theme(preset_key="lavender")
+    settings = {"theme_preset": "lavender", "scale": 1.5}
+    screen = SettingsScreen(settings, theme)
+    screen.show()
+    screen.open_section("appearance", "Appearance")
+
+    assert screen.scale_combo.currentData() == "1.5"
+    screen.scale_combo.setCurrentIndex(screen.scale_combo.findData("2.0"))
+    assert settings["scale"] == "2.0"
+
 def test_settings_deck_tracks_window_width(qapp):
     theme = M3Theme(preset_key="lavender")
     screen = SettingsScreen({"theme_preset": "lavender"}, theme)
