@@ -55,14 +55,30 @@ def _subscriptions_path():
     return get_config_dir() / "subscriptions.json"
 
 
+def _parse_traffic_header(info_str: str) -> dict | None:
+    parts = dict(p.split('=', 1) for p in info_str.replace(' ', '').split(';') if '=' in p)
+    try:
+        return {
+            'used': int(parts.get('upload', 0)) + int(parts.get('download', 0)),
+            'total': int(parts.get('total', 0)),
+            'expire': int(parts.get('expire', 0)),
+        }
+    except (ValueError, TypeError):
+        return None
+
+
 def _decode_maybe_base64(value: str) -> str:
     """Return UTF-8 text for 'base64:<...>' header values (de-facto panel convention);
     any other value passes through unchanged."""
-    if not value.startswith("base64:"):
+    if not isinstance(value, str):
         return value
-    body = value[len("base64:"):]
+    val = value.strip()
+    if not val.startswith("base64:"):
+        return value
+    body = val[len("base64:"):].strip()
+    clean = re.sub(r"\s+", "", body).replace("-", "+").replace("_", "/")
     try:
-        return base64.b64decode(body + "=" * (-len(body) % 4)).decode("utf-8")
+        return base64.b64decode(clean + "=" * (-len(clean) % 4)).decode("utf-8")
     except (binascii.Error, ValueError, UnicodeDecodeError):
         return value
 
@@ -70,22 +86,9 @@ def _decode_maybe_base64(value: str) -> str:
 def _extract_metadata(response):
     """Extract all supported subscription headers into a metadata dict."""
     meta = {}
-
     info_header = response.headers.get('Subscription-Userinfo')
     if info_header:
-        parts = dict(
-            item.split('=', 1)
-            for item in info_header.replace(' ', '').split(';')
-            if '=' in item
-        )
-        try:
-            meta['traffic'] = {
-                'used': int(parts.get('upload', 0)) + int(parts.get('download', 0)),
-                'total': int(parts.get('total', 0)),
-                'expire': int(parts.get('expire', 0)),
-            }
-        except (ValueError, TypeError):
-            meta['traffic'] = {'used': 0, 'total': 0, 'expire': 0}
+        meta['traffic'] = _parse_traffic_header(info_header) or {'used': 0, 'total': 0, 'expire': 0}
 
     for header_name, key, converter in [
         ('Profile-Update-Interval', 'profile_update_interval', int),
@@ -118,6 +121,55 @@ _SUBSCRIPTION_LINK_SCHEMES = (
     "trojan://", "trojan-go://", "tuic://", "tws3://",
 )
 
+_KNOWN_DIRECTIVES = frozenset({
+    "profile-title", "subscription-userinfo", "profile-update-interval",
+    "support-url", "profile-web-page-url", "announce", "fallback-url",
+    "profile-description", "description", "upload", "download", "total", "expire",
+})
+
+
+def _is_directive_line(line: str) -> bool:
+    """Return True if line matches a subscription comment directive."""
+    if not (line.startswith("#") or line.startswith("//")) or ":" not in line:
+        return False
+    key = line.lstrip("#/").split(":", 1)[0].strip().lower().replace("_", "-")
+    return key in _KNOWN_DIRECTIVES or key.startswith(("profile-", "subscription-", "support-"))
+
+
+def _extract_inbody_metadata(decoded_lines: list[str], meta: dict) -> None:
+    """Extract in-body directives (#key: value) into subscription metadata."""
+    for line in decoded_lines:
+        line = line.strip()
+        if not line:
+            continue
+        if line.startswith(_SUBSCRIPTION_LINK_SCHEMES):
+            break
+        if not _is_directive_line(line):
+            continue
+        key, val = line.lstrip("#/").split(":", 1)
+        k, v = key.strip().lower().replace("_", "-"), val.strip()
+        if k == "subscription-userinfo" and ("traffic" not in meta or not meta["traffic"].get("total")):
+            tr_info = _parse_traffic_header(v)
+            if tr_info:
+                meta["traffic"] = tr_info
+        elif k == "profile-title" and not meta.get("profile_title"):
+            meta["profile_title"] = _decode_maybe_base64(v)
+        elif k == "profile-update-interval" and "profile_update_interval" not in meta:
+            try:
+                meta["profile_update_interval"] = int(v)
+            except (ValueError, TypeError):
+                pass
+        elif k == "support-url" and not meta.get("support_url"):
+            meta["support_url"] = v
+        elif k == "profile-web-page-url" and not meta.get("profile_web_page_url"):
+            meta["profile_web_page_url"] = v
+        elif k == "announce" and not meta.get("announce"):
+            meta["announce"] = _decode_maybe_base64(v)
+        elif k in ("profile-description", "description") and not meta.get("description"):
+            meta["description"] = _decode_maybe_base64(v)
+        elif k == "fallback-url" and not meta.get("fallback_url"):
+            meta["fallback_url"] = v
+
 
 def _extract_description(headers, decoded_lines, announce, meta):
     """Derive a subscription description from headers or body preamble."""
@@ -132,11 +184,12 @@ def _extract_description(headers, decoded_lines, announce, meta):
         line = line.strip()
         if line.startswith(_SUBSCRIPTION_LINK_SCHEMES):
             break
-        if not line or line.startswith("base64:"):
+        if not line or line.startswith("base64:") or _is_directive_line(line):
             continue
-        preamble.append(line)
+        preamble.append(line.lstrip("#/").strip())
         if len(preamble) >= 10:
             break
+    preamble = [p for p in preamble if p]
     return " ".join(preamble)
 
 
@@ -245,65 +298,15 @@ def get_last_fetch_error(url: str) -> str | None:
     return _last_fetch_errors.get(url)
 
 
-def format_subscription_error(e: Exception) -> str:
-    """Format subscription network/HTTP exception into human-readable error explanation."""
-    if isinstance(e, urllib.error.HTTPError):
-        code = e.code
-        reason = getattr(e, "reason", "") or ""
-        if code in (404, 410):
-            return tr("sub.http_404")
-        elif code in (401, 403):
-            return tr("sub.http_denied").format(code=code)
-        elif code >= 500:
-            return tr("sub.http_server").format(code=code, reason=reason or "Server Error")
-        return tr("sub.http_generic").format(code=code, reason=reason or "HTTP error")
-
-    if isinstance(e, urllib.error.URLError):
-        reason = getattr(e, "reason", None)
-        if isinstance(reason, TimeoutError) or (reason and "timed out" in str(reason).lower()):
-            return tr("sub.net_timeout")
-        if isinstance(reason, OSError):
-            winerror = getattr(reason, "winerror", None) or getattr(reason, "errno", None)
-            if winerror in (10061, 111):
-                return tr("sub.net_refused")
-            elif winerror in (10060, 110):
-                return tr("sub.net_timeout")
-            elif winerror in (11001, -2, -3) or (reason and ("name resolution" in str(reason).lower() or "getaddrinfo" in str(reason).lower())):
-                return tr("sub.net_dns")
-            return tr("sub.net_error").format(reason=reason)
-        if reason:
-            reason_str = str(reason)
-            if "certificate" in reason_str.lower() or "ssl" in reason_str.lower():
-                return tr("sub.net_ssl").format(reason=reason_str)
-            return tr("sub.net_error").format(reason=reason_str)
-
-    if isinstance(e, TimeoutError):
-        return tr("sub.net_timeout")
-
-    import http.client
-    if isinstance(e, http.client.HTTPException):
-        if isinstance(e, http.client.RemoteDisconnected):
-            return tr("sub.net_refused")
-        return tr("sub.net_error").format(reason=str(e) or e.__class__.__name__)
-
-    return str(e)
-
-
 from .subscription_fetch import (
     MAX_SUBSCRIPTION_NODES,
     _BlockedSubscription,
     _open_subscription_request,
     _read_limited_body,
     _require_public_url,
+    _safe_url_host,
+    format_subscription_error,
 )
-
-
-def _safe_url_host(url: str) -> str:
-    """Hostname for logs; the full URL may carry a secret token."""
-    try:
-        return urlparse(url).hostname or "invalid-url"
-    except ValueError:
-        return "invalid-url"
 
 
 def _refuse(url, message):
@@ -382,6 +385,7 @@ def parse_subscription(url, settings=None):
                 decoded_content = raw_content
 
             decoded_lines = decoded_content.splitlines()
+            _extract_inbody_metadata(decoded_lines, meta)
             if 'description' not in meta or not meta['description']:
                 meta['description'] = _extract_description(
                     headers, decoded_lines, meta.get('announce', ''), meta)

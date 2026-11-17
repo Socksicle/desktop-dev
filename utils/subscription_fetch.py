@@ -225,3 +225,55 @@ def read_limited_body(response, max_bytes=MAX_SUBSCRIPTION_BYTES, timeout=MAX_SU
 
 
 _read_limited_body = read_limited_body
+
+
+def _safe_url_host(url: str) -> str:
+    """Hostname for logs; the full URL may carry a secret token."""
+    try:
+        return urlparse(url).hostname or "invalid-url"
+    except ValueError:
+        return "invalid-url"
+
+
+def format_subscription_error(e: Exception) -> str:
+    """Format subscription network/HTTP exception into human-readable error explanation."""
+    if isinstance(e, urllib.error.HTTPError):
+        code = e.code
+        reason = getattr(e, "reason", "") or ""
+        if code in (404, 410):
+            return tr("sub.http_404")
+        if code in (401, 403):
+            return tr("sub.http_denied").format(code=code)
+        if code >= 500:
+            return tr("sub.http_server").format(code=code, reason=reason or "Server Error")
+        return tr("sub.http_generic").format(code=code, reason=reason or "HTTP error")
+
+    if isinstance(e, urllib.error.URLError):
+        reason = getattr(e, "reason", None)
+        if isinstance(reason, TimeoutError) or (reason and "timed out" in str(reason).lower()):
+            return tr("sub.net_timeout")
+        if isinstance(reason, OSError):
+            winerror = getattr(reason, "winerror", None) or getattr(reason, "errno", None)
+            if winerror in (10061, 111):
+                return tr("sub.net_refused")
+            if winerror in (10060, 110):
+                return tr("sub.net_timeout")
+            if winerror in (11001, -2, -3) or (reason and ("name resolution" in str(reason).lower() or "getaddrinfo" in str(reason).lower())):
+                return tr("sub.net_dns")
+            return tr("sub.net_error").format(reason=reason)
+        if reason:
+            reason_str = str(reason)
+            if "certificate" in reason_str.lower() or "ssl" in reason_str.lower():
+                return tr("sub.net_ssl").format(reason=reason_str)
+            return tr("sub.net_error").format(reason=reason_str)
+
+    if isinstance(e, TimeoutError):
+        return tr("sub.net_timeout")
+
+    if isinstance(e, http.client.HTTPException):
+        if isinstance(e, http.client.RemoteDisconnected):
+            return tr("sub.net_refused")
+        return tr("sub.net_error").format(reason=str(e) or e.__class__.__name__)
+
+    return str(e)
+
