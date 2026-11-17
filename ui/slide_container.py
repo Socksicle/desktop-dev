@@ -198,8 +198,7 @@ class SlideDeck(QWidget):
         self._h_end: int = 0
         self._updating_height: bool = False
 
-        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
-        self.setFixedWidth(408)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self._anim = QPropertyAnimation(self, b"slide_progress", self)
         self._anim.setDuration(220)
         self._anim.setEasingCurve(fluid_easing())
@@ -225,17 +224,16 @@ class SlideDeck(QWidget):
         return 408
 
     def _get_card_height(self, card: QWidget, w: int) -> int:
+        best = 0
         lay = card.layout()
         if lay:
             lay.activate()
             if lay.hasHeightForWidth():
-                hfw = lay.heightForWidth(w)
-                if hfw > 0:
-                    return hfw
+                best = max(best, lay.heightForWidth(w))
         sh = card.sizeHint()
-        if sh.isValid() and sh.height() > 0:
-            return sh.height()
-        return max(card.height(), 50)
+        if sh.isValid():
+            best = max(best, sh.height())
+        return best if best > 0 else max(card.height(), 50)
 
     def sizeHint(self) -> QSize:
         w = self._card_width()
@@ -392,6 +390,7 @@ class SlideDeck(QWidget):
             return
         if self._anim.state() != QPropertyAnimation.Running and self._active_card:
             w = self._card_width()
+            self._active_card.setFixedWidth(w)
             h = self._get_card_height(self._active_card, w)
             self._active_card.setGeometry(0, 0, w, h)
             self.setFixedHeight(h)

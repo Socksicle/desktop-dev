@@ -303,6 +303,20 @@ def test_appearance_section_theme_spec_and_swatches(monkeypatch):
     assert emitted_cancel == []
 
 
+
+
+def test_settings_deck_tracks_window_width(qapp):
+    theme = M3Theme(preset_key="lavender")
+    screen = SettingsScreen({"theme_preset": "lavender"}, theme)
+    screen.show()
+
+    for width in (1200, 360):
+        screen.resize(width, 900)
+        qapp.processEvents()
+        assert screen.deck.width() == screen.scroll_area.viewport().width() - 32
+        assert screen.card_hub.width() == screen.deck.width()
+
+
 def test_tunnel_section_controls_and_saved_values():
     theme = M3Theme(preset_key="lavender")
     settings = {"theme_preset": "lavender"}
