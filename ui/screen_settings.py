@@ -1562,6 +1562,8 @@ class SettingsScreen(QWidget):
         surface_highest = getattr(theme, "surface_container_highest", "#2E283E")
         text_hex = getattr(theme, "on_surface", "#E6E0E9")
         muted_hex = getattr(theme, "outline", "#938F99")
+        c = QColor(accent_hex)
+        sel_bg = f"rgba({c.red()}, {c.green()}, {c.blue()}, 0.25)"
         return f"""
             QComboBox {{
                 background-color: {surface_high};
@@ -1608,7 +1610,8 @@ class SettingsScreen(QWidget):
                 padding: 6px;
                 margin: 0px;
                 outline: none;
-                selection-background-color: transparent;
+                selection-background-color: {sel_bg};
+                selection-color: #FFFFFF;
             }}
             QComboBox QAbstractItemView::item {{
                 min-height: 36px;
@@ -1617,12 +1620,15 @@ class SettingsScreen(QWidget):
                 color: {text_hex};
             }}
             QComboBox QAbstractItemView::item:selected {{
-                background-color: {accent_hex}33;
-                color: {accent_hex};
-                font-weight: 600;
+                background-color: {sel_bg};
+                color: #FFFFFF;
             }}
             QComboBox QAbstractItemView::item:hover {{
                 background-color: rgba(255, 255, 255, 0.08);
+            }}
+            QComboBox QAbstractItemView::item:selected:hover {{
+                background-color: {sel_bg};
+                color: #FFFFFF;
             }}
             QComboBox QAbstractItemView QScrollBar:vertical {{
                 background: transparent;

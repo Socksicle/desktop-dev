@@ -303,10 +303,6 @@ def test_appearance_section_theme_spec_and_swatches(monkeypatch):
     assert emitted_cancel == []
 
 
-
-
-
-
 def test_appearance_scale_control_persists_value():
     theme = M3Theme(preset_key="lavender")
     settings = {"theme_preset": "lavender", "scale": 1.5}
@@ -317,6 +313,7 @@ def test_appearance_scale_control_persists_value():
     assert screen.scale_combo.currentData() == "1.5"
     screen.scale_combo.setCurrentIndex(screen.scale_combo.findData("2.0"))
     assert settings["scale"] == "2.0"
+
 
 def test_settings_deck_tracks_window_width(qapp):
     theme = M3Theme(preset_key="lavender")
@@ -479,6 +476,23 @@ def test_apply_theme_fast_styles_combobox_subclasses():
     screen.apply_theme_fast(updated)
     for combo in combos:
         assert combo._chevron_color.name() == updated.outline.lower()
+
+
+def test_settings_combobox_selection_styling_matches_theme():
+    from ui.screen_settings import SettingsScreen
+    from PySide6.QtGui import QColor
+
+    theme = M3Theme(preset_key="lavender")
+    pri = getattr(theme, "primary", "#D0BCFF")
+    c = QColor(pri)
+    expected_sel_bg = f"rgba({c.red()}, {c.green()}, {c.blue()}, 0.25)"
+
+    css = SettingsScreen._combobox_stylesheet(theme)
+    # Ensure invalid '#RRGGBBAA' syntax that causes lime-green (#bcfe33) tint in Qt is gone
+    assert f"{pri}33" not in css
+    assert f"selection-background-color: {expected_sel_bg}" in css
+    assert f"background-color: {expected_sel_bg}" in css
+    assert "color: #FFFFFF" in css
 
 
 def test_settings_deck_transitions_and_geometries(qapp):

@@ -303,6 +303,8 @@ class RoutingProfileBar(QWidget):
         on_surf_var = getattr(self.theme, "on_surface_variant", "#938F99")
         surf_high = getattr(self.theme, "surface_container_high", "#211F26")
         pri = getattr(self.theme, "primary", "#D0BCFF")
+        c = QColor(pri)
+        sel_bg = f"rgba({c.red()}, {c.green()}, {c.blue()}, 0.25)"
 
         self.lbl_profile.setStyleSheet(f"font-size: 11.5px; font-weight: 600; color: {on_surf_var}; background: transparent;")
 
@@ -321,11 +323,15 @@ class RoutingProfileBar(QWidget):
             QComboBox QAbstractItemView {{
                 background-color: {surf_high};
                 color: {on_surf};
-                selection-background-color: rgba(208, 188, 255, 0.2);
-                selection-color: {on_surf};
+                selection-background-color: {sel_bg};
+                selection-color: #FFFFFF;
                 border: 1px solid rgba(255, 255, 255, 0.12);
                 border-radius: 8px;
                 padding: 4px;
+            }}
+            QComboBox QAbstractItemView::item:selected {{
+                background-color: {sel_bg};
+                color: #FFFFFF;
             }}
         """)
 
@@ -372,7 +378,7 @@ class RoutingProfileBar(QWidget):
                 color: {on_surf};
             }}
             QMenu::item:selected {{
-                background-color: rgba(208, 188, 255, 0.20);
+                background-color: {sel_bg};
                 color: #FFFFFF;
             }}
             QMenu::separator {{
