@@ -269,14 +269,16 @@ class EngineBinaryDiscoveryAndUsabilityTest(unittest.TestCase):
             self.assertEqual(common._find_binary("sing-box"), fake_sb_cfg)
 
         # Both exist but differ (AppImage updated on Linux): new app binary returned, not stale config binary
-        fake_sb.write_bytes(b"NEW_SINGBOX_VERSION_DATA_1234567890" * 35000)  # > 1MB
-        fake_sb_cfg.write_bytes(b"OLD_SINGBOX_VERSION_DATA_0987654321" * 35000)  # > 1MB
+        linux_sb = _make_file(self.root / "bin" / "singbox" / "sing-box")
+        linux_sb_cfg = _make_file(self.root / "config" / "bin" / "singbox" / "sing-box")
+        linux_sb.write_bytes(b"NEW_SINGBOX_VERSION_DATA_1234567890" * 35000)  # > 1MB
+        linux_sb_cfg.write_bytes(b"OLD_SINGBOX_VERSION_DATA_0987654321" * 35000)  # > 1MB
         with mock.patch("utils.platform_utils.get_app_dir", return_value=self.root), \
              mock.patch("utils.platform_utils.get_config_dir", return_value=self.root / "config"), \
              mock.patch.object(common.shutil, "which", return_value=None), \
              mock.patch.dict(os.environ, {"APPDIR": str(self.root)}), \
              mock.patch("sys.platform", "linux"):
-            self.assertEqual(common._find_binary("sing-box"), fake_sb)
+            self.assertEqual(common._find_binary("sing-box"), linux_sb)
 
         # On Windows, custom config binary overrides bundled app binary even if different
         win_sb_app = _make_file(self.root / "bin" / "singbox" / "sing-box.exe", size=1_500_000)
@@ -290,13 +292,13 @@ class EngineBinaryDiscoveryAndUsabilityTest(unittest.TestCase):
              mock.patch.object(common.sys, "platform", "win32"):
             self.assertEqual(common._find_binary("sing-box"), win_sb_cfg)
 
-        # Flat binary preference over subdir (Windows)
+        # Subdir binary preference over a flat file in the app dir (Windows)
         if os.name == "nt":
-            expected = _make_file(self.root / "bin" / common._binary_name("xray"))
+            _make_file(self.root / "bin" / common._binary_name("xray"))
             with mock.patch("utils.platform_utils.get_app_dir", return_value=self.root), \
-                 mock.patch("utils.platform_utils.get_config_dir", return_value=self.root / "config"), \
+                 mock.patch("utils.platform_utils.get_config_dir", return_value=self.root / "empty_config"), \
                  mock.patch.object(common.shutil, "which", return_value=None):
-                self.assertEqual(common._find_binary("xray"), expected)
+                self.assertEqual(common._find_binary("xray"), fake_xray_app)
 
     def test_check_usable_validation(self):
         for engine, name in [(XrayEngine(), "xray"), (SingBoxEngine(), "sing-box")]:
