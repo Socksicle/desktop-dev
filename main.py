@@ -145,7 +145,8 @@ def main(argv=None):
             from utils.theme import M3Theme
             ic = app_icon(M3Theme(), icon_path=icon_path)
             app.setWindowIcon(ic if (ic is not None and not getattr(ic, "isNull", lambda: False)()) else QIcon(str(icon_path)))
-        except Exception:
+        except (ImportError, OSError, RuntimeError, ValueError, TypeError) as e:
+            logging.getLogger("startup").debug("Failed to apply themed app icon, falling back: %s", e)
             app.setWindowIcon(QIcon(str(icon_path)))
 
     if find_usable_backend() is None:

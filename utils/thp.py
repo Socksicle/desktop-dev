@@ -187,8 +187,8 @@ class Thp:
                             if len(cls._dns_cache) >= cls.DNS_CACHE_MAX:
                                 cls._prune_dns_cache(time.monotonic())
                             cls._dns_cache[host] = (time.monotonic() + cls.DNS_TTL_SEC, res)
-                    except Exception:
-                        pass
+                    except (OSError, concurrent.futures.CancelledError, RuntimeError) as e:
+                        log.debug("DNS cache lookup for %s failed: %s", host, e)
 
             fut.add_done_callback(_on_done)
             return fut
@@ -381,12 +381,12 @@ class Thp:
                     writer.close()
                     try:
                         await asyncio.wait_for(writer.wait_closed(), timeout=0.05)
-                    except Exception:
+                    except (OSError, asyncio.TimeoutError, TimeoutError, RuntimeError):
                         pass
                     if idx > 0:
                         active_candidates.insert(0, active_candidates.pop(idx))
                     break
-                except Exception as e:
+                except (OSError, asyncio.TimeoutError, TimeoutError, ValueError, RuntimeError) as e:
                     last_error = str(e)
 
         return cls._calc_result(host, port, rtts, num_attempts, last_error)

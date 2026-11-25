@@ -269,8 +269,8 @@ def _try_parse_sip008_json(content):
                 rem_str = str(remarks).strip()
                 if rem_str:
                     link += "#" + quote(rem_str, safe='')
-            except Exception:
-                pass
+            except (ValueError, TypeError, UnicodeError) as e:
+                log.debug("Skipping invalid server remarks %r: %s", remarks, e)
 
         ss_links.append(link)
 

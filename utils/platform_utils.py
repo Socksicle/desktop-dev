@@ -146,15 +146,15 @@ def _cleanup_for_restart() -> None:
             if getattr(app, "_instance_lock", None) is not None:
                 try:
                     app._instance_lock.unlock()
-                except Exception:
-                    pass
+                except (AttributeError, RuntimeError) as e:
+                    log.debug("Failed to unlock instance lock before restart: %s", e)
                 app._instance_lock = None
             app.quit()
         from utils.single_instance import get_single_instance_name
         from PySide6.QtNetwork import QLocalServer
         QLocalServer.removeServer(get_single_instance_name())
-    except Exception:
-        pass
+    except (ImportError, AttributeError, RuntimeError) as e:
+        log.debug("Pre-restart cleanup skipped: %s", e)
 
 
 def elevate_restart() -> bool:

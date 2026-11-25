@@ -153,7 +153,7 @@ class LinuxDBusPowerNetworkFilter(QObject):
                     log.info("Subscribed to systemd-logind PrepareForSleep D-Bus signal.")
                 else:
                     log.warning("Failed to subscribe to systemd-logind PrepareForSleep D-Bus signal.")
-            except Exception as e:
+            except (AttributeError, RuntimeError, TypeError) as e:
                 log.warning("Error subscribing to systemd-logind PrepareForSleep: %s", e)
 
             # Subscribe to NetworkManager StateChanged(uint32)
@@ -172,12 +172,12 @@ class LinuxDBusPowerNetworkFilter(QObject):
                     log.info("Subscribed to NetworkManager StateChanged D-Bus signal.")
                 else:
                     log.warning("Failed to subscribe to NetworkManager StateChanged D-Bus signal.")
-            except Exception as e:
+            except (AttributeError, RuntimeError, TypeError) as e:
                 log.warning("Error subscribing to NetworkManager StateChanged: %s", e)
 
             return self.is_connected
 
-        except Exception as e:
+        except (ImportError, AttributeError, RuntimeError, TypeError, OSError) as e:
             log.warning("Unexpected error initializing Linux D-Bus listener: %s", e)
             return False
 
@@ -312,7 +312,7 @@ def initialize():
     # main.py re-applies it once the QApplication exists.
     try:
         configure_pixmap_cache()
-    except Exception as e:
+    except (ImportError, RuntimeError) as e:
         log.debug("Early pixmap cache tuning skipped: %s", e)
     # Emergency crash recovery: clean any stale Kill Switch firewall rules from previous taskkill crashes
     try:
@@ -322,7 +322,7 @@ def initialize():
                 "Stale Kill Switch rules from a previous session were not "
                 "removed; network traffic may stay blocked until Socksicle "
                 "is started with administrator rights")
-    except Exception as e:
+    except (ImportError, OSError, RuntimeError) as e:
         log.debug("Startup stale rule cleanup skipped: %s", e)
 
 
@@ -358,7 +358,7 @@ def install_excepthook(window=None):
         try:
             if sys.stderr:
                 traceback.print_exception(exc_type, exc_value, exc_tb)
-        except Exception as e:
+        except (OSError, ValueError, RuntimeError) as e:
             log.debug("Failed to write exception to stderr: %s", e)
 
     sys.excepthook = excepthook
@@ -426,7 +426,7 @@ def setup_sigint_handler(app, window=None):
 
             if hasattr(app, "aboutToQuit") and hasattr(app.aboutToQuit, "connect"):
                 app.aboutToQuit.connect(_cleanup)
-        except Exception as e:
+        except (OSError, ValueError, RuntimeError, AttributeError) as e:
             log.debug("Could not install signal wakeup notifier: %s", e)
 
     # On Windows console, also listen for console control events (Ctrl+C, Ctrl+Break, Close)
@@ -447,7 +447,7 @@ def setup_sigint_handler(app, window=None):
 
             ctypes.windll.kernel32.SetConsoleCtrlHandler(_console_ctrl_handler, True)
             app._console_ctrl_handler = _console_ctrl_handler
-    except Exception as e:
+    except (OSError, AttributeError, TypeError, ValueError) as e:
         log.debug("Could not install Windows console control handler: %s", e)
 
 
@@ -517,7 +517,7 @@ def configure_pixmap_cache(limit_kb: int = PIXMAP_CACHE_LIMIT_KB) -> bool:
         QPixmapCache.setCacheLimit(int(limit_kb))
         log.info("QPixmapCache limit set to %d KB", int(limit_kb))
         return True
-    except Exception as e:
+    except (ImportError, AttributeError, RuntimeError, TypeError, ValueError) as e:
         log.debug("Could not set QPixmapCache limit: %s", e)
         return False
 
@@ -550,7 +550,7 @@ def apply_language_from_settings(settings: dict | None = None) -> str:
     if not isinstance(settings, dict) or not settings.get("language"):
         try:
             settings = _read_settings_file()
-        except Exception as e:
+        except (OSError, ValueError) as e:
             log.debug("Could not load UI language from settings: %s", e)
             settings = {}
     return set_language(settings.get("language"))
@@ -607,7 +607,7 @@ def install_native_handlers(app, window):
             except AttributeError:
                 pass
             return dbus_filter
-        except Exception as e:
+        except (RuntimeError, AttributeError, TypeError, OSError) as e:
             log.warning("Failed to initialize Linux D-Bus listener: %s", e)
             return None
 
@@ -655,7 +655,7 @@ def is_autostart_enabled() -> bool:
                 if clean in ("hidden=true", "x-gnome-autostart-enabled=false"):
                     return False
             return True
-        except Exception as e:
+        except OSError as e:
             log.debug("Failed to read autostart desktop file: %s", e)
             return False
 
@@ -702,7 +702,7 @@ def set_autostart(enable: bool, app_path: str | None = None) -> bool:
                     return True
             finally:
                 winreg.CloseKey(key)
-        except Exception as e:
+        except (OSError, ImportError, RuntimeError, TypeError, ValueError) as e:
             log.warning("Failed to configure Windows autostart: %s", e)
             return False
 
@@ -744,7 +744,7 @@ def set_autostart(enable: bool, app_path: str | None = None) -> bool:
                     path.unlink(missing_ok=True)
                     log.info("Removed Linux XDG autostart desktop entry at %s", path)
                 return True
-        except Exception as e:
+        except (OSError, RuntimeError) as e:
             log.warning("Failed to configure Linux XDG autostart: %s", e)
             return False
 

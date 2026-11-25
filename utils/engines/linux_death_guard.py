@@ -21,7 +21,7 @@ import os, select, signal, sys, time
 
 try:
     target_pid = int(sys.argv[1])
-except Exception:
+except (ValueError, IndexError):
     sys.exit(0)
 
 if target_pid <= 1:
@@ -48,7 +48,7 @@ while True:
             if not data:
                 _kill_target()
                 break
-    except Exception:
+    except (OSError, ValueError):
         break
 
 sys.exit(0)

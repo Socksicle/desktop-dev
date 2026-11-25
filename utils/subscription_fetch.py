@@ -177,8 +177,8 @@ def _create_ssl_context():
                 try:
                     ctx.load_verify_locations(cafile=ca_path)
                     break
-                except Exception:
-                    pass
+                except (ssl.SSLError, OSError) as e:
+                    log.debug("Could not load CA bundle %s: %s", ca_path, e)
     return ctx
 
 

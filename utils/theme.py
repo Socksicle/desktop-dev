@@ -97,7 +97,7 @@ def read_portal_setting(namespace: str, key: str, bus=None):
             return None
 
         return _unwrap_dbus_variant(reply.arguments()[0])
-    except Exception as e:
+    except (ImportError, AttributeError, RuntimeError, TypeError, IndexError) as e:
         log.debug("Failed to read portal setting %s/%s: %s", namespace, key, e)
         return None
 
@@ -107,7 +107,7 @@ def get_portal_accent_color(bus=None) -> QColor | None:
     try:
         raw = read_portal_setting("org.freedesktop.appearance", "accent-color", bus=bus)
         return _parse_portal_accent_color(raw)
-    except Exception as e:
+    except (AttributeError, RuntimeError, TypeError, ValueError) as e:
         log.debug("Failed to read portal accent color: %s", e)
         return None
 
@@ -125,7 +125,7 @@ def get_portal_color_scheme(bus=None) -> int | None:
         raw = read_portal_setting("org.freedesktop.appearance", "color-scheme", bus=bus)
         if raw is not None:
             return int(raw)
-    except Exception as e:
+    except (AttributeError, RuntimeError, TypeError, ValueError) as e:
         log.debug("Failed to read portal color scheme: %s", e)
     return None
 
@@ -261,8 +261,8 @@ def _get_preferred_scheme_type() -> str | None:
                 st = d.get("appearance", {}).get("palette", {}).get("type")
                 if st and isinstance(st, str):
                     return st
-            except Exception:
-                pass
+            except (OSError, ValueError, TypeError, AttributeError) as e:
+                log.debug("Failed to read preferred scheme type from %s: %s", conf_path, e)
     return None
 
 
@@ -346,7 +346,7 @@ def _extract_dominant_color_from_image(image_path: str) -> tuple[QColor | None, 
             scheme_type = "tonal-spot"
 
         return best_color, scheme_type
-    except Exception as e:
+    except (OSError, ValueError, TypeError, ZeroDivisionError, RuntimeError, AttributeError) as e:
         log.debug("Image dominant color extraction failed: %s", e)
         return None, "tonal-spot"
 
@@ -363,8 +363,8 @@ def _detect_linux_wallpaper_path() -> str | None:
                         p = line.split("=", 1)[1].strip()
                         if p and os.path.isfile(p):
                             return p
-        except Exception:
-            pass
+        except (OSError, subprocess.SubprocessError) as e:
+            log.debug("hyprctl wallpaper detection failed: %s", e)
 
     # 2. SWWW CLI
     if shutil.which("swww"):
@@ -376,8 +376,8 @@ def _detect_linux_wallpaper_path() -> str | None:
                     p = m.group(1).strip()
                     if p and os.path.isfile(p):
                         return p
-        except Exception:
-            pass
+        except (OSError, subprocess.SubprocessError) as e:
+            log.debug("swww wallpaper detection failed: %s", e)
 
     # 3. GNOME / Cinnamon / MATE / XFCE desktop settings
     if shutil.which("gsettings"):
@@ -395,8 +395,8 @@ def _detect_linux_wallpaper_path() -> str | None:
                         raw = raw[7:]
                     if raw and os.path.isfile(raw):
                         return raw
-            except Exception:
-                pass
+            except (OSError, subprocess.SubprocessError) as e:
+                log.debug("gsettings wallpaper detection failed (%s): %s", schema, e)
 
     if shutil.which("xfconf-query"):
         try:
@@ -408,8 +408,8 @@ def _detect_linux_wallpaper_path() -> str | None:
                 p = res.stdout.strip()
                 if p and os.path.isfile(p):
                     return p
-        except Exception:
-            pass
+        except (OSError, subprocess.SubprocessError) as e:
+            log.debug("xfconf-query wallpaper detection failed: %s", e)
 
     # 4. Standard tiling and desktop configs (Hyprland, Waypaper, Feh, Pywal, Nitrogen, Sway, KDE)
     config_candidates = [
@@ -437,8 +437,8 @@ def _detect_linux_wallpaper_path() -> str | None:
                     wp = jd.get("wallpaper") or jd.get("wallpaper_path") or jd.get("background")
                     if wp and isinstance(wp, str) and os.path.isfile(os.path.expanduser(wp)):
                         return os.path.expanduser(wp)
-                except Exception:
-                    pass
+                except (ValueError, TypeError, AttributeError) as e:
+                    log.debug("Failed to parse JSON wallpaper config %s: %s", conf, e)
 
             # Check single path file (e.g. ~/.cache/wal/wal)
             first_line = content.splitlines()[0].strip() if content.splitlines() else ""
@@ -464,8 +464,8 @@ def _detect_linux_wallpaper_path() -> str | None:
                     p = p[7:]
                 if p and os.path.isfile(p):
                     return p
-        except Exception:
-            pass
+        except (OSError, ValueError) as e:
+            log.debug("Failed to read wallpaper config %s: %s", conf, e)
 
     return None
 
@@ -538,7 +538,7 @@ def get_linux_wallpaper_accent_color(spec: str = SPEC_2021) -> tuple[QColor | No
                         tokens[k] = hex_val
                 if "primary" in tokens and "surface" in tokens:
                     result = (QColor(tokens["primary"]), preferred or "neutral", tokens)
-        except Exception as e:
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError, AttributeError) as e:
             log.debug("Matugen dry-run extraction failed: %s", e)
 
     if result[0] is None:
