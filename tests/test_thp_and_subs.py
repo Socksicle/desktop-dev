@@ -37,26 +37,28 @@ def test_thp_probe_sync_scenarios():
 
     def _serve():
         srv.settimeout(0.5)
-        while not stop_evt.is_set():
-            try:
-                conn, _ = srv.accept()
-                conn.settimeout(0.05)
+        try:
+            while not stop_evt.is_set():
                 try:
-                    data = conn.recv(1024)
-                    if data:
-                        received_bytes.append(data)
+                    conn, _ = srv.accept()
+                    conn.settimeout(0.05)
+                    try:
+                        data = conn.recv(1024)
+                        if data:
+                            received_bytes.append(data)
+                    except OSError:
+                        pass
+                    conn.close()
                 except OSError:
                     pass
-                conn.close()
-            except OSError:
-                pass
+        finally:
+            srv.close()
 
     t = threading.Thread(target=_serve, daemon=True)
     t.start()
 
     res = Thp.probe("127.0.0.1", port, timeout_sec=1.0)
     stop_evt.set()
-    srv.close()
     t.join(timeout=1.0)
 
     assert res.quality == ProbeQuality.OK and res.thp_score_ms > 0 and res.success_rate == 1.0
@@ -92,12 +94,15 @@ def test_thp_probe_sync_scenarios():
 
     def _serve_live():
         srv_live.settimeout(0.5)
-        while not stop_live.is_set():
-            try:
-                conn, _ = srv_live.accept()
-                conn.close()
-            except OSError:
-                pass
+        try:
+            while not stop_live.is_set():
+                try:
+                    conn, _ = srv_live.accept()
+                    conn.close()
+                except OSError:
+                    pass
+        finally:
+            srv_live.close()
 
     t_live = threading.Thread(target=_serve_live, daemon=True)
     t_live.start()
@@ -111,7 +116,6 @@ def test_thp_probe_sync_scenarios():
         res_fb = Thp.probe("test-node.com", port_live, timeout_sec=1.5)
 
     stop_live.set()
-    srv_live.close()
     t_live.join(timeout=1.0)
     assert res_fb.quality == ProbeQuality.OK and res_fb.success_rate == 1.0
 
@@ -140,12 +144,15 @@ def test_thp_async_probe_and_queue():
 
     def _accept():
         srv.settimeout(0.5)
-        while not stop_evt.is_set():
-            try:
-                conn, _ = srv.accept()
-                conn.close()
-            except OSError:
-                pass
+        try:
+            while not stop_evt.is_set():
+                try:
+                    conn, _ = srv.accept()
+                    conn.close()
+                except OSError:
+                    pass
+        finally:
+            srv.close()
 
     t = threading.Thread(target=_accept, daemon=True)
     t.start()
@@ -164,7 +171,6 @@ def test_thp_async_probe_and_queue():
         results = Thp.probe_many(targets, concurrency=20, timeout_sec=2.5)
 
     stop_evt.set()
-    srv.close()
     t.join(timeout=1.0)
 
     assert len(results) == 20
