@@ -55,7 +55,7 @@ class RoutingVirtualizer:
             if self.connected_scroll_area is not None:
                 try:
                     self.connected_scroll_area.verticalScrollBar().valueChanged.disconnect(on_scroll)
-                except Exception:
+                except (RuntimeError, TypeError):
                     pass
             self.connected_scroll_area = sa
             sa.verticalScrollBar().valueChanged.connect(on_scroll)

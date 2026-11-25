@@ -98,7 +98,7 @@ def prepare_file_dialog_theme(theme=None):
     if theme is None:
         try:
             theme = M3Theme()
-        except Exception:
+        except (ImportError, OSError, RuntimeError, ValueError):
             return
     surf = getattr(theme, "surface", "#141218")
     surf_high = getattr(theme, "surface_container_high", "#211F26")

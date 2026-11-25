@@ -482,7 +482,7 @@ class EditSubscriptionDialog(QDialog):
             if self._target_parent:
                 try:
                     self._target_parent.removeEventFilter(self)
-                except Exception:
+                except (RuntimeError, AttributeError):
                     pass
             self.hide()
             if self._loop and self._loop.isRunning():

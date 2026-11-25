@@ -256,7 +256,7 @@ class TrayManager(QObject):
             if ic is not None and not ic.isNull():
                 self.set_icon(ic)
                 return
-        except Exception:
+        except (ImportError, OSError, RuntimeError, ValueError, TypeError):
             pass
         if self.icon_path:
             self.set_icon(QIcon(self.icon_path))

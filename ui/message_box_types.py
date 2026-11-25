@@ -91,7 +91,7 @@ def resolve_theme(parent=None, theme=None):
     try:
         from utils.theme import M3Theme
         return M3Theme()
-    except Exception:
+    except (ImportError, OSError, RuntimeError, ValueError):
         return None
 
 
@@ -218,7 +218,7 @@ def _parse_badge_color(val: str | QColor, fallback: str = "#4A4458") -> QColor:
                 r, g, b = int(parts[0]), int(parts[1]), int(parts[2])
                 a = float(parts[3])
                 return QColor(r, g, b, int(a * 255 if a <= 1.0 else a))
-            except Exception:
+            except (ValueError, IndexError, TypeError):
                 pass
     return QColor(fallback)
 
