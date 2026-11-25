@@ -187,23 +187,16 @@ class ScreenMain(QWidget):
         self._hero_layout.invalidate()
 
     def _apply_status_style(self):
+        from ui.theme_qss import set_role
         state = self._status_state
-        theme = self.theme
-        muted_hex = getattr(theme, "outline", "#938F99")
-        accent_hex = getattr(theme, "primary", "#D0BCFF")
-        error_hex = getattr(theme, "error", "#F2B8B5")
-
         if state["error"]:
-            color = error_hex
+            role = "status-error"
         elif state["connected"]:
-            color = accent_hex
+            role = "status-ok"
         else:
-            color = muted_hex
-
-        self.status_label.setStyleSheet(
-            f"color: {color}; font-size: 20px; font-weight: bold; background: transparent;")
-        self.status_hint.setStyleSheet(
-            f"color: {muted_hex}; font-size: 12px; background: transparent;")
+            role = "status-idle"
+        set_role(self.status_label, role, repolish=True)
+        set_role(self.status_hint, "status-hint")
 
 
 

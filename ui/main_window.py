@@ -202,10 +202,11 @@ class RoundedWindow(QWidget):
 
         self.bottom_fade = BottomFadeOverlay(self.theme, self.container)
 
+        from ui.theme_qss import set_role
         self.taskbar_container = QWidget(self.container)
         self.taskbar_container.setObjectName("taskbarContainer")
         self.taskbar_container.setAttribute(Qt.WA_TranslucentBackground, True)
-        self.taskbar_container.setStyleSheet("background: transparent; border: none;")
+        set_role(self.taskbar_container, "transparent-box")
         tc_layout = QHBoxLayout(self.taskbar_container)
         tc_layout.setContentsMargins(0, 0, 0, 0)
         tc_layout.setAlignment(Qt.AlignCenter)
@@ -378,9 +379,8 @@ class RoundedWindow(QWidget):
         Avoids full QWidget tree repolishing (app.setStyleSheet) and expensive
         multi-screen CSS recalculations during animation ticks.
         """
-        self.container.setStyleSheet(
-            f"QFrame#rootContainer {{ background-color: {self.theme.surface}; border-radius: 32px; border: none; outline: none; }}"
-        )
+        from ui.theme_qss import build_app_stylesheet
+        self.container.setStyleSheet(build_app_stylesheet(self.theme))
         if hasattr(self, "header_bar") and self.header_bar:
             if hasattr(self.header_bar, "apply_theme_fast"):
                 self.header_bar.apply_theme_fast(self.theme)
@@ -1129,14 +1129,14 @@ class RoundedWindow(QWidget):
         except Exception as e:
             log.debug("Failed to update themed app icon: %s", e)
     def apply_theme_styles(self, refresh: bool = True):
+        from ui.theme_qss import build_app_stylesheet
         app = QApplication.instance()
         tt_style = self.theme.get_tooltip_style()
         if app and tt_style:
             app.setStyleSheet(tt_style)
         self.theme.apply_tooltip_palette()
-        self.container.setStyleSheet(
-            f"QFrame#rootContainer {{ background-color: {self.theme.surface}; border-radius: 32px; border: none; outline: none; }}\n{tt_style}")
-        self.taskbar_container.setStyleSheet("background: transparent; border: none;")
+        qss = build_app_stylesheet(self.theme)
+        self.container.setStyleSheet(f"{qss}\n{tt_style}" if tt_style else qss)
         self.header_bar.apply_theme(self.theme)
         self.screen_main.apply_theme(self.theme)
         self.screen_settings.apply_theme(self.theme)
