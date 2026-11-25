@@ -492,5 +492,28 @@ def test_process_stopped_killswitch_handling(qapp):
     assert mgr.state == DISCONNECTED
 
 
+def test_disconnect_cancels_inflight_geo_and_ping_token(qapp):
+    mgr = ConnectionManager()
+    mgr.state = CONNECTED
+    gen = mgr._generation
+    token = mgr._cancel_event
+    assert not token.is_set()
+
+    called = []
+    job = ProxyPingJob("example.com", 1080, lambda ms: called.append(ms), cancel_event=token)
+
+    with mock.patch.object(mgr._engine, "disconnect_from_server"):
+        mgr.disconnect()
+
+    assert token.is_set()
+    assert mgr._generation == gen + 1
+    assert mgr._cancel_event is not token
+
+    with mock.patch("utils.ping.ping_via_socks5") as mock_ping:
+        job.run()
+        mock_ping.assert_not_called()
+    assert called == []
+
+
 if __name__ == "__main__":
     unittest.main()

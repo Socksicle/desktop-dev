@@ -6,6 +6,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import threading
 import time
 from typing import Any, Callable, Iterable
 from urllib.parse import urlsplit
@@ -601,7 +602,8 @@ class AsyncBatchPingJob(QRunnable):
 
     def __init__(self, servers, callback, method=DEFAULT_PING_METHOD,
                  socks5_port=None, concurrency=DEFAULT_PING_CONCURRENCY,
-                 timeout=None, url=None):
+                 timeout=None, url=None,
+                 cancel_event: threading.Event | None = None):
         super().__init__()
         self.servers = list(servers)
         self.callback = callback
@@ -610,9 +612,12 @@ class AsyncBatchPingJob(QRunnable):
         self.concurrency = concurrency
         self.timeout = timeout
         self.url = url
+        self.cancel_event = cancel_event
 
     def run(self):
         if not self.servers:
+            return
+        if self.cancel_event is not None and self.cancel_event.is_set():
             return
         try:
             loop = asyncio.new_event_loop()
@@ -645,7 +650,9 @@ class AsyncBatchPingJob(QRunnable):
 class ProxyPingJob(QRunnable):
     """Ping the active connection through its local SOCKS5 proxy off the GUI thread."""
 
-    def __init__(self, host, port, callback, method=DEFAULT_PING_METHOD, timeout=None, url=None):
+    def __init__(self, host, port, callback, method=DEFAULT_PING_METHOD,
+                 timeout=None, url=None,
+                 cancel_event: threading.Event | None = None):
         super().__init__()
         self.host = host
         self.port = port
@@ -653,11 +660,16 @@ class ProxyPingJob(QRunnable):
         self.method = method
         self.timeout = timeout
         self.url = url
+        self.cancel_event = cancel_event
 
     def run(self):
+        if self.cancel_event is not None and self.cancel_event.is_set():
+            return
         try:
             ms = ping_via_socks5(self.host, self.port, self.method, timeout=self.timeout, url=self.url)
         except (OSError, ValueError, TypeError, RuntimeError, TimeoutError) as e:
             log.debug("Proxy ping on port %s raised: %s", self.port, e)
             ms = None
+        if self.cancel_event is not None and self.cancel_event.is_set():
+            return
         self.callback(ms)

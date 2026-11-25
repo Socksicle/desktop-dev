@@ -5,7 +5,7 @@ import platform
 import re
 import subprocess
 import sys
-import threading
+import weakref
 import webbrowser
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QFrame, QPushButton, QLineEdit, QGraphicsBlurEffect
 )
-from PySide6.QtCore import Qt, QSize, QTimer, Signal, QRectF
+from PySide6.QtCore import Qt, QSize, QTimer, Signal, QRectF, QRunnable, QThreadPool
 from PySide6.QtGui import QFont, QPainter, QPixmap, QColor, QPainterPath, QGuiApplication
 
 from utils.icons import icon as _theme_icon
@@ -147,6 +147,19 @@ CONTRIBUTORS = [
 ]
 
 
+class _AvatarFetchJob(QRunnable):
+    """Fetch contributor avatar bytes in QThreadPool without holding a strong widget ref."""
+
+    def __init__(self, view: "CircularAvatarView"):
+        super().__init__()
+        self._view_ref = weakref.ref(view)
+
+    def run(self):
+        view = self._view_ref()
+        if view is not None:
+            view._fetch()
+
+
 class CircularAvatarView(QWidget):
     """52x52 circular avatar with initial-letter placeholder and async disk-cached image loader."""
     avatarLoaded = Signal(bytes)
@@ -217,7 +230,7 @@ class CircularAvatarView(QWidget):
         if os.environ.get("PYTEST_CURRENT_TEST"):
             return
         self._fetching = True
-        threading.Thread(target=self._fetch, daemon=True, name="ContribAvatarLoader").start()
+        QThreadPool.globalInstance().start(_AvatarFetchJob(self))
 
     def _fetch(self):
         try:
@@ -229,6 +242,9 @@ class CircularAvatarView(QWidget):
             with urllib.request.urlopen(req, timeout=10) as resp:
                 data = resp.read()
             self.avatarLoaded.emit(bytes(data))
+        except RuntimeError:
+            # Widget destroyed while download was in flight.
+            pass
         except Exception as e:
             self._fetching = False
             log.warning("Contributor avatar download failed (%s): %s", self.avatar_url, e)
