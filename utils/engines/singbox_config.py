@@ -7,6 +7,7 @@ in the 1.11-1.14 line.
 import ipaddress
 import logging
 import sys
+from typing import Any
 from urllib.parse import urlparse
 
 from .. import linux_tun

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from ..server_model import ProxyProtocol
 from ..i18n import tr
-from .base import ProxyEngine, EngineType
+from .base import ProxyEngine, EngineType, CheckResult
 from . import common
 
 log = logging.getLogger("engine.xray")

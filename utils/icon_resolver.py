@@ -11,7 +11,7 @@ import os
 import sys
 import urllib.request
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from PySide6.QtCore import QObject, Qt, QThreadPool, QRunnable, Signal, QRectF, Slot
 from PySide6.QtGui import (

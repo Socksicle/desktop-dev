@@ -20,7 +20,7 @@ from utils.icon_resolver import (
 from utils.routing_rules import (
     RoutingRule, RULE_TYPE_APP, RULE_TYPE_DOMAIN, RULE_TYPE_IP,
     ACTION_DIRECT, ACTION_PROXY, ACTION_BLOCK,
-    load_routing_rules, save_routing_rules
+    clean_rule_value, load_routing_rules, save_routing_rules
 )
 
 
