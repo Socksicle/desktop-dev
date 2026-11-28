@@ -671,7 +671,8 @@ class SettingsScreen(QWidget):
         self.scroll_area = M3ScrollArea(self, invert_scroll=self.settings.get("invert_scroll", False))
 
         content = QWidget()
-        content.setStyleSheet("background: transparent;")
+        content.setObjectName("settingsContent")
+        content.setStyleSheet("#settingsContent { background: transparent; }")
         content.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         self.content_layout = QVBoxLayout(content)
         self.content_layout.setContentsMargins(16, 6, 16, 110)
@@ -795,7 +796,7 @@ class SettingsScreen(QWidget):
 
         self.deck = SlideDeck(content)
         self.deck.setObjectName("settingsDeck")
-        self.deck.setStyleSheet("background: transparent; border: none;")
+        self.deck.setStyleSheet("#settingsDeck { background: transparent; border: none; }")
         self.content_layout.addWidget(self.deck)
         self.content_layout.addStretch(1)
 
@@ -1150,9 +1151,10 @@ class SettingsScreen(QWidget):
         self.sw_auto_update_subs.toggled.connect(self._on_auto_update_subs_toggled)
 
         self.container_update_interval = QWidget()
-        self.container_update_interval.setStyleSheet("background: transparent; border: none;")
+        self.container_update_interval.setObjectName("containerUpdateInterval")
+        self.container_update_interval.setStyleSheet("#containerUpdateInterval { background: transparent; border: none; }")
         interval_layout = QVBoxLayout(self.container_update_interval)
-        interval_layout.setContentsMargins(0, 0, 0, 0)
+        interval_layout.setContentsMargins(0, 0, 0, 2)
         interval_layout.setSpacing(6)
 
         cur_interval = self.settings.get("auto_update_interval", 2.0)
@@ -1268,17 +1270,20 @@ class SettingsScreen(QWidget):
         self.lbl_timeout_val.setStyleSheet("font-size: 13.5px; font-weight: bold; background: transparent; border: none;")
         sb_lay.addWidget(self.lbl_timeout_val, 1)
 
-        btn_minus = QPushButton("−")
-        btn_minus.setFixedSize(34, 34)
-        btn_minus.setCursor(Qt.PointingHandCursor)
-        btn_minus.clicked.connect(self._decrease_timeout)
-        sb_lay.addWidget(btn_minus)
+        self.btn_timeout_minus = QPushButton()
+        self.btn_timeout_minus.setFixedSize(34, 34)
+        self.btn_timeout_minus.setIconSize(QSize(18, 18))
+        self.btn_timeout_minus.setCursor(Qt.PointingHandCursor)
+        self.btn_timeout_minus.clicked.connect(self._decrease_timeout)
+        sb_lay.addWidget(self.btn_timeout_minus)
 
-        btn_plus = QPushButton("+")
-        btn_plus.setFixedSize(34, 34)
-        btn_plus.setCursor(Qt.PointingHandCursor)
-        btn_plus.clicked.connect(self._increase_timeout)
-        sb_lay.addWidget(btn_plus)
+        self.btn_timeout_plus = QPushButton()
+        self.btn_timeout_plus.setFixedSize(34, 34)
+        self.btn_timeout_plus.setIconSize(QSize(18, 18))
+        self.btn_timeout_plus.setCursor(Qt.PointingHandCursor)
+        self.btn_timeout_plus.clicked.connect(self._increase_timeout)
+        sb_lay.addWidget(self.btn_timeout_plus)
+        self._update_stepper_icons()
 
         ping_layout.addWidget(self.stepper_box)
 
@@ -1939,6 +1944,17 @@ class SettingsScreen(QWidget):
         self.settingChanged.emit(key, val)
         self._update_hub_live_values()
 
+    def _update_stepper_icons(self, accent_hex: str | None = None):
+        color = accent_hex or getattr(self.theme, "primary", "#D0BCFF")
+        for btn, name in (
+            (getattr(self, "btn_timeout_minus", None), "remove"),
+            (getattr(self, "btn_timeout_plus", None), "add"),
+        ):
+            if btn is not None:
+                ic = icons.icon(name, color, 18)
+                if ic is not None:
+                    btn.setIcon(ic)
+
     def _set_logs_icon(self):
         text_hex = getattr(self.theme, "on_surface", "#E6E0E9")
         ic = icons.icon("description", text_hex, 20)
@@ -2017,9 +2033,6 @@ class SettingsScreen(QWidget):
                 color: {text_hex};
                 border: none;
                 background: transparent;
-            }}
-            QWidget {{
-                border: none;
             }}
         """
         for card in [
@@ -2181,6 +2194,7 @@ class SettingsScreen(QWidget):
                     background-color: rgba(255, 255, 255, 0.08);
                 }}
             """)
+            self._update_stepper_icons(accent_hex)
 
         if hasattr(self, "btn_logs") and self.btn_logs is not None:
             self._set_logs_icon()
