@@ -33,6 +33,7 @@ STRINGS = {
     "tray.mode_proxy": "本地代理",
     "tray.mode_tun": "TUN 模式",
     "tray.servers": "服务器",
+    "tray.connect": "连接",
     "tray.disconnect": "断开连接",
     "tray.quit": "退出",
     "tray.connected_flag": "已连接：{flag} {ip}",

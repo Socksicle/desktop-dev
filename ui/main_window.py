@@ -132,6 +132,7 @@ class RoundedWindow(QWidget):
         self.tray_manager.showHideRequested.connect(self._toggle_visibility)
         self.tray_manager.quitRequested.connect(self.quit_app)
         self.tray_manager.connectRequested.connect(self._on_connect_from_tray)
+        self.tray_manager.connectToggleRequested.connect(lambda: self.toggle_connection(True))
         self.tray_manager.disconnectRequested.connect(self._on_disconnect_from_tray)
         self.tray_manager.tunModeRequested.connect(self._on_tun_toggled)
         self.tray_manager.set_tun_mode(self.settings.get("tun_mode", False))

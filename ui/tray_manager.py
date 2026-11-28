@@ -10,6 +10,7 @@ from utils.server_model import server_identity
 
 class TrayManager(QObject):
     connectRequested = Signal(object)
+    connectToggleRequested = Signal()
     disconnectRequested = Signal()
     showHideRequested = Signal()
     quitRequested = Signal()
@@ -24,6 +25,7 @@ class TrayManager(QObject):
         self._is_tun = False
         self._is_connected = False
         self._is_connecting = False
+        self._disconnect_enabled = False
         self._connected_server_name = None
         self._selected_server = None
         self._server_actions: list[tuple[QAction, Any]] = []
@@ -35,7 +37,7 @@ class TrayManager(QObject):
         self._setup_tray()
 
     @staticmethod
-    def _make_action_icon(name: str, color_hex: str, size: int = 16) -> QIcon | None:
+    def _make_action_icon(name: str, color_hex: str, size: int = 14) -> QIcon | None:
         ic = icon(name, color_hex, size)
         if not ic:
             return None
@@ -80,10 +82,10 @@ class TrayManager(QObject):
 
         self.tray_menu.addSeparator()
 
-        # 5. Disconnect
-        self.disconnect_action = self.tray_menu.addAction(tr("tray.disconnect"))
-        self.disconnect_action.triggered.connect(lambda: self.disconnectRequested.emit())
-        self.disconnect_action.setEnabled(False)
+        # 5. Connect / Disconnect toggle
+        self.disconnect_action = self.tray_menu.addAction(tr("tray.connect"))
+        self.disconnect_action.triggered.connect(self._on_toggle_connect_triggered)
+        self.disconnect_action.setEnabled(True)
 
         # 6. Quit
         self.quit_action = self.tray_menu.addAction(tr("tray.quit"))
@@ -102,6 +104,12 @@ class TrayManager(QObject):
         menu.setWindowFlags(menu.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
         if self._stylesheet:
             menu.setStyleSheet(self._stylesheet)
+
+    def _on_toggle_connect_triggered(self):
+        if self._disconnect_enabled:
+            self.disconnectRequested.emit()
+        else:
+            self.connectToggleRequested.emit()
 
     def _on_activated(self, reason):
         if reason == QSystemTrayIcon.Trigger:
@@ -145,14 +153,14 @@ class TrayManager(QObject):
             return
         if self._is_connected and self._connected_server_name:
             self.status_action.setText(f"{tr('status.connected')}: {self._connected_server_name}")
-            ic = self._make_action_icon("hub_tunnel", self._accent_hex, 16)
+            ic = self._make_action_icon("msg_info", self._accent_hex, 14)
         elif self._is_connecting:
             name_part = f": {self._connected_server_name}" if self._connected_server_name else ""
             self.status_action.setText(f"{tr('status.connecting')}{name_part}")
-            ic = self._make_action_icon("hourglass", self._accent_hex, 16)
+            ic = self._make_action_icon("msg_info", self._accent_hex, 14)
         else:
             self.status_action.setText(tr("status.disconnected"))
-            ic = self._make_action_icon("tab_servers", self._muted_hex, 16)
+            ic = self._make_action_icon("msg_info", self._muted_hex, 14)
         if ic:
             self.status_action.setIcon(ic)
 
@@ -236,9 +244,15 @@ class TrayManager(QObject):
             empty_act.setEnabled(False)
 
     def set_disconnect_enabled(self, enabled):
-        self.disconnect_action.setEnabled(bool(enabled))
-        color = "#FF6B6B" if enabled else getattr(self, "_muted_hex", "#938F99")
-        ic = self._make_action_icon("close", color, 16)
+        self._disconnect_enabled = bool(enabled)
+        self.disconnect_action.setEnabled(True)
+        if self._disconnect_enabled:
+            self.disconnect_action.setText(tr("tray.disconnect"))
+            color = "#FF6B6B"
+        else:
+            self.disconnect_action.setText(tr("tray.connect"))
+            color = getattr(self, "_accent_hex", "#D0BCFF")
+        ic = self._make_action_icon("power", color, 14)
         if ic:
             self.disconnect_action.setIcon(ic)
 
@@ -276,34 +290,34 @@ class TrayManager(QObject):
         self.tray_icon.hide()
 
     def _update_all_icons(self):
-        ic_show = self._make_action_icon("tab_main", self._text_hex, 16)
+        ic_show = self._make_action_icon("tab_main", self._text_hex, 14)
         if ic_show:
             self.show_action.setIcon(ic_show)
 
         if hasattr(self, "mode_menu") and self.mode_menu:
-            ic_mode = self._make_action_icon("hub_tunnel", self._text_hex, 16)
+            ic_mode = self._make_action_icon("hub_tunnel", self._text_hex, 14)
             if ic_mode:
                 self.mode_menu.setIcon(ic_mode)
         if hasattr(self, "proxy_action") and self.proxy_action:
-            ic_proxy = self._make_action_icon("hub_connection", self._text_hex, 16)
+            ic_proxy = self._make_action_icon("hub_connection", self._text_hex, 14)
             if ic_proxy:
                 self.proxy_action.setIcon(ic_proxy)
         if hasattr(self, "tun_action") and self.tun_action:
-            ic_tun = self._make_action_icon("hub_tunnel", self._text_hex, 16)
+            ic_tun = self._make_action_icon("hub_tunnel", self._text_hex, 14)
             if ic_tun:
                 self.tun_action.setIcon(ic_tun)
 
         if hasattr(self, "servers_menu") and self.servers_menu:
-            ic_servers = self._make_action_icon("tab_servers", self._text_hex, 16)
+            ic_servers = self._make_action_icon("tab_servers", self._text_hex, 14)
             if ic_servers:
                 self.servers_menu.setIcon(ic_servers)
 
-        dis_color = "#FF6B6B" if self.disconnect_action.isEnabled() else self._muted_hex
-        ic_dis = self._make_action_icon("close", dis_color, 16)
+        pwr_color = "#FF6B6B" if self._disconnect_enabled else self._accent_hex
+        ic_dis = self._make_action_icon("power", pwr_color, 14)
         if ic_dis:
             self.disconnect_action.setIcon(ic_dis)
 
-        ic_quit = self._make_action_icon("close", self._text_hex, 16)
+        ic_quit = self._make_action_icon("close", self._text_hex, 14)
         if ic_quit:
             self.quit_action.setIcon(ic_quit)
 
@@ -328,14 +342,14 @@ class TrayManager(QObject):
                 background-color: {surface_high};
                 color: {text_hex};
                 border: 1px solid rgba(255, 255, 255, 0.14);
-                border-radius: 12px;
-                padding: 6px;
+                border-radius: 10px;
+                padding: 4px;
             }}
             QMenu::item {{
-                padding: 8px 20px 8px 36px;
-                min-width: 170px;
-                border-radius: 8px;
-                font-size: 13px;
+                padding: 5px 14px 5px 30px;
+                min-width: 140px;
+                border-radius: 6px;
+                font-size: 12px;
                 color: {text_hex};
             }}
             QMenu::item:disabled {{
@@ -343,12 +357,12 @@ class TrayManager(QObject):
                 font-weight: 600;
             }}
             QMenu::icon {{
-                left: 10px;
+                left: 8px;
             }}
             QMenu::indicator {{
-                left: 10px;
-                width: 16px;
-                height: 16px;
+                left: 8px;
+                width: 14px;
+                height: 14px;
             }}
             QMenu::item:selected {{
                 background-color: {sel_bg};
@@ -357,7 +371,7 @@ class TrayManager(QObject):
             QMenu::separator {{
                 height: 1px;
                 background-color: rgba(255, 255, 255, 0.08);
-                margin: 6px 8px;
+                margin: 4px 6px;
             }}
         """
 
@@ -377,7 +391,9 @@ class TrayManager(QObject):
         if hasattr(self, "show_action") and self.show_action:
             self.show_action.setText(tr("tray.show_hide"))
         if hasattr(self, "disconnect_action") and self.disconnect_action:
-            self.disconnect_action.setText(tr("tray.disconnect"))
+            self.disconnect_action.setText(
+                tr("tray.disconnect") if self._disconnect_enabled else tr("tray.connect")
+            )
         if hasattr(self, "servers_menu") and self.servers_menu:
             self.servers_menu.setTitle(tr("tray.servers"))
         if hasattr(self, "quit_action") and self.quit_action:

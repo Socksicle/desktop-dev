@@ -33,6 +33,7 @@ STRINGS = {
     "tray.mode_proxy": "Локальный прокси",
     "tray.mode_tun": "Режим TUN",
     "tray.servers": "Серверы",
+    "tray.connect": "Подключить",
     "tray.disconnect": "Отключить",
     "tray.quit": "Выйти",
     "tray.connected_flag": "Подключено: {flag} {ip}",
