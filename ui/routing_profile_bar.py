@@ -303,8 +303,10 @@ class RoutingProfileBar(QWidget):
         on_surf_var = getattr(self.theme, "on_surface_variant", "#938F99")
         surf_high = getattr(self.theme, "surface_container_high", "#211F26")
         pri = getattr(self.theme, "primary", "#D0BCFF")
+        on_pri = getattr(self.theme, "on_primary", "#381E72")
         c = QColor(pri)
         sel_bg = f"rgba({c.red()}, {c.green()}, {c.blue()}, 0.25)"
+        hover_bg = c.darker(110).name() if c.lightness() > 128 else c.lighter(115).name()
 
         self.lbl_profile.setStyleSheet(f"font-size: 11.5px; font-weight: 600; color: {on_surf_var}; background: transparent;")
 
@@ -337,17 +339,17 @@ class RoutingProfileBar(QWidget):
 
         btn_css = f"""
             QPushButton {{
-                background-color: rgba(255, 255, 255, 0.06);
-                color: {on_surf};
-                border: 1px solid rgba(255, 255, 255, 0.10);
+                background-color: {pri};
+                color: {on_pri};
+                border: none;
                 border-radius: 8px;
                 padding: 0 10px;
                 font-size: 11.5px;
-                font-weight: 500;
+                font-weight: 600;
             }}
             QPushButton:hover {{
-                background-color: rgba(255, 255, 255, 0.12);
-                border-color: {pri};
+                background-color: {hover_bg};
+                color: {on_pri};
             }}
             QPushButton::menu-indicator {{ image: none; width: 0px; }}
         """

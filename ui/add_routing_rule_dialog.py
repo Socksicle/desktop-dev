@@ -243,7 +243,7 @@ class AddRoutingRuleDialog(QWidget):
         on_surf, on_surf_var = getattr(theme, "on_surface", "#E6E0E9"), getattr(theme, "on_surface_variant", "#CAC4D0")
         outline, err = getattr(theme, "outline", "#938F99"), getattr(theme, "error", "#F2B8B5")
         surface_high = getattr(theme, "surface_container_high", getattr(theme, "surface_container", "#211F26"))
-        surface_low = getattr(theme, "surface_container_lowest", getattr(theme, "surface", "#16141A"))
+        surface_field = getattr(theme, "surface_container", getattr(theme, "surface", "#1D1B20"))
 
         self.card.setStyleSheet(
             f"QFrame#addRuleCard {{ background-color: {surface_high}; border-radius: 26px; border: 1px solid rgba(255, 255, 255, 0.10); }}"
@@ -252,19 +252,19 @@ class AddRoutingRuleDialog(QWidget):
         self.tab_bar.apply_theme(theme)
 
         input_css = (
-            f"QLineEdit {{ background-color: {surface_low}; border: 1px solid rgba(255, 255, 255, 0.08); "
+            f"QLineEdit {{ background-color: {surface_field}; border: 1px solid rgba(255, 255, 255, 0.12); "
             f"border-radius: 13px; color: {on_surf}; padding: 0px 12px; font-size: 12.5px; }} "
-            f"QLineEdit:focus {{ border: 1px solid {pri}; background-color: rgba(255, 255, 255, 0.04); }}"
+            f"QLineEdit:focus {{ border: 1px solid {pri}; background-color: {surface_high}; }}"
         )
         for edit in (self.search_app_edit, self.custom_proc_edit, self.domain_edit, self.ip_edit):
             edit.setStyleSheet(input_css)
 
         self.apps_list.setStyleSheet(
-            f"QListWidget {{ background-color: {surface_low}; border: 1px solid rgba(255, 255, 255, 0.08); "
+            f"QListWidget {{ background-color: {surface_field}; border: 1px solid rgba(255, 255, 255, 0.12); "
             f"border-radius: 13px; color: {on_surf}; padding: 3px; }} "
-            f"QListWidget::item {{ height: 34px; border-radius: 8px; padding: 1px 6px; }} "
-            f"QListWidget::item:hover {{ background-color: rgba(255, 255, 255, 0.06); }} "
-            f"QListWidget::item:selected {{ background-color: {pri_con}; color: {on_pri_con}; }} "
+            f"QListWidget::item {{ height: 34px; border-radius: 8px; padding: 1px 6px; background: transparent; }} "
+            f"QListWidget::item:hover {{ background-color: rgba(255, 255, 255, 0.08); }} "
+            f"QListWidget::item:selected {{ background-color: {pri}; color: {on_pri}; }} "
             "QScrollBar:vertical { background: transparent; width: 6px; margin: 4px 2px 4px 0px; } "
             "QScrollBar::handle:vertical { background: rgba(255, 255, 255, 0.18); min-height: 20px; border-radius: 3px; } "
             "QScrollBar::handle:vertical:hover { background: rgba(255, 255, 255, 0.32); } "
@@ -281,15 +281,19 @@ class AddRoutingRuleDialog(QWidget):
 
         self.act_bar.apply_theme(theme)
 
+        c = QColor(pri)
+        hover_bg = c.darker(110).name() if c.lightness() > 128 else c.lighter(115).name()
+        hover_tint = f"rgba({c.red()}, {c.green()}, {c.blue()}, 0.14)"
+
         self.btn_cancel.setStyleSheet(
             f"QPushButton {{ background: transparent; color: {pri}; border: none; outline: none; border-radius: 18px; padding: 0px 16px; "
             f"font-size: 13px; font-weight: 600; }} "
-            "QPushButton:hover {{ background: rgba(255, 255, 255, 0.08); }}"
+            f"QPushButton:hover {{ background: {hover_tint}; color: {pri}; }}"
         )
         self.btn_save.setStyleSheet(
             f"QPushButton {{ background-color: {pri}; color: {on_pri}; border: none; outline: none; border-radius: 18px; padding: 0px 22px; "
             f"font-size: 13px; font-weight: 600; }} "
-            f"QPushButton:hover {{ background-color: {on_surf_var}; color: {surface_high}; }}"
+            f"QPushButton:hover {{ background-color: {hover_bg}; color: {on_pri}; }}"
         )
 
     def _on_tab_changed(self, idx: int):
