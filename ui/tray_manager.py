@@ -372,3 +372,15 @@ class TrayManager(QObject):
         self._update_all_icons()
         self._refresh_status_action()
         self._update_mode_menu_title()
+
+    def retranslate_ui(self):
+        if hasattr(self, "show_action") and self.show_action:
+            self.show_action.setText(tr("tray.show_hide"))
+        if hasattr(self, "disconnect_action") and self.disconnect_action:
+            self.disconnect_action.setText(tr("tray.disconnect"))
+        if hasattr(self, "servers_menu") and self.servers_menu:
+            self.servers_menu.setTitle(tr("tray.servers"))
+        if hasattr(self, "quit_action") and self.quit_action:
+            self.quit_action.setText(tr("tray.quit"))
+        self._refresh_status_action()
+        self._update_mode_menu_title()

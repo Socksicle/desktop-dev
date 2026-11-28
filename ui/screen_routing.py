@@ -53,8 +53,8 @@ class RoutingRuleRow(QFrame):
         row_lay.setContentsMargins(12, 9, 14, 9)
         row_lay.setSpacing(12)
 
-        # 1. Squircle icon
-        self.icon_widget = SquircleIconWidget(size=40, radius=11, parent=self)
+        # 1. Circular accent icon
+        self.icon_widget = SquircleIconWidget(size=40, radius=20, parent=self)
         self._load_icon()
         row_lay.addWidget(self.icon_widget, 0, Qt.AlignVCenter)
 
@@ -117,6 +117,7 @@ class RoutingRuleRow(QFrame):
         )
         self.switch_enabled.apply_theme(theme)
         self._update_action_btn()
+        self._load_icon()
 
     def _subtitle_text(self) -> str:
         tt = self.rule.target_type
@@ -137,15 +138,26 @@ class RoutingRuleRow(QFrame):
 
     def _load_icon(self):
         t_type = self.rule.target_type
+        bg_color = getattr(self.theme, "primary_container", "#354479") if self.theme else "#354479"
+        fg_color = getattr(self.theme, "on_primary_container", "#DCE1FF") if self.theme else "#DCE1FF"
         if t_type == RULE_TYPE_APP:
-            pm = resolve_process_icon(self.rule.value, size=40)
+            pm = resolve_process_icon(self.rule.value, size=40, bg_color=bg_color)
             self.icon_widget.set_pixmap(pm)
         elif t_type == RULE_TYPE_DOMAIN:
             resolver = FaviconResolver.instance()
-            pm = resolver.get_favicon(self.rule.value, size=40, action=self.rule.action)
+            pm = resolver.get_favicon(
+                self.rule.value,
+                size=40,
+                bg_color=bg_color,
+                action=self.rule.action,
+                radius=20,
+                fg_color=fg_color,
+            )
             self.icon_widget.set_pixmap(pm)
         else:
-            sq = render_squircle_pixmap(None, size=40, radius=11, fallback_text="IP")
+            sq = render_squircle_pixmap(
+                None, size=40, radius=20, bg_color=bg_color, fallback_text="IP", fg_color=fg_color
+            )
             self.icon_widget.set_pixmap(sq)
 
     @Slot(str, object)

@@ -136,6 +136,10 @@ class CardActiveServer(QFrame):
         self.ping_bars.apply_theme(theme)
         self.set_latency(self._last_ms)
 
+    def retranslate_ui(self):
+        self.label_target.setText(tr("card.selected"))
+        self.set_latency(self._last_ms)
+
     def set_server(self, server: dict | None):
         if not server:
             self.flag_label.setText("🌐")

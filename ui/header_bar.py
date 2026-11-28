@@ -80,6 +80,10 @@ class HeaderBar(QWidget):
     def set_actions_visible(self, visible: bool):
         pass
 
+    def retranslate_ui(self):
+        self.tun_bar.setToolTip(tr("set.tun"))
+        self.close_btn.setToolTip(tr("header.close_tooltip"))
+
     def apply_theme_fast(self, theme):
         self.theme = theme
 

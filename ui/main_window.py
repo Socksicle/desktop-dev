@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
 )
 from .message_box import MessageBox
 from PySide6.QtCore import (
-    Qt, QTimer, Slot, QRunnable, QThreadPool,
+    Qt, QTimer, Slot, Signal, QRunnable, QThreadPool,
 )
 from PySide6.QtGui import QKeySequence, QShortcut, QRegion, QPainterPath, QColor
 from urllib.parse import urlparse
@@ -39,7 +39,10 @@ from utils.platform_utils import get_app_dir
 from utils.window_utils import (
     configure_main_window,
     cursor_for_edge,
+    get_default_window_size,
     get_resize_edge,
+    restore_window_geometry,
+    save_window_geometry,
     start_window_move,
     start_window_resize,
 )
@@ -70,10 +73,34 @@ class _ToggleJob(QRunnable):
             log.exception("Toggle job failed")
 
 
+class _ShutdownJob(QRunnable):
+    """Disconnect active tunnel and clean up killswitch off the GUI thread."""
+
+    def __init__(self, window):
+        super().__init__()
+        self._window = window
+
+    def run(self):
+        try:
+            self._window.connection_manager.disconnect()
+        except Exception as e:
+            log.debug("Connection disconnect error on quit: %s", e)
+        try:
+            from utils.killswitch import KillSwitchManager
+            KillSwitchManager.get_instance().cleanup()
+        except (ImportError, AttributeError, OSError, RuntimeError) as e:
+            log.debug("Kill switch cleanup skipped on quit: %s", e)
+        self._window._shutdownFinished.emit()
+
+
 class RoundedWindow(QWidget):
+
+    _shutdownFinished = Signal()
 
     def __init__(self):
         super().__init__()
+        self._quitting = False
+        self._shutdownFinished.connect(self._on_shutdown_finished, Qt.QueuedConnection)
         self.server_manager = ServerManager()
         self.manual_servers = self.server_manager.manual_servers
         self.settings = self.server_manager.settings
@@ -87,7 +114,14 @@ class RoundedWindow(QWidget):
         self._selected_server_key = self.settings.get("selected_server_key", None)
 
         self.setWindowTitle("Socksicle")
-        configure_main_window(self, 440, 800)
+        if not restore_window_geometry(self, self.settings):
+            def_w, def_h = get_default_window_size()
+            configure_main_window(self, def_w, def_h)
+
+        self._geometry_save_timer = QTimer(self)
+        self._geometry_save_timer.setSingleShot(True)
+        self._geometry_save_timer.setInterval(400)
+        self._geometry_save_timer.timeout.connect(self._persist_window_geometry)
 
         icon_file = get_app_dir() / "icon.svg"
         self.icon_path = str(icon_file) if icon_file.exists() else "icon.svg"
@@ -196,6 +230,7 @@ class RoundedWindow(QWidget):
         self.screen_stack.addWidget(self.screen_settings)
 
         self.screen_about = ScreenAbout(self.theme, settings=self.settings)
+        self.screen_about.showLogsRequested.connect(self.show_log_dialog)
         self.screen_stack.addWidget(self.screen_about)
 
         self.inner_layout.addWidget(self.screen_stack, 1)
@@ -241,6 +276,17 @@ class RoundedWindow(QWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._layout_overlays()
+        if hasattr(self, "_geometry_save_timer"):
+            self._geometry_save_timer.start()
+
+    def moveEvent(self, event):
+        super().moveEvent(event)
+        if hasattr(self, "_geometry_save_timer"):
+            self._geometry_save_timer.start()
+
+    def _persist_window_geometry(self):
+        save_window_geometry(self, self.settings)
+        self.server_manager.save_settings()
 
     def _apply_container_mask(self):
         """Ensure clean anti-aliased corners without 1-bit raster mask artifacts."""
@@ -427,6 +473,8 @@ class RoundedWindow(QWidget):
             )
         elif key == "show_flags":
             self.screen_main.set_show_flags(bool(val))
+        elif key == "language":
+            self.retranslate_ui()
         elif key == "server_sort":
             self._refresh_server_list()
         elif key == "engine":
@@ -1153,22 +1201,40 @@ class RoundedWindow(QWidget):
         if refresh:
             self._refresh_server_list()
 
+    def retranslate_ui(self):
+        """Re-apply translated strings across UI components after a live language change."""
+        if hasattr(self, "header_bar") and self.header_bar:
+            self.header_bar.retranslate_ui()
+        if hasattr(self, "screen_main") and self.screen_main:
+            self.screen_main.retranslate_ui()
+        if hasattr(self, "tray_manager") and self.tray_manager:
+            self.tray_manager.retranslate_ui()
+        self._refresh_server_list()
+
     def quit_app(self):
-        self.connection_manager.disconnect()
-        try:
-            from utils.killswitch import KillSwitchManager
-            KillSwitchManager.get_instance().cleanup()
-        except (ImportError, AttributeError, OSError, RuntimeError) as e:
-            log.debug("Kill switch cleanup skipped on quit: %s", e)
+        if getattr(self, "_quitting", False):
+            return
+        self._quitting = True
+        if hasattr(self, "_geometry_save_timer"):
+            self._geometry_save_timer.stop()
+        self._persist_window_geometry()
+        if getattr(self, "log_dialog", None):
+            self.log_dialog.hide()
+        self.hide()
         self.tray_manager.hide()
+        QThreadPool.globalInstance().start(_ShutdownJob(self))
+
+    def _on_shutdown_finished(self):
         QApplication.quit()
 
     def closeEvent(self, event):
+        self._persist_window_geometry()
         if self.settings.get("minimize_to_tray", True) and self.tray_manager.tray_available:
             event.ignore()
             self.hide()
             self.notification_manager.notify_tray_minimized()
         else:
+            event.ignore()
             self.quit_app()
 
     def show_and_activate(self):

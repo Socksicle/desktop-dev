@@ -134,6 +134,24 @@ class ThemeSwatchButton(QWidget):
             p.drawEllipse(int(cx - (r + 3.0)), int(cy - (r + 3.0)), int((r + 3.0) * 2), int((r + 3.0) * 2))
 
 
+def _style_beta_badge(lbl: QLabel, theme) -> None:
+    """Style a compact M3 tonal pill badge (e.g. 'beta') next to a title."""
+    bg = getattr(theme, "secondary_container", "#3F4759") if theme else "#3F4759"
+    fg = getattr(theme, "on_secondary_container", "#DBE2F9") if theme else "#DBE2F9"
+    lbl.setFixedHeight(19)
+    lbl.setStyleSheet(f"""
+        QLabel {{
+            background-color: {bg};
+            color: {fg};
+            font-size: 10.5px;
+            font-weight: 600;
+            border-radius: 7px;
+            padding: 1px 7px;
+            border: none;
+        }}
+    """)
+
+
 class HubRow(QFrame):
     """Clickable menu row inside the Settings hub styled as an M3 Expressive segmented item."""
     clicked = Signal()
@@ -168,10 +186,23 @@ class HubRow(QFrame):
         text_lay.setSpacing(2)
         text_lay.setAlignment(Qt.AlignVCenter)
 
+        title_row = QHBoxLayout()
+        title_row.setContentsMargins(0, 0, 0, 0)
+        title_row.setSpacing(6)
+
         self.lbl_title = QLabel(self.title_text)
         self.lbl_title.setStyleSheet("font-size: 13.5px; font-weight: bold; background: transparent;")
         self.lbl_title.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        text_lay.addWidget(self.lbl_title)
+        title_row.addWidget(self.lbl_title)
+
+        self.title_badge_lbl = QLabel()
+        self.title_badge_lbl.setAlignment(Qt.AlignCenter)
+        self.title_badge_lbl.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.title_badge_lbl.hide()
+        title_row.addWidget(self.title_badge_lbl, 0, Qt.AlignVCenter)
+        title_row.addStretch(1)
+
+        text_lay.addLayout(title_row)
 
         self.lbl_sub = QLabel(self.subtitle_text)
         self.lbl_sub.setStyleSheet("font-size: 11.5px; background: transparent;")
@@ -204,6 +235,14 @@ class HubRow(QFrame):
     def set_subtitle(self, text: str):
         self.subtitle_text = text
         self.lbl_sub.setText(text)
+
+    def set_title_badge(self, text: str):
+        if not text:
+            self.title_badge_lbl.hide()
+            return
+        self.title_badge_lbl.setText(text)
+        _style_beta_badge(self.title_badge_lbl, self.theme)
+        self.title_badge_lbl.show()
 
     def set_badge(self, text: str, bg_color: str = "", text_color: str = ""):
         if not text:
@@ -288,6 +327,8 @@ class HubRow(QFrame):
         pix = icons.pixmap(self.icon_name, icon_fg, 20)
         if pix:
             self.icon_box.setPixmap(pix)
+        if self.title_badge_lbl.text():
+            _style_beta_badge(self.title_badge_lbl, theme)
 
         self.lbl_title.setStyleSheet(f"color: {text_c}; font-size: 13.5px; font-weight: bold; background: transparent;")
         self.lbl_sub.setStyleSheet(f"color: {muted_c}; font-size: 11.5px; background: transparent;")
@@ -617,6 +658,12 @@ class SettingsScreen(QWidget):
         self.title_label = QLabel(tr("nav.settings"), self.header_widget)
         self.title_label.setStyleSheet("font-size: 20px; font-weight: bold; background: transparent;")
         header_lay.addWidget(self.title_label)
+
+        self.section_badge_lbl = QLabel("beta", self.header_widget)
+        self.section_badge_lbl.setAlignment(Qt.AlignCenter)
+        self.section_badge_lbl.hide()
+        header_lay.addWidget(self.section_badge_lbl, 0, Qt.AlignVCenter)
+
         header_lay.addStretch()
 
         root_layout.addWidget(self.header_widget)
@@ -662,6 +709,7 @@ class SettingsScreen(QWidget):
             self.theme, self.group_network,
             position="middle", role="primary"
         )
+        self.hub_row_routing.set_title_badge("beta")
         self.hub_row_routing.clicked.connect(lambda: self.open_section("routing", tr("set.hub_routing")))
         net_layout.addWidget(self.hub_row_routing)
 
@@ -797,7 +845,7 @@ class SettingsScreen(QWidget):
             factor = float(raw)
         except (TypeError, ValueError):
             return "auto"
-        for value in ("1.0", "1.25", "1.5", "1.75", "2.0"):
+        for value in ("0.75", "0.8", "0.9", "1.0", "1.25", "1.5", "1.75", "2.0"):
             if abs(float(value) - factor) < 1e-9:
                 return value
         return "auto"
@@ -904,6 +952,9 @@ class SettingsScreen(QWidget):
             tr("set.scale_label"),
             [
                 ("auto", tr("set.scale_auto")),
+                ("0.75", tr("set.scale_75p")),
+                ("0.8", tr("set.scale_80p")),
+                ("0.9", tr("set.scale_90p")),
                 ("1.0", tr("set.scale_100p")),
                 ("1.25", tr("set.scale_125p")),
                 ("1.5", tr("set.scale_150p")),
@@ -1455,10 +1506,12 @@ class SettingsScreen(QWidget):
         curr_card = self._get_active_card()
         self._active_section = None
         self._update_hub_live_values()
+        self.scroll_area._stop_wheel_scroll()
         self.scroll_area.verticalScrollBar().setValue(0)
 
         self.header_widget.hide()
         self.btn_back.hide()
+        self.section_badge_lbl.hide()
         self.title_label.setText(tr("nav.settings"))
 
         if not hasattr(self, "deck") or self.deck is None or curr_card is self.card_hub:
@@ -1478,7 +1531,9 @@ class SettingsScreen(QWidget):
         self._active_section = section_name
         self.header_widget.show()
         self.btn_back.show()
+        self.section_badge_lbl.setVisible(section_name == "routing")
         self.title_label.setText(title_text)
+        self.scroll_area._stop_wheel_scroll()
         self.scroll_area.verticalScrollBar().setValue(0)
 
         if not hasattr(self, "deck") or self.deck is None or curr_card is target_card:
@@ -2079,6 +2134,7 @@ class SettingsScreen(QWidget):
         self.scroll_area.apply_theme(theme)
 
         self.title_label.setStyleSheet(f"color: {text_hex}; font-size: 20px; font-weight: bold; background: transparent;")
+        _style_beta_badge(self.section_badge_lbl, theme)
 
         back_pix = icons.pixmap("arrow_back", text_hex, 18)
         if back_pix:

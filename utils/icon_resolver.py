@@ -49,6 +49,7 @@ def render_squircle_pixmap(
     border_color: str | QColor | None = None,
     fallback_text: str | None = None,
     padding: int = 5,
+    fg_color: str | QColor | None = None,
 ) -> QPixmap:
     """Render an icon or text inside a smooth rounded square (squircle)."""
     if radius is None:
@@ -98,7 +99,7 @@ def render_squircle_pixmap(
         font.setPixelSize(int(size * 0.42))
         font.setBold(True)
         painter.setFont(font)
-        painter.setPen(QColor(230, 224, 233))
+        painter.setPen(QColor(fg_color) if fg_color else QColor(230, 224, 233))
         painter.drawText(rect, Qt.AlignCenter, fallback_text[:2].upper())
 
     painter.restore()
@@ -127,14 +128,19 @@ class SquircleIconWidget(QWidget):
         self._pixmap = pixmap
         self.update()
 
-    def set_icon(self, source=None, fallback_text=None, bg_color=None, border_color=None):
-        self._pixmap = render_squircle_pixmap(source, self._size, self._radius, bg_color, border_color, fallback_text)
+    def set_icon(self, source=None, fallback_text=None, bg_color=None, border_color=None, fg_color=None):
+        self._pixmap = render_squircle_pixmap(
+            source, self._size, self._radius, bg_color, border_color, fallback_text, fg_color=fg_color
+        )
         self.update()
 
     def paintEvent(self, event):
         if self._pixmap:
             painter = QPainter(self)
             painter.setRenderHint(QPainter.Antialiasing, True)
+            path = QPainterPath()
+            path.addRoundedRect(QRectF(0.0, 0.0, float(self._size), float(self._size)), float(self._radius), float(self._radius))
+            painter.setClipPath(path)
             painter.drawPixmap(0, 0, self._pixmap)
 
 
@@ -203,7 +209,7 @@ class FaviconResolver(QObject):
     def __init__(self):
         super().__init__()
         self._pending: set[str] = set()
-        self._pending_requests: dict[str, list[tuple[int, Any, Any, str]]] = {}
+        self._pending_requests: dict[str, list[tuple[int, Any, Any, str, int | None]]] = {}
         self._active_signals: set[QObject] = set()
 
     def clear_cache(self):
@@ -219,8 +225,8 @@ class FaviconResolver(QObject):
         self._pending.discard(domain)
         pm = QPixmap()
         if pm.loadFromData(data) and not pm.isNull():
-            for size, bg_color, border_color, mem_key in requests:
-                sq = render_squircle_pixmap(pm, size=size, bg_color=bg_color, border_color=border_color)
+            for size, bg_color, border_color, mem_key, radius in requests:
+                sq = render_squircle_pixmap(pm, size=size, radius=radius, bg_color=bg_color, border_color=border_color)
                 _MEMORY_ICON_CACHE[mem_key] = sq
                 self.faviconReady.emit(domain, sq)
 
@@ -237,6 +243,8 @@ class FaviconResolver(QObject):
         border_color=None,
         rule_action: str | None = None,
         action: str | None = None,
+        radius: int | None = None,
+        fg_color=None,
     ) -> QPixmap:
         """Return squircle favicon immediately (cached or fallback) and fetch async if allowed."""
         effective_action = action if action is not None else rule_action
@@ -247,7 +255,7 @@ class FaviconResolver(QObject):
             clean = clean.split("://", 1)[1]
         clean = clean.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0].split(":", 1)[0].strip()
 
-        mem_key = f"favicon:{clean}:{size}:{bg_color}"
+        mem_key = f"favicon:{clean}:{size}:{radius}:{bg_color}:{fg_color}"
         if mem_key in _MEMORY_ICON_CACHE:
             return _MEMORY_ICON_CACHE[mem_key]
 
@@ -261,7 +269,7 @@ class FaviconResolver(QObject):
         if cache_file.exists():
             pm = QPixmap(str(cache_file))
             if not pm.isNull():
-                sq = render_squircle_pixmap(pm, size=size, bg_color=bg_color, border_color=border_color)
+                sq = render_squircle_pixmap(pm, size=size, radius=radius, bg_color=bg_color, border_color=border_color)
                 _MEMORY_ICON_CACHE[mem_key] = sq
                 return sq
 
@@ -270,9 +278,11 @@ class FaviconResolver(QObject):
         fallback_pixmap = render_squircle_pixmap(
             source=None,
             size=size,
+            radius=radius,
             bg_color=bg_color,
             border_color=border_color,
             fallback_text=fallback_letter,
+            fg_color=fg_color,
         )
 
         # Do not perform unproxied or direct network requests for blocked or proxied rules
@@ -282,11 +292,11 @@ class FaviconResolver(QObject):
         # Trigger async fetch if not already in progress
         if clean and "." in clean:
             if clean in self._pending:
-                self._pending_requests.setdefault(clean, []).append((size, bg_color, border_color, mem_key))
+                self._pending_requests.setdefault(clean, []).append((size, bg_color, border_color, mem_key, radius))
                 return fallback_pixmap
 
             self._pending.add(clean)
-            self._pending_requests[clean] = [(size, bg_color, border_color, mem_key)]
+            self._pending_requests[clean] = [(size, bg_color, border_color, mem_key, radius)]
 
             worker = _FaviconFetchWorker(clean, cache_file)
             signals = worker.signals

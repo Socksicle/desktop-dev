@@ -1,8 +1,8 @@
 """UI strings for Russian, English, and Chinese.
 
 Language is stored as settings["language"] ("ru", "en" or "zh", default "ru")
-and applied at startup before widgets are built; changing it in Settings
-takes effect after restart, like the render backend.
+and applied at startup; changing it in Settings updates the active catalog
+immediately and triggers ``retranslate_ui()`` across open screens.
 """
 from . import i18n_en, i18n_ru, i18n_zh
 
