@@ -268,3 +268,45 @@ def test_header_tun_badge_lifecycle_and_sync(main_win, monkeypatch, tmp_path):
     from ui.main_window import RoundedWindow
     win = RoundedWindow()
     assert win.header_bar.tun_bar.is_checked() is True
+
+
+def test_quit_app_hides_ui_immediately_and_cleans_up_off_thread(main_win, qapp, monkeypatch):
+    import threading
+    from PySide6.QtWidgets import QApplication
+    from PySide6.QtTest import QTest
+
+    win = main_win
+    win.show()
+    qapp.processEvents()
+
+    events = []
+    release_disconnect = threading.Event()
+
+    def fake_disconnect():
+        events.append(("disconnect_thread", threading.current_thread() is not threading.main_thread()))
+        release_disconnect.wait(timeout=2.0)
+
+    monkeypatch.setattr(win.connection_manager, "disconnect", fake_disconnect)
+    monkeypatch.setattr(win.tray_manager, "hide", lambda: events.append(("tray_hide", True)))
+    quit_calls = []
+    monkeypatch.setattr(QApplication, "quit", lambda: quit_calls.append(True))
+
+    win._quitting = False
+    win.quit_app()
+    # Window and tray must be hidden immediately before disconnect finishes
+    assert win.isHidden()
+    assert ("tray_hide", True) in events
+    assert quit_calls == []
+
+    # Re-entrant call is ignored while shutting down
+    win.quit_app()
+
+    release_disconnect.set()
+    for _ in range(40):
+        qapp.processEvents()
+        if quit_calls:
+            break
+        QTest.qWait(20)
+
+    assert ("disconnect_thread", True) in events
+    assert len(quit_calls) == 1

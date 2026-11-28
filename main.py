@@ -83,7 +83,7 @@ def parse_args(argv=None):
     parser.add_argument(
         "--debug",
         action="store_true",
-        help="Run the sing-box core with full debug logging",
+        help="Run with debug logging and bypass single-instance/core cleanup checks",
     )
     parser.add_argument(
         "--restarted",
@@ -114,29 +114,36 @@ def main(argv=None):
 
     # Single-instance guard: refuse a second instance before it can race on
     # local port binds, PID markers, or settings.json writes.
-    # If restarted with elevation, allow up to 2 seconds for the closing parent
-    # process to release the lock file.
-    lock_timeout_ms = 2000 if getattr(args, "restarted", False) else 0
-    instance_lock = acquire_single_instance_lock(timeout_ms=lock_timeout_ms)
+    # Bypassed in --debug mode so UI changes can be tested alongside a live VPN.
+    if args.debug:
+        instance_lock = None
+    else:
+        lock_timeout_ms = 2000 if getattr(args, "restarted", False) else 0
+        instance_lock = acquire_single_instance_lock(timeout_ms=lock_timeout_ms)
 
     app = QApplication(sys.argv)
     app.setApplicationName("Socksicle")
     app.setDesktopFileName(desktop_file_name())
 
-    if instance_lock is None:
-        if not args.minimized and notify_running_instance():
-            logging.getLogger("startup").info("Existing instance notified to activate; exiting.")
+    if args.debug:
+        single_instance_server = None
+    else:
+        if instance_lock is None:
+            if not args.minimized and notify_running_instance():
+                logging.getLogger("startup").info("Existing instance notified to activate; exiting.")
+                sys.exit(0)
+            if args.minimized:
+                sys.exit(0)
+            apply_language_from_settings()
+            show_already_running()
             sys.exit(0)
-        if args.minimized:
-            sys.exit(0)
-        apply_language_from_settings()
-        show_already_running()
-        sys.exit(0)
-    app._instance_lock = instance_lock  # holds the lock until process exit
-    single_instance_server = setup_single_instance_server(app)
+        app._instance_lock = instance_lock  # holds the lock until process exit
+        single_instance_server = setup_single_instance_server(app)
 
     configure_pixmap_cache()
     _apply_platform_style(app)
+    from utils.font_utils import apply_app_font_smoothing
+    apply_app_font_smoothing(app)
 
     icon_path = get_app_dir() / "icon.svg"
     if icon_path.exists():
@@ -153,8 +160,9 @@ def main(argv=None):
         show_backend_missing()
         sys.exit(1)
 
-    from utils.engines.engine_manager import cleanup_stale_core_processes
-    cleanup_stale_core_processes()
+    if not args.debug:
+        from utils.engines.engine_manager import cleanup_stale_core_processes
+        cleanup_stale_core_processes()
 
     window = RoundedWindow()
     install_native_handlers(app, window)
@@ -177,9 +185,6 @@ def main(argv=None):
             window.show()
     else:
         window.show()
-
-    from utils.font_utils import init_app_fonts
-    QTimer.singleShot(50, init_app_fonts)
 
     try:
         sys.exit(app.exec())

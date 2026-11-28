@@ -131,6 +131,8 @@ class ServerManager:
                     encoding="utf-8", suffix=".tmp") as f:
                 tmp_name = f.name
                 json.dump(self.settings, f)
+                f.flush()
+                os.fsync(f.fileno())
             os.replace(tmp_name, self.settings_file)
         except OSError as e:
             log.error("Failed to save settings: %s", e)

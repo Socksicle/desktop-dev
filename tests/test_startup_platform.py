@@ -95,6 +95,9 @@ def test_platform_env_and_handlers():
 
 
 @pytest.mark.parametrize("stored,expected", [
+    ("0.75", "0.75"),
+    ("0.8", "0.8"),
+    (0.9, "0.9"),
     ("1.25", "1.25"),
     (1.5, "1.5"),
     ("auto", None),

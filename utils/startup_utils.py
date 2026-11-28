@@ -18,7 +18,6 @@ import sys
 # assignment so the env vars take effect before Qt initialises.
 if sys.platform == "win32":
     os.environ["QT_ENABLE_HIGHDPI_SCALING"] = "1"
-    os.environ["QT_AUTO_SCREEN_SCALE_FACTOR"] = "1"
     os.environ["QT_SCALE_FACTOR_ROUNDING_POLICY"] = "PassThrough"
 
 import ctypes
@@ -473,7 +472,7 @@ def _read_scale_factor() -> str | None:
         factor = float(raw)
     except (TypeError, ValueError):
         return None
-    if not 1.0 <= factor <= 2.0:
+    if not 0.75 <= factor <= 2.0:
         return None
     return f"{factor:g}"
 
