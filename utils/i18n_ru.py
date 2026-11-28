@@ -313,6 +313,8 @@ STRINGS = {
     "killswitch.reason_unknown": "неизвестная ошибка",
     "set.bypass_lan": "Обход локальной сети (LAN)",
     "set.bypass_lan_sub": "Прямой доступ к роутерам, принтерам и устройствам локальной сети (минуя туннель)",
+    "set.bypass_torrents": "Обход торрентов (BitTorrent)",
+    "set.bypass_torrents_sub": "Пускать торрент-трафик напрямую, минуя туннель",
     "set.fragmentation": "Фрагментация TLS",
     "set.fragmentation_sub": "Обход DPI через разбиение TLS-рукопожатия",
     "set.mux": "Мультиплексирование (MUX)",

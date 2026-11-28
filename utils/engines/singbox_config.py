@@ -248,6 +248,7 @@ def _generate_config(
     mux_max_connections: int = MUX_MAX_CONNECTIONS_DEFAULT,
     xray_port: int | None = None,
     bypass_lan: bool = True,
+    bypass_torrents: bool = False,
     routing_rules: list | None = None,
 ) -> dict:
     """Generate a sing-box 1.14 JSON config.
@@ -370,9 +371,12 @@ def _generate_config(
             rules.append({"inbound": ["tun-in"], "protocol": "dns",
                           "action": "hijack-dns"})
     else:
-        # Sniff only DNS ports so DNS traffic through the mixed inbound is
-        # routed to the proxy.
-        rules.append({"port": 53, "action": "sniff"})
+        if bypass_torrents:
+            rules.append({"action": "sniff"})
+        else:
+            # Sniff only DNS ports so DNS traffic through the mixed inbound is
+            # routed to the proxy.
+            rules.append({"port": 53, "action": "sniff"})
         rules.append({"protocol": "dns", "action": "route", "outbound": "proxy"})
     rules.append({"port": 123, "action": "route", "outbound": "direct"})
     if tun_mode and xray_port:
@@ -389,6 +393,8 @@ def _generate_config(
         rules.append({"domain": unblocked_domains, "action": "route", "outbound": "direct"})
     if bypass_lan:
         rules.append({"ip_is_private": True, "action": "route", "outbound": "direct"})
+    if bypass_torrents:
+        rules.append({"protocol": "bittorrent", "action": "route", "outbound": "direct"})
     if routing_rules:
         from utils.routing_rules import build_singbox_rules
         rules.extend(build_singbox_rules(routing_rules, tun_mode=tun_mode))

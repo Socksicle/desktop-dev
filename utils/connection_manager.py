@@ -172,6 +172,8 @@ class ConnectionManager(QObject):
             self._engine.hy2_insecure = bool(self._settings.get("hy2_insecure", False))
         if hasattr(self._engine, "bypass_lan"):
             self._engine.bypass_lan = bool(self._settings.get("bypass_lan", True))
+        if hasattr(self._engine, "bypass_torrents"):
+            self._engine.bypass_torrents = bool(self._settings.get("bypass_torrents", False))
         if hasattr(self._engine, "routing_rules"):
             self._engine.routing_rules = self._settings.get("routing_rules", [])
         if hasattr(self._engine, "tls_fragment"):
@@ -233,7 +235,7 @@ class ConnectionManager(QObject):
         # this carry-over a dropped engine takes custom_dns and the toggles
         # with it and the replacement silently falls back to defaults.
         for attr in ("custom_dns", "hy2_insecure", "tun_mode",
-                     "bypass_lan", "tls_fragment", "mux_enabled", "mux_protocol",
+                     "bypass_lan", "bypass_torrents", "tls_fragment", "mux_enabled", "mux_protocol",
                      "mux_max_connections", "routing_rules"):
             if hasattr(old, attr) and hasattr(engine, attr):
                 setattr(engine, attr, getattr(old, attr))
@@ -316,6 +318,8 @@ class ConnectionManager(QObject):
                 self._engine.hy2_insecure = bool(self._settings.get("hy2_insecure", False))
             if hasattr(self._engine, "bypass_lan"):
                 self._engine.bypass_lan = bool(self._settings.get("bypass_lan", True))
+            if hasattr(self._engine, "bypass_torrents"):
+                self._engine.bypass_torrents = bool(self._settings.get("bypass_torrents", False))
             if hasattr(self._engine, "tls_fragment"):
                 self._engine.tls_fragment = bool(self._settings.get("tls_fragment", False))
             if hasattr(self._engine, "mux_enabled"):

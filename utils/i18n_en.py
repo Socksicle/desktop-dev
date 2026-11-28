@@ -311,6 +311,8 @@ STRINGS = {
     "killswitch.reason_unknown": "unknown error",
     "set.bypass_lan": "Bypass LAN",
     "set.bypass_lan_sub": "Direct connection to local network devices, printers, and routers (bypassing the tunnel)",
+    "set.bypass_torrents": "Bypass Torrents (BitTorrent)",
+    "set.bypass_torrents_sub": "Route BitTorrent traffic directly (bypassing the tunnel)",
     "set.fragmentation": "TLS fragmentation",
     "set.fragmentation_sub": "Bypass DPI by splitting the TLS handshake",
     "set.mux": "Multiplexing (MUX)",

@@ -311,6 +311,8 @@ STRINGS = {
     "killswitch.reason_unknown": "未知错误",
     "set.bypass_lan": "绕过局域网 (Bypass LAN)",
     "set.bypass_lan_sub": "局域网设备、路由器与打印机流量直连（绕过隧道）",
+    "set.bypass_torrents": "绕过 BT 下载 (BitTorrent)",
+    "set.bypass_torrents_sub": "BitTorrent 流量直连（绕过隧道）",
     "set.fragmentation": "TLS 分片",
     "set.fragmentation_sub": "通过拆分 TLS 握手绕过 DPI",
     "set.mux": "多路复用（MUX）",

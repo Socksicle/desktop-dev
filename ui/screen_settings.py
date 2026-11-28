@@ -601,6 +601,7 @@ class SettingsScreen(QWidget):
         self.sw_tun = None
         self.sw_hy2_insecure = None
         self.sw_bypass_lan = None
+        self.sw_bypass_torrents = None
         self.sw_tls_fragment = None
         self.sw_mux = None
         self.mux_settings = None
@@ -1057,6 +1058,15 @@ class SettingsScreen(QWidget):
         )
         self.sw_bypass_lan.toggled.connect(
             lambda s: self._emit_setting("bypass_lan", bool(s)))
+
+        self.sw_bypass_torrents = self._add_toggle_row(
+            tunnel_layout,
+            tr("set.bypass_torrents"),
+            tr("set.bypass_torrents_sub"),
+            bool(self.settings.get("bypass_torrents", False))
+        )
+        self.sw_bypass_torrents.toggled.connect(
+            lambda s: self._emit_setting("bypass_torrents", bool(s)))
 
         self.sw_tls_fragment = self._add_toggle_row(
             tunnel_layout,
@@ -2217,7 +2227,7 @@ class SettingsScreen(QWidget):
             if group is not None:
                 group.apply_theme(theme)
 
-        for sw in [self.sw_amoled, self.sw_invert_scroll, self.sw_show_server_card, self.sw_show_ip_card, self.sw_show_flags, self.sw_hy2_insecure, self.sw_bypass_lan, self.sw_tls_fragment, self.sw_mux, self.sw_autostart, self.sw_tray, self.sw_auto_update_subs, self.sw_fake_hwid, self.sw_notif_master, self.sw_notif_connecting, self.sw_notif_connected, self.sw_notif_disconnected, self.sw_notif_connection_error, self.sw_notif_sub_updated, self.sw_notif_sub_error, self.sw_notif_tray_minimized]:
+        for sw in [self.sw_amoled, self.sw_invert_scroll, self.sw_show_server_card, self.sw_show_ip_card, self.sw_show_flags, self.sw_hy2_insecure, self.sw_bypass_lan, self.sw_bypass_torrents, self.sw_tls_fragment, self.sw_mux, self.sw_autostart, self.sw_tray, self.sw_auto_update_subs, self.sw_fake_hwid, self.sw_notif_master, self.sw_notif_connecting, self.sw_notif_connected, self.sw_notif_disconnected, self.sw_notif_connection_error, self.sw_notif_sub_updated, self.sw_notif_sub_error, self.sw_notif_tray_minimized]:
             if sw is not None:
                 sw.apply_theme(theme)
 

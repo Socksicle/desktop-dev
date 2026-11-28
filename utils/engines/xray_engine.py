@@ -252,7 +252,8 @@ _XRAY_OUTBOUND_BUILDERS = {
 
 
 def _generate_config(server, local_port, custom_dns=None,
-                     routing_rules: list | None = None) -> dict:
+                     routing_rules: list | None = None,
+                     bypass_torrents: bool = False) -> dict:
     """Generate xray JSON config for a single proxy server."""
     protocol = getattr(server, 'protocol', ProxyProtocol.SHADOWSOCKS)
     builder = _XRAY_OUTBOUND_BUILDERS.get(protocol)
@@ -269,7 +270,10 @@ def _generate_config(server, local_port, custom_dns=None,
                 "port": int(local_port),
                 "protocol": "socks",
                 "settings": {"udp": True, "auth": "noauth"},
-                "sniffing": {"enabled": True, "destOverride": ["http", "tls"]}
+                "sniffing": {
+                    "enabled": True,
+                    "destOverride": ["http", "tls", "bittorrent"] if bypass_torrents else ["http", "tls"],
+                }
             }
         ],
         "outbounds": [
@@ -301,6 +305,13 @@ def _generate_config(server, local_port, custom_dns=None,
             "servers": [dns_server, "localhost"]
         }
 
+    if bypass_torrents:
+        cfg["routing"]["rules"].append({
+            "type": "field",
+            "protocol": ["bittorrent"],
+            "outboundTag": "direct",
+        })
+
     if routing_rules:
         from utils.routing_rules import build_xray_rules
         extra_rules = build_xray_rules(routing_rules)
@@ -318,6 +329,7 @@ class XrayEngine(ProxyEngine):
     def __init__(self):
         super().__init__()
         self.custom_dns = None
+        self.bypass_torrents = False
 
     def find_binary(self):
         return _find_binary()
@@ -327,7 +339,8 @@ class XrayEngine(ProxyEngine):
 
     def build_config(self, server):
         return _generate_config(server, self.local_port, custom_dns=self.custom_dns,
-                                routing_rules=getattr(self, "routing_rules", None))
+                                routing_rules=getattr(self, "routing_rules", None),
+                                bypass_torrents=self.bypass_torrents)
 
     def build_args(self, server):
         return super().build_args(server, ["run", "-c"], "xray-")
