@@ -123,7 +123,7 @@ def get_card_stylesheet(theme) -> str:
         QTextEdit#msgBoxInformative {{
             background-color: {lowest}; color: {txt};
             border: 1px solid {outline}; border-radius: 14px; padding: 10px;
-            font-family: 'Segoe UI', 'Consolas', sans-serif;
+            font-family: 'Google Sans', 'Segoe UI', 'Consolas', sans-serif;
             font-size: 12.5px; outline: none;
             selection-background-color: {primary};
             selection-color: {on_primary};
@@ -271,7 +271,8 @@ class BadgeWidget(QWidget):
             font = painter.font()
             font.setPointSize(15)
             font.setBold(True)
-            font.setFamily("Segoe UI, sans-serif")
+            from utils.font_utils import UI_FONT_FAMILIES
+            font.setFamilies(UI_FONT_FAMILIES)
             painter.setFont(font)
             painter.drawText(rect, Qt.AlignCenter, self._symbol)
 

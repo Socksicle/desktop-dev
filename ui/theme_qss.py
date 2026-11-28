@@ -33,6 +33,10 @@ def build_app_stylesheet(theme) -> str:
     error = getattr(theme, "error", "#F2B8B5")
 
     return f"""
+QWidget {{
+    font-family: "Google Sans", "Segoe UI", "Noto Sans", "Liberation Sans", sans-serif;
+}}
+
 QFrame#rootContainer {{
     background-color: {surface};
     border-radius: 32px;

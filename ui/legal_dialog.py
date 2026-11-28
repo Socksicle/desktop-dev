@@ -50,7 +50,7 @@ def format_legal_html(raw_text: str, theme) -> str:
     lines = raw_text.splitlines()
     out = []
     out.append(
-        f'<div style="color: {variant}; font-family: -apple-system, BlinkMacSystemFont, '
+        f'<div style="color: {variant}; font-family: \'Google Sans\', -apple-system, BlinkMacSystemFont, '
         f'\'Segoe UI\', Roboto, Helvetica, Arial, sans-serif; font-size: 13px; line-height: 1.6;">'
     )
 
@@ -254,7 +254,8 @@ class LegalDialog(MessageBox):
         # Allow text view to expand to fill dialog height and scroll smoothly
         self.txt_informative.setMaximumHeight(16777215)
         self.card_layout.setStretchFactor(self.txt_informative, 1)
-        self.txt_informative.setFont(QFont("Segoe UI", 10))
+        from utils.font_utils import ui_font
+        self.txt_informative.setFont(ui_font(10))
         self.txt_informative.setReadOnly(True)
         self.txt_informative.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.LinksAccessibleByMouse)
         self.txt_informative.setVisible(True)

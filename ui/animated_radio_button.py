@@ -4,22 +4,24 @@ from PySide6.QtWidgets import QRadioButton, QSizePolicy
 from PySide6.QtCore import Qt, QPropertyAnimation, QEasingCurve, Property, QRectF, QPointF
 from PySide6.QtGui import QColor, QPainter, QBrush, QFont, QPen
 
+from utils.font_utils import UI_FONT_FAMILIES
+
 _SHARED_FONTS: dict[str, QFont] = {}
 
 
 def _get_shared_fonts() -> dict[str, QFont]:
     if not _SHARED_FONTS:
         fn = QFont()
-        fn.setFamilies(["Segoe UI", "Noto Sans", "Liberation Sans", "Arial", "Noto Color Emoji"])
+        fn.setFamilies([*UI_FONT_FAMILIES, "Noto Color Emoji"])
         fn.setPointSize(9)
 
         fb = QFont()
-        fb.setFamilies(["Segoe UI", "Noto Sans", "Liberation Sans", "Arial", "Noto Color Emoji"])
+        fb.setFamilies([*UI_FONT_FAMILIES, "Noto Color Emoji"])
         fb.setPointSize(9)
         fb.setWeight(QFont.DemiBold)
 
         fs = QFont()
-        fs.setFamilies(["Segoe UI", "Noto Sans", "Liberation Sans", "Arial"])
+        fs.setFamilies(UI_FONT_FAMILIES)
         fs.setPointSize(8)
 
         ff = QFont()
