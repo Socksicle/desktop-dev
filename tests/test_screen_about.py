@@ -3,7 +3,7 @@ from pathlib import Path
 from PySide6.QtGui import QGuiApplication, QImage, QWheelEvent
 from PySide6.QtCore import Qt, QPoint, QPointF
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QLabel, QWidget
+from PySide6.QtWidgets import QLabel, QWidget, QPushButton
 
 from utils.theme import M3Theme
 from ui.screen_about import (
@@ -66,7 +66,7 @@ def test_screen_about_full_flow(qapp):
     # 1. Structure check
     assert isinstance(screen.avatar, BlobAvatarView)
     assert screen.title_label.text() == "Socksicle"
-    assert screen.version_label.text() == get_real_app_version()
+    assert screen.version_label.text() == f"v{get_real_app_version()}"
     assert screen.val_device_name.text() == get_real_device_name()
     assert "sing-box" in screen.val_core_engine.text()
     assert "twscore" in screen.val_twscore.text()
@@ -101,6 +101,60 @@ def test_screen_about_full_flow(qapp):
     for _ in range(5):
         screen._on_hwid_card_clicked(None)
     assert unlocked is True
+
+    # 5. Version button starts loading animation and handles update check
+    assert isinstance(screen.version_btn, QPushButton)
+    QTest.mouseClick(screen.version_btn, Qt.LeftButton)
+    assert screen.version_btn._loading is True
+    assert screen.version_btn._spin_timer.isActive() is True
+    assert "Проверка" in screen.version_btn.text()
+
+    # No update (older pre-release tag) -> shows "Актуально"
+    screen._on_update_check_finished("v0.1.2-rc.1", "https://github.com/Socksicle/desktop/releases/tag/v0.1.2-rc.1", "")
+    assert screen.version_btn._loading is False
+    assert screen.version_btn.text() == "Актуально"
+
+    # Newer tag -> shows "vX.Y.Z → v99.0.0" and opens release URL on click
+    opened_urls = []
+    from unittest import mock
+    with mock.patch("ui.screen_about.webbrowser.open", side_effect=lambda u: opened_urls.append(u)):
+        screen._on_update_check_finished("v99.0.0", "https://github.com/Socksicle/desktop/releases/tag/v99.0.0", "")
+        assert screen.version_btn.text() == f"v{get_real_app_version()} → v99.0.0"
+        QTest.mouseClick(screen.version_btn, Qt.LeftButton)
+        assert opened_urls == ["https://github.com/Socksicle/desktop/releases/tag/v99.0.0"]
+
+    # 6. Eye toggle button & logs signal
+    assert screen.edit_hwid.is_blurred()
+    QTest.mouseClick(screen.btn_toggle_hwid, Qt.LeftButton)
+    assert not screen.edit_hwid.is_blurred()
+    QTest.mouseClick(screen.btn_toggle_hwid, Qt.LeftButton)
+    assert screen.edit_hwid.is_blurred()
+
+    logs_requested = []
+    screen.showLogsRequested.connect(lambda: logs_requested.append(True))
+    QTest.mouseClick(screen.btn_open_logs, Qt.LeftButton)
+    assert logs_requested == [True]
+
+    # 7. Compact width (440px) never overflows viewport horizontally
+    screen.resize(440, 800)
+    screen.show()
+    qapp.processEvents()
+    vp_w = screen.scroll_area.viewport().width()
+    assert screen.card_info.width() <= vp_w
+    assert screen.card_hwid.width() <= vp_w
+    assert screen.card_links.width() <= vp_w
+
+
+def test_version_comparison_helpers():
+    from ui.screen_about import _is_newer_version, _format_v
+
+    assert _format_v("0.1.3") == "v0.1.3"
+    assert _format_v("v0.1.3") == "v0.1.3"
+    assert _is_newer_version("0.1.3", "v0.1.4") is True
+    assert _is_newer_version("0.1.3", "v0.1.4-rc.1") is True
+    assert _is_newer_version("0.1.3", "v0.1.3") is False
+    assert _is_newer_version("0.1.3", "v0.1.3-rc.1") is False
+    assert _is_newer_version("0.1.3", "v0.1.2-rc.1") is False
 
 
 def test_blob_avatar_features(qapp):

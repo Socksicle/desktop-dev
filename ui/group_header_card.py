@@ -8,8 +8,16 @@ from .chevron_view import ChevronView
 from .elided_label import ElidedLabel
 from utils.i18n import tr
 
-_SPIN_FRAME_COUNT = 36
-_SPIN_INTERVAL_MS = 33
+_SPIN_FRAME_COUNT = 45
+_SPIN_INTERVAL_MS = 16
+
+
+def _solid_icon(pm: QPixmap) -> QIcon:
+    """Keep the same tinted pixmap for both Normal and Disabled states."""
+    ic = QIcon()
+    ic.addPixmap(pm, QIcon.Normal, QIcon.Off)
+    ic.addPixmap(pm, QIcon.Disabled, QIcon.Off)
+    return ic
 
 
 class _SmoothIconTile(QFrame):
@@ -71,6 +79,7 @@ class GroupHeaderCard(QFrame):
         self._spin_frames: list[QIcon] = []
         self._spin_frame_index = 0
         self._spin_timer = QTimer(self)
+        self._spin_timer.setTimerType(Qt.PreciseTimer)
         self._spin_timer.setInterval(_SPIN_INTERVAL_MS)
         self._spin_timer.timeout.connect(self._spin_tick)
 
@@ -139,7 +148,7 @@ class GroupHeaderCard(QFrame):
 
     def _action_button(self, icon_name: str, tooltip: str, fallback: str = "") -> QPushButton:
         btn = QPushButton(fallback)
-        btn.setFixedSize(36, 36)
+        btn.setFixedSize(38, 38)
         btn.setFocusPolicy(Qt.NoFocus)
         btn.setCursor(Qt.PointingHandCursor)
         btn.setToolTip(tooltip)
@@ -172,7 +181,7 @@ class GroupHeaderCard(QFrame):
             self._spin_timer.stop()
             self._spin_frame_index = 0
             if self._refresh_pixmap is not None and not self._refresh_pixmap.isNull():
-                self.btn_refresh.setIcon(QIcon(self._refresh_pixmap))
+                self.btn_refresh.setIcon(_solid_icon(self._refresh_pixmap))
             self.set_subtitle(self._refresh_base_subtitle)
 
     def showEvent(self, event):
@@ -198,7 +207,7 @@ class GroupHeaderCard(QFrame):
             return False
         step = 360.0 / _SPIN_FRAME_COUNT
         self._spin_frames = [
-            QIcon(self._rotated_refresh_pixmap(base, i * step))
+            _solid_icon(self._rotated_refresh_pixmap(base, i * step))
             for i in range(_SPIN_FRAME_COUNT)
         ]
         return True
@@ -347,7 +356,7 @@ class GroupHeaderCard(QFrame):
                 color: {muted_hex};
                 background: transparent;
                 border: none;
-                border-radius: 18px;
+                border-radius: 19px;
                 font-size: 15px;
                 outline: none;
             }}
@@ -367,8 +376,8 @@ class GroupHeaderCard(QFrame):
         for btn in (self.btn_ping, self.btn_refresh, self.btn_more):
             btn.setStyleSheet(btn_style)
             set_button_icon(btn, btn.property("iconName"),
-                            muted_hex, 18, btn.property("iconFallback") or "")
-        self._refresh_pixmap = pixmap("refresh", muted_hex, 18)
+                            muted_hex, 19, btn.property("iconFallback") or "")
+        self._refresh_pixmap = pixmap("refresh", muted_hex, 19)
         self._spin_frames = []
         self._spin_frame_index = 0
         if self._refreshing:

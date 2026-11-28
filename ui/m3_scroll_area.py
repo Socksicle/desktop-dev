@@ -172,12 +172,25 @@ class M3ScrollArea(QScrollArea):
         self.verticalScrollBar().setStyleSheet(qss)
         self.horizontalScrollBar().setStyleSheet(qss)
 
+    def setWidget(self, widget):
+        super().setWidget(widget)
+        self._clamp_widget_width()
+
+    def _clamp_widget_width(self):
+        if self.widgetResizable() and self.horizontalScrollBarPolicy() == Qt.ScrollBarAlwaysOff:
+            w = self.widget()
+            vp_w = self.viewport().width()
+            if w is not None and vp_w > 0:
+                w.setMaximumWidth(vp_w)
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self._clamp_widget_width()
         self._sync_pill()
 
     def showEvent(self, event):
         super().showEvent(event)
+        self._clamp_widget_width()
         self._sync_pill()
 
     def wheelEvent(self, event):
@@ -219,7 +232,7 @@ class M3ScrollArea(QScrollArea):
         target = max(bar.minimum(), min(bar.maximum(), round(base + delta)))
         self._wheel_target = target
         self._wheel_anim.stop()
-        self._wheel_anim.setDuration(140)
+        self._wheel_anim.setDuration(220)
         self._wheel_anim.setStartValue(float(bar.value()))
         self._wheel_anim.setEndValue(float(target))
         self._wheel_anim.start()

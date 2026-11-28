@@ -224,16 +224,18 @@ class SlideDeck(QWidget):
         return 408
 
     def _get_card_height(self, card: QWidget, w: int) -> int:
-        best = 0
         lay = card.layout()
         if lay:
+            lay.invalidate()
             lay.activate()
             if lay.hasHeightForWidth():
-                best = max(best, lay.heightForWidth(w))
+                hfw = lay.heightForWidth(w)
+                if hfw > 0:
+                    return hfw
         sh = card.sizeHint()
-        if sh.isValid():
-            best = max(best, sh.height())
-        return best if best > 0 else max(card.height(), 50)
+        if sh.isValid() and sh.height() > 0:
+            return sh.height()
+        return max(card.height(), 50)
 
     def sizeHint(self) -> QSize:
         w = self._card_width()
@@ -267,9 +269,14 @@ class SlideDeck(QWidget):
 
     def _set_deck_height(self, h: int):
         val = int(round(h))
-        self.setFixedHeight(val)
-        if self._active_card and self._anim.state() != QPropertyAnimation.Running:
-            self._active_card.setGeometry(0, 0, self._card_width(), val)
+        prev = self._updating_height
+        self._updating_height = True
+        try:
+            self.setFixedHeight(val)
+            if self._active_card and self._anim.state() != QPropertyAnimation.Running:
+                self._active_card.setGeometry(0, 0, self._card_width(), val)
+        finally:
+            self._updating_height = prev
 
     deck_height = Property(int, _get_deck_height, _set_deck_height)
 
@@ -282,17 +289,19 @@ class SlideDeck(QWidget):
         target_h = self._get_card_height(self._active_card, w)
         if target_h == self.height():
             return
+        if (
+            animated
+            and self._height_anim.state() == QPropertyAnimation.Running
+            and self._height_anim.endValue() == target_h
+        ):
+            return
 
         qapp = QApplication.instance()
         is_offscreen = bool(qapp and qapp.platformName() == "offscreen")
         if not animated or not self.isVisible() or is_offscreen:
             if self._height_anim.state() == QPropertyAnimation.Running:
                 self._height_anim.stop()
-            self._updating_height = True
-            try:
-                self._set_deck_height(target_h)
-            finally:
-                self._updating_height = False
+            self._set_deck_height(target_h)
             return
 
         if self._height_anim.state() == QPropertyAnimation.Running:
@@ -303,7 +312,11 @@ class SlideDeck(QWidget):
 
     def eventFilter(self, obj, event):
         if obj is self._active_card and event.type() == QEvent.LayoutRequest:
-            if not self._updating_height and self._anim.state() != QPropertyAnimation.Running:
+            if (
+                not self._updating_height
+                and self._anim.state() != QPropertyAnimation.Running
+                and self._height_anim.state() != QPropertyAnimation.Running
+            ):
                 self.update_active_card_height(animated=True)
         return super().eventFilter(obj, event)
 

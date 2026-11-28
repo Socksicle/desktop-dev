@@ -207,25 +207,25 @@ def test_group_card_busy_and_visibility_lifecycle(qapp):
 
     card._spin_tick()
     card._spin_tick()
-    assert card.btn_refresh.icon().pixmap(36, 36).toImage() != card._refresh_pixmap.toImage()
+    assert card.btn_refresh.icon().pixmap(38, 38).toImage() != card._refresh_pixmap.toImage()
 
     # Spin stops when hidden
-    visible_icon = card.btn_refresh.icon().pixmap(36, 36).toImage()
+    visible_icon = card.btn_refresh.icon().pixmap(38, 38).toImage()
     parent.hide()
     assert card._spin_timer.isActive() is False
     card._spin_tick()
-    assert card.btn_refresh.icon().pixmap(36, 36).toImage() == visible_icon
+    assert card.btn_refresh.icon().pixmap(38, 38).toImage() == visible_icon
 
     parent.show()
     assert card._spin_timer.isActive() is True
     card._spin_tick()
-    assert card.btn_refresh.icon().pixmap(36, 36).toImage() != visible_icon
+    assert card.btn_refresh.icon().pixmap(38, 38).toImage() != visible_icon
 
     card.set_refreshing(False)
     assert card.btn_refresh.isEnabled() is True
     assert card.sub_label.text() == "sub"
     assert card._spin_timer.isActive() is False
-    assert card.btn_refresh.icon().pixmap(36, 36).toImage() == card._refresh_pixmap.toImage()
+    assert card.btn_refresh.icon().pixmap(38, 38).toImage() == card._refresh_pixmap.toImage()
 
     # Refresh while hidden waits for show
     card2 = GroupHeaderCard(key="k2", title="T2", icon="🌐", subtitle="sub", theme=theme)

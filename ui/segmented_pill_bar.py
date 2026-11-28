@@ -109,8 +109,15 @@ class SegmentedPillBar(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self._fit_labels_to_tabs()
-        self._snap_indicator()
+        width_changed = event.oldSize().width() != event.size().width()
+        if width_changed:
+            self._fit_labels_to_tabs()
+            if self._anim.state() == QPropertyAnimation.Running:
+                self._anim.setEndValue(self._calc_tab_x(self._current_index))
+            else:
+                self._snap_indicator()
+        elif self._anim.state() != QPropertyAnimation.Running:
+            self._snap_indicator()
 
     def _fit_labels_to_tabs(self):
         tw = self._get_tab_width()
