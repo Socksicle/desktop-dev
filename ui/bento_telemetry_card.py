@@ -100,6 +100,9 @@ class BentoTelemetryCard(QFrame):
         self._muted_hex = muted_hex
         self._set_timer_text(self._last_timer_text or "00:00:00")
 
+    def retranslate_ui(self):
+        self.label_ip.setText(tr("telem.ip"))
+
     def _set_timer_text(self, text: str):
         """Android renders digits in accent and ':' in muted (timerH1..timerS2)."""
         self._last_timer_text = text
@@ -137,8 +140,13 @@ class BentoTelemetryCard(QFrame):
         self._connected_start_time = None
         self._set_timer_text("00:00:00")
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._connected_start_time:
+            self._update_timer_display()
+
     def _update_timer_display(self):
-        if not self._connected_start_time:
+        if not self._connected_start_time or not self.isVisible():
             return
         elapsed = int(time.time() - self._connected_start_time)
         hrs = elapsed // 3600
