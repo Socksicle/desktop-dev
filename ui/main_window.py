@@ -144,8 +144,10 @@ class RoundedWindow(QWidget):
         self.connection_manager = ConnectionManager(self.settings)
         self.connection_manager.apply_settings(self.settings)
 
-        if self.settings.get("auto_update_subs", True):
+        if self.settings.get("update_subs_on_startup", True):
             QTimer.singleShot(3000, self.subscription_manager.update_all)
+        if self.settings.get("ping_on_startup", False):
+            QTimer.singleShot(1500, self._ping_all_on_startup)
 
         self.connection_manager.statusChanged.connect(self.on_status_changed)
         self.connection_manager.connectionStateChanged.connect(self.on_connection_state_changed)
@@ -535,13 +537,23 @@ class RoundedWindow(QWidget):
         if self.connection_manager.is_connected:
             # The card stores the raw flag and applies show_flags itself, so
             # toggling the setting restores it without waiting for new geo.
+            location = f"{info.get('city', '')}, {info.get('country', '')}".strip(" ,")
             self.screen_main.card_telemetry.set_geo_info(
                 info.get("ip", "-"),
-                f"{info.get('city', '')}, {info.get('country', '')}".strip(" ,"),
+                location,
                 info.get("flag", "🌐")
             )
             flag = info.get("flag", "🌐") if self.settings.get("show_flags", False) else ""
-            self.notification_manager.notify_connected(info.get("ip", ""), flag)
+            curr = self.connection_manager.current_server
+            srv_name = getattr(curr, "name", "") if curr else ""
+            mode = "TUN" if self.settings.get("tun_mode", False) else tr("tray.mode_proxy")
+            self.notification_manager.notify_connected(
+                info.get("ip", ""),
+                flag=flag,
+                server_name=srv_name,
+                location=location,
+                mode=mode,
+            )
 
     @Slot(str)
     def on_geo_error(self, reason):
@@ -774,7 +786,7 @@ class RoundedWindow(QWidget):
             groups.append({
                 "key": "__manual__",
                 "title": tr("groups.manual"),
-                "icon": "⚡",
+                "icon": "sub_bolt",
                 "subtitle": "",
                 "is_direct": True,
                 "collapsed": "__manual__" in collapsed,
@@ -789,7 +801,7 @@ class RoundedWindow(QWidget):
                 groups.append({
                     "key": name,
                     "title": name,
-                    "icon": sub.get("icon_emoji", "🌐"),
+                    "icon": sub.get("icon_emoji", "sub_public"),
                     "subtitle": self._group_subtitle(sub),
                     "is_direct": False,
                     "is_pinned": bool(sub.get("is_pinned", False)),
@@ -876,6 +888,23 @@ class RoundedWindow(QWidget):
         self.settings["collapsed_groups"] = collapsed
         self.server_manager.save_settings()
         self._refresh_server_list()
+
+    def _ping_all_on_startup(self):
+        servers = self._current_servers()
+        if not servers:
+            return
+        method = self.settings.get("ping_method", DEFAULT_PING_METHOD)
+        timeout = float(self.settings.get("ping_timeout", DEFAULT_PING_TIMEOUT))
+        url = self.settings.get("ping_url") or None
+        try:
+            concurrency = int(self.settings.get("ping_concurrency", DEFAULT_PING_CONCURRENCY))
+        except (ValueError, TypeError):
+            concurrency = DEFAULT_PING_CONCURRENCY
+        self.server_panel.ping_all(
+            method, None,
+            servers=servers,
+            timeout=timeout, url=url,
+            concurrency=concurrency)
 
     def _on_ping_group(self, key: str):
         if key in self._pinging_keys:

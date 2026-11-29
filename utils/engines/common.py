@@ -9,12 +9,13 @@ import platform
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from .base import CheckResult, CREATE_NO_WINDOW
 
 MIN_PLAUSIBLE_SIZE = 1_000_000
-VERSION_ARG_TIMEOUT_S = 10.0
+VERSION_ARG_TIMEOUT_S = 20.0
 
 # (platform class, architecture) -> release asset target
 TargetMap = dict[tuple[str, str], str]
@@ -113,23 +114,31 @@ def _check_usable(path, display_name, version_arg=("version",),
             return CheckResult(False, f"Rejected {p}: too small")
     except OSError as e:
         return CheckResult(False, f"Cannot stat {p}: {e}")
-    try:
-        flags = CREATE_NO_WINDOW if sys.platform == "win32" else 0
-        proc = subprocess.run(
-            [str(p), *version_arg],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            timeout=VERSION_ARG_TIMEOUT_S,
-            creationflags=flags,
-        )
-        if proc.returncode == 0:
-            return CheckResult(True, "")
-        return CheckResult(
-            False,
-            f"{display_name} version exited with code {proc.returncode}")
-    except (OSError, subprocess.SubprocessError) as e:
-        return CheckResult(False, f"Could not run {p.name}: {e}")
+    flags = CREATE_NO_WINDOW if sys.platform == "win32" else 0
+    for attempt in range(2):
+        try:
+            proc = subprocess.run(
+                [str(p), *version_arg],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=VERSION_ARG_TIMEOUT_S,
+                creationflags=flags,
+            )
+            if proc.returncode == 0:
+                return CheckResult(True, "")
+            return CheckResult(
+                False,
+                f"{display_name} version exited with code {proc.returncode}")
+        except (subprocess.TimeoutExpired, PermissionError) as e:
+            if attempt == 0:
+                if isinstance(e, PermissionError):
+                    time.sleep(0.5)
+                continue
+            return CheckResult(False, f"Could not run {p.name}: {e}")
+        except (OSError, subprocess.SubprocessError) as e:
+            return CheckResult(False, f"Could not run {p.name}: {e}")
+    return CheckResult(False, f"Could not run {p.name}")
 
 
 def needs_xray_bridge(server) -> bool:

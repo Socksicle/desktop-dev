@@ -29,7 +29,7 @@ from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 from PySide6.QtGui import QIcon
 
 from ui.main_window import RoundedWindow
-from utils.platform_utils import get_app_dir
+from utils.platform_utils import elevate_restart, get_app_dir, is_admin, is_windows
 
 
 def _apply_platform_style(app):
@@ -111,6 +111,14 @@ def main(argv=None):
         singbox_config.set_debug_logs(True)
     initialize()
     apply_high_dpi_policy()
+
+    if is_windows() and not args.restarted and not is_admin():
+        try:
+            from utils.startup_utils import _read_settings_file
+            if bool(_read_settings_file().get("run_as_admin", False)):
+                elevate_restart()
+        except (OSError, ValueError) as e:
+            logging.getLogger("startup").debug("Run-as-admin check skipped: %s", e)
 
     # Single-instance guard: refuse a second instance before it can race on
     # local port binds, PID markers, or settings.json writes.
