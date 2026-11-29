@@ -166,7 +166,7 @@ STRINGS = {
     "dlg.sub_failed_title": "Ошибка обновления подписки",
     "dlg.sub_failed_text": "Не удалось обновить подписку «{sub}».\n\n{err}",
     "dlg.bad_link_title": "Неверная ссылка",
-    "dlg.bad_link_text": "Не удалось импортировать предоставленные ссылки.\n\nПоддерживаемые форматы: ss://, vless://, vmess://, trojan://, tuic://, hysteria2://, socks5://, http-proxy://, ssh://, URL подписки или tws3://",
+    "dlg.bad_link_text": "Не удалось импортировать предоставленные ссылки.\n\nПоддерживаемые форматы: ss://, vless://, vmess://, trojan://, tuic://, hysteria2://, anytls://, socks5://, http-proxy://, ssh://, URL подписки или tws3://",
     "dlg.expired_title": "Ссылка просрочена",
     "dlg.expired_text": "Одна или несколько импортированных ссылок просрочены.",
     "dlg.load_failed_title": "Ошибка загрузки подписки",
@@ -177,7 +177,7 @@ STRINGS = {
     "dlg.no_server": "Сначала выберите сервер!",
     # Add-server dialog
     "add.title": "Добавить сервер",
-    "add.hint": "Вставьте ss://, vless://, vmess://, trojan://, tuic://, hysteria2://, socks5://, http-proxy://, ssh://, URL подписки или tws3://",
+    "add.hint": "Вставьте ss://, vless://, vmess://, trojan://, tuic://, hysteria2://, anytls://, socks5://, http-proxy://, ssh://, URL подписки или tws3://",
     "add.placeholder": "ss://... / vless://... / vmess://... / trojan://... / socks5://... / https://...",
     "add.detected": "Обнаружено: {detected}",
     "add.type_twinsock": "TwinSock-ссылка",

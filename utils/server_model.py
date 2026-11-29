@@ -32,6 +32,7 @@ class ProxyProtocol(str, Enum):
     SOCKS = "socks"
     HTTP = "http"
     SSH = "ssh"
+    ANYTLS = "anytls"
 
 
 @dataclass
@@ -113,7 +114,7 @@ class Server:
             'trojan://', 'trojan-go://', 'tuic://',
             'socks://', 'socks5://', 'socks4://', 'socks4a://',
             'http://', 'https://', 'http-proxy://', 'https-proxy://',
-            'ssh://',
+            'ssh://', 'anytls://',
         )):
             from .link_parser import parse_link
             return parse_link(raw_link, default_name=default_name)
@@ -397,6 +398,8 @@ class Server:
             return f"http:{self.username}@{self.host}:{self.port}"
         if self.protocol == ProxyProtocol.SSH:
             return f"ssh:{self.username}@{self.host}:{self.port}"
+        if self.protocol == ProxyProtocol.ANYTLS:
+            return f"anytls:{self.password}@{self.host}:{self.port}"
         return f"vless:{self.uuid}@{self.host}:{self.port}"
 
     @property

@@ -164,7 +164,7 @@ STRINGS = {
     "dlg.sub_failed_title": "订阅更新失败",
     "dlg.sub_failed_text": "无法更新订阅“{sub}”。\n\n{err}",
     "dlg.bad_link_title": "无效的链接",
-    "dlg.bad_link_text": "无法导入所提供的链接。\n\n支持的格式：ss://、vless://、vmess://、trojan://、tuic://、hysteria2://、socks5://、http-proxy://、ssh://、订阅地址或 tws3://",
+    "dlg.bad_link_text": "无法导入所提供的链接。\n\n支持的格式：ss://、vless://、vmess://、trojan://、tuic://、hysteria2://、anytls://、socks5://、http-proxy://、ssh://、订阅地址或 tws3://",
     "dlg.expired_title": "链接已过期",
     "dlg.expired_text": "一条或几条导入的链接已过期。",
     "dlg.load_failed_title": "订阅加载失败",
@@ -175,7 +175,7 @@ STRINGS = {
     "dlg.no_server": "请先选择一台服务器！",
     # Add-server dialog
     "add.title": "添加服务器",
-    "add.hint": "粘贴 ss://、vless://、vmess://、trojan://、tuic://、hysteria2://、socks5://、http-proxy://、ssh://、订阅地址或 tws3:// 链接",
+    "add.hint": "粘贴 ss://、vless://、vmess://、trojan://、tuic://、hysteria2://、anytls://、socks5://、http-proxy://、ssh://、订阅地址或 tws3:// 链接",
     "add.placeholder": "ss://... / vless://... / vmess://... / trojan://... / socks5://... / https://...",
     "add.detected": "已识别：{detected}",
     "add.type_twinsock": "TwinSock 分享链接",

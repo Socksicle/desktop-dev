@@ -174,8 +174,26 @@ def _build_singbox_vmess_outbound(server) -> dict:
     return outbound
 
 
+_SS_PLUGIN_ALIASES = {
+    "obfs-local": "obfs-local",
+    "simple-obfs": "obfs-local",
+    "obfs": "obfs-local",
+    "v2ray-plugin": "v2ray-plugin",
+}
+
+
+def _normalize_ss_plugin(plugin_raw: str) -> str:
+    name = plugin_raw.strip().replace("\\", "/").split("/")[-1]
+    if name.lower().endswith(".exe"):
+        name = name[:-4]
+    norm = _SS_PLUGIN_ALIASES.get(name.lower())
+    if norm is None:
+        raise ValueError(f"sing-box does not support Shadowsocks plugin: {name}")
+    return norm
+
+
 def _build_singbox_ss_outbound(server) -> dict:
-    return {
+    outbound: dict = {
         "type": "shadowsocks",
         "tag": "proxy",
         "server": server.host,
@@ -184,6 +202,13 @@ def _build_singbox_ss_outbound(server) -> dict:
         "password": server.password,
         "multiplex": {"enabled": False},
     }
+    plugin_raw = (getattr(server, "plugin", "") or "").strip()
+    if plugin_raw:
+        outbound["plugin"] = _normalize_ss_plugin(plugin_raw)
+        plugin_opts = (getattr(server, "plugin_opts", "") or "").strip()
+        if plugin_opts:
+            outbound["plugin_opts"] = plugin_opts
+    return outbound
 
 
 def _hysteria2_server_ports(ports: str) -> list[str]:
@@ -397,6 +422,30 @@ def _build_singbox_ssh_outbound(server) -> dict:
     return outbound
 
 
+def _build_singbox_anytls_outbound(server) -> dict:
+    outbound: dict = {
+        "type": "anytls",
+        "tag": "proxy",
+        "server": server.host,
+        "server_port": int(server.port),
+        "password": getattr(server, "password", "") or "",
+    }
+    tls: dict = {"enabled": True}
+    sni = _server_name(server)
+    if sni:
+        tls["server_name"] = sni
+    fp = (getattr(server, "fingerprint", "") or "").strip()
+    if fp:
+        tls["utls"] = {"enabled": True, "fingerprint": fp}
+    alpn = list(getattr(server, "alpn", []) or [])
+    if alpn:
+        tls["alpn"] = alpn
+    if _tls_insecure(server):
+        tls["insecure"] = True
+    outbound["tls"] = tls
+    return outbound
+
+
 # Hysteria2 is built separately because of its allow_insecure opt-in.
 _SINGBOX_OUTBOUND_BUILDERS = {
     ProxyProtocol.SHADOWSOCKS: _build_singbox_ss_outbound,
@@ -407,4 +456,5 @@ _SINGBOX_OUTBOUND_BUILDERS = {
     ProxyProtocol.SOCKS: _build_singbox_socks_outbound,
     ProxyProtocol.HTTP: _build_singbox_http_outbound,
     ProxyProtocol.SSH: _build_singbox_ssh_outbound,
+    ProxyProtocol.ANYTLS: _build_singbox_anytls_outbound,
 }

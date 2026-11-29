@@ -47,6 +47,8 @@ def parse_link(raw_link, default_name=None):
         return _parse_http(raw_link, default_name)
     if raw_link.startswith('ssh://'):
         return _parse_ssh(raw_link, default_name)
+    if raw_link.startswith('anytls://'):
+        return _parse_anytls(raw_link, default_name)
     return None
 
 
@@ -723,6 +725,65 @@ def _parse_ssh(raw_link: str, default_name: str):
     except (ValueError, IndexError) as e:
         log.debug("SSH link parse failed: %s", e)
         return None
+
+
+def _parse_anytls(raw_link: str, default_name: str):
+    """Parse an anytls://[password]@host[:port][?query][#name] link into a Server."""
+    from .server_model import ProxyProtocol, Server
+
+    try:
+        parsed = urlsplit(raw_link)
+        if not parsed.netloc:
+            return None
+        name = unquote(parsed.fragment) if parsed.fragment else default_name
+        name = name or default_name
+
+        host = parsed.hostname or ""
+        try:
+            port = parsed.port if parsed.port is not None else 443
+        except ValueError:
+            return None
+        if not host or not (1 <= port <= 65535):
+            return None
+
+        password = ""
+        if parsed.username is not None:
+            password = unquote(parsed.username)
+            if parsed.password is not None:
+                password = f"{password}:{unquote(parsed.password)}"
+
+        params = parse_qs(parsed.query)
+        sni = params.get("sni", [""])[0] or params.get("server_name", [""])[0]
+        insecure = (
+            params.get("insecure", ["0"])[0].lower() in ("1", "true", "yes")
+            or params.get("allowInsecure", ["0"])[0].lower() in ("1", "true", "yes")
+        )
+        fp = params.get("fp", [""])[0] or params.get("fingerprint", [""])[0] or "chrome"
+        alpn_raw = params.get("alpn", [""])[0]
+        alpn = [p.strip() for p in alpn_raw.split(",") if p.strip()] if alpn_raw else []
+
+        is_priv = is_private_host(host)
+        if is_priv:
+            log.warning("AnyTLS link points to private/reserved IP: %s", host)
+
+        return Server(
+            key=raw_link,
+            name=name,
+            host=host,
+            port=port,
+            protocol=ProxyProtocol.ANYTLS,
+            password=password,
+            security="tls",
+            server_name=sni,
+            fingerprint=fp,
+            alpn=alpn,
+            insecure=insecure,
+            is_private=is_priv,
+        )
+    except (ValueError, IndexError) as e:
+        log.debug("AnyTLS link parse failed: %s", e)
+        return None
+
 
 
 

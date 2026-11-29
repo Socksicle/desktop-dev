@@ -149,6 +149,12 @@ def build_badge_texts(server) -> Tuple[str, str]:
             exp.append(f"TCP:{port}")
         return "SSH", " · ".join(exp)
 
+    if proto_val == "anytls":
+        exp = ["ANYTLS", "TLS"]
+        if port:
+            exp.append(f"TCP:{port}")
+        return "ANYTLS", " · ".join(exp)
+
     # Shadowsocks: always TCP; distinguishing modules are the SIP003 plugin
     # and the cipher method (canonical lowercase, as it appears in links).
     plugin_raw = (getattr(server, "plugin", "") or "").strip()

@@ -24,6 +24,7 @@ _PROTOCOL_HINTS = {
     "http-proxy://": "HTTP",
     "https-proxy://": "HTTPS",
     "ssh://": "SSH",
+    "anytls://": "AnyTLS",
     "tws3://": "add.type_twinsock",
     "https://": "add.type_subscription",
     "http://": "add.type_subscription",

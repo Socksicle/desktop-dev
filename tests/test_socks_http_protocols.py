@@ -178,3 +178,47 @@ def test_ssh_link_parsing_roundtrip_and_singbox_outbound():
     }
 
     assert Server.from_link("ssh://203.0.113.20:99999#Bad") is None
+
+
+def test_anytls_link_parsing_roundtrip_and_singbox_outbound():
+    srv = Server.from_link(
+        "anytls://secretpass@203.0.113.30:8443/?sni=cdn.example.com&insecure=1&fp=firefox&alpn=h2,http/1.1#AnyTLS-Node"
+    )
+    assert srv is not None
+    assert srv.protocol == ProxyProtocol.ANYTLS
+    assert srv.password == "secretpass"
+    assert srv.host == "203.0.113.30"
+    assert srv.port == 8443
+    assert srv.server_name == "cdn.example.com"
+    assert srv.insecure is True
+    assert srv.fingerprint == "firefox"
+    assert srv.alpn == ["h2", "http/1.1"]
+    assert srv.name == "AnyTLS-Node"
+    assert srv.display_protocol == "ANYTLS"
+    assert build_badge_texts(srv) == ("ANYTLS", "ANYTLS · TLS · TCP:8443")
+
+    restored = Server.from_dict(srv.to_dict())
+    assert restored.protocol == ProxyProtocol.ANYTLS
+    assert restored.password == "secretpass"
+    assert restored.server_name == "cdn.example.com"
+    assert restored.alpn == ["h2", "http/1.1"]
+
+    cfg = singbox_generate(srv, 1080)
+    proxy_out = next(o for o in cfg["outbounds"] if o["tag"] == "proxy")
+    assert proxy_out == {
+        "type": "anytls",
+        "tag": "proxy",
+        "server": "203.0.113.30",
+        "server_port": 8443,
+        "password": "secretpass",
+        "domain_resolver": "local-dns",
+        "tls": {
+            "enabled": True,
+            "server_name": "cdn.example.com",
+            "utls": {"enabled": True, "fingerprint": "firefox"},
+            "alpn": ["h2", "http/1.1"],
+            "insecure": True,
+        },
+    }
+
+    assert Server.from_link("anytls://203.0.113.30:99999#Bad") is None

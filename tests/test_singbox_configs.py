@@ -298,6 +298,34 @@ class SingBoxSSConfigTest(unittest.TestCase):
         self.assertEqual(config["outbounds"][0]["type"], "shadowsocks")
         config_path.unlink(missing_ok=True)
 
+    def test_ss_sip003_plugins_and_rejection(self):
+        from utils.server_model import Server
+        # simple-obfs alias + .exe path normalization
+        srv_obfs = Server.from_link(
+            "ss://YWVzLTI1Ni1nY206cGFzcw@203.0.113.40:8388/?plugin=simple-obfs%3Bobfs%3Dhttp%3Bobfs-host%3Dexample.com#Obfs"
+        )
+        cfg1 = _generate_config(srv_obfs, 1080)
+        ob1 = cfg1["outbounds"][0]
+        self.assertEqual(ob1["plugin"], "obfs-local")
+        self.assertEqual(ob1["plugin_opts"], "obfs=http;obfs-host=example.com")
+
+        # v2ray-plugin
+        srv_v2 = Server.from_link(
+            "ss://YWVzLTEyOC1nY206cGFzcw@203.0.113.41:443/?plugin=v2ray-plugin%3Btls%3Bhost%3Dcdn.example.com%3Bpath%3D%2Fws#V2"
+        )
+        cfg2 = _generate_config(srv_v2, 1080)
+        ob2 = cfg2["outbounds"][0]
+        self.assertEqual(ob2["plugin"], "v2ray-plugin")
+        self.assertEqual(ob2["plugin_opts"], "tls;host=cdn.example.com;path=/ws")
+
+        # Unsupported plugin raises clearly
+        srv_bad = _FakeServer(
+            protocol=ProxyProtocol.SHADOWSOCKS, host="203.0.113.42", port=8388,
+            method="aes-256-gcm", password="pass", plugin="kcptun", plugin_opts="mode=fast",
+        )
+        with self.assertRaises(ValueError):
+            _generate_config(srv_bad, 1080)
+
 
 class SingBoxTransportTest(unittest.TestCase):
 

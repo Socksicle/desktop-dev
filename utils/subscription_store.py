@@ -120,7 +120,7 @@ _SUBSCRIPTION_LINK_SCHEMES = (
     "ss://", "vless://", "vmess://", "hysteria2://", "hy2://",
     "trojan://", "trojan-go://", "tuic://",
     "socks://", "socks5://", "socks4://", "socks4a://",
-    "http-proxy://", "https-proxy://", "ssh://",
+    "http-proxy://", "https-proxy://", "ssh://", "anytls://",
     "tws3://",
 )
 
