@@ -1119,7 +1119,11 @@ class RoundedWindow(QWidget):
         attempted_urls = []
 
         for single_link in links_to_import:
-            if single_link.startswith("http://") or single_link.startswith("https://"):
+            is_http_sub = (
+                (single_link.startswith("http://") or single_link.startswith("https://"))
+                and urlparse(single_link).username is None
+            )
+            if is_http_sub:
                 attempted_urls.append(single_link)
                 name = urlparse(single_link).hostname or urlparse(single_link).netloc or tr("sub.default_name")
                 try:
