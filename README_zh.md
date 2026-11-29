@@ -161,7 +161,6 @@ bin/
 ## 已知问题
 
 - **TUN 模式：** 运行情况取决于操作系统防火墙、路由规则及其他 VPN 软件。在连接异常中断后，请务必在确认网络受保护前检查系统网络状态。
-- **Shadowsocks：** SIP003 插件支持通过 `sing-box` 使用 `obfs-local`（`simple-obfs`）和 `v2ray-plugin`；不支持其他 SIP003 插件。
 - **VLESS XHTTP：** 需要 Xray 内核支持。
 - **macOS：** 暂不支持。
 

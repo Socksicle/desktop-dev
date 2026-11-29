@@ -160,7 +160,6 @@ Settings, server profiles, and subscription data are stored locally. Some creden
 ## Known Issues
 
 - **TUN:** Behavior depends on OS firewall, routing, and other VPN software. After an interrupted session, verify your network state before assuming protection is active.
-- **Shadowsocks:** SIP003 plugins support `obfs-local` (`simple-obfs`) and `v2ray-plugin` via `sing-box`; other SIP003 plugins are not supported.
 - **VLESS XHTTP:** Requires the Xray core.
 - **macOS:** Not supported.
 
