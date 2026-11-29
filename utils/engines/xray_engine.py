@@ -243,11 +243,59 @@ def _build_xray_trojan_outbound(server) -> dict:
     }
 
 
+def _build_xray_proxy_server_entry(server) -> dict:
+    entry: dict = {
+        "address": server.host,
+        "port": int(server.port),
+    }
+    user = getattr(server, "username", "") or ""
+    pwd = getattr(server, "password", "") or ""
+    if user or pwd:
+        entry["users"] = [{"user": user, "pass": pwd}]
+    return entry
+
+
+def _build_xray_socks_outbound(server) -> dict:
+    """Generate outbound dict for a SOCKS proxy server."""
+    return {
+        "tag": "proxy",
+        "protocol": "socks",
+        "settings": {"servers": [_build_xray_proxy_server_entry(server)]},
+        "streamSettings": {"network": "tcp"},
+    }
+
+
+def _build_xray_http_outbound(server) -> dict:
+    """Generate outbound dict for an HTTP/HTTPS proxy server."""
+    outbound: dict = {
+        "tag": "proxy",
+        "protocol": "http",
+        "settings": {"servers": [_build_xray_proxy_server_entry(server)]},
+    }
+    if (getattr(server, "security", "none") or "none").lower() == "tls":
+        tls_settings: dict = {}
+        sni = getattr(server, "server_name", "") or server.host
+        if sni:
+            tls_settings["serverName"] = sni
+        if getattr(server, "insecure", False):
+            tls_settings["allowInsecure"] = True
+        outbound["streamSettings"] = {
+            "network": "tcp",
+            "security": "tls",
+            "tlsSettings": tls_settings,
+        }
+    else:
+        outbound["streamSettings"] = {"network": "tcp"}
+    return outbound
+
+
 _XRAY_OUTBOUND_BUILDERS = {
     ProxyProtocol.SHADOWSOCKS: _build_xray_ss_outbound,
     ProxyProtocol.VLESS: _build_xray_vless_outbound,
     ProxyProtocol.VMESS: _build_xray_vmess_outbound,
     ProxyProtocol.TROJAN: _build_xray_trojan_outbound,
+    ProxyProtocol.SOCKS: _build_xray_socks_outbound,
+    ProxyProtocol.HTTP: _build_xray_http_outbound,
 }
 
 

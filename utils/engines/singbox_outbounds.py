@@ -320,6 +320,83 @@ def _build_singbox_tuic_outbound(server) -> dict:
     return outbound
 
 
+def _build_singbox_socks_outbound(server) -> dict:
+    ver = (getattr(server, "method", "5") or "5").lower()
+    if ver not in ("4", "4a", "5"):
+        ver = "5"
+    outbound: dict = {
+        "type": "socks",
+        "tag": "proxy",
+        "server": server.host,
+        "server_port": int(server.port),
+        "version": ver,
+    }
+    user = getattr(server, "username", "") or ""
+    pwd = getattr(server, "password", "") or ""
+    if user:
+        outbound["username"] = user
+    if pwd:
+        outbound["password"] = pwd
+    if bool(getattr(server, "udp_over_tcp", False)):
+        outbound["udp_over_tcp"] = True
+    return outbound
+
+
+def _build_singbox_http_outbound(server) -> dict:
+    outbound: dict = {
+        "type": "http",
+        "tag": "proxy",
+        "server": server.host,
+        "server_port": int(server.port),
+    }
+    user = getattr(server, "username", "") or ""
+    pwd = getattr(server, "password", "") or ""
+    if user:
+        outbound["username"] = user
+    if pwd:
+        outbound["password"] = pwd
+    path = (getattr(server, "path", "") or "").strip()
+    if path:
+        outbound["path"] = path
+    if (getattr(server, "security", "none") or "none").lower() == "tls":
+        tls: dict = {"enabled": True}
+        sni = _server_name(server)
+        if sni:
+            tls["server_name"] = sni
+        if _tls_insecure(server):
+            tls["insecure"] = True
+        outbound["tls"] = tls
+    return outbound
+
+
+def _build_singbox_ssh_outbound(server) -> dict:
+    outbound: dict = {
+        "type": "ssh",
+        "tag": "proxy",
+        "server": server.host,
+        "server_port": int(server.port),
+    }
+    user = getattr(server, "username", "") or ""
+    if user:
+        outbound["user"] = user
+    pwd = getattr(server, "password", "") or ""
+    if pwd:
+        outbound["password"] = pwd
+    pk = getattr(server, "private_key", "") or ""
+    if pk:
+        outbound["private_key"] = pk
+    passphrase = getattr(server, "private_key_passphrase", "") or ""
+    if passphrase:
+        outbound["private_key_passphrase"] = passphrase
+    hk = list(getattr(server, "host_key", []) or [])
+    if hk:
+        outbound["host_key"] = hk
+    cv = getattr(server, "client_version", "") or ""
+    if cv:
+        outbound["client_version"] = cv
+    return outbound
+
+
 # Hysteria2 is built separately because of its allow_insecure opt-in.
 _SINGBOX_OUTBOUND_BUILDERS = {
     ProxyProtocol.SHADOWSOCKS: _build_singbox_ss_outbound,
@@ -327,4 +404,7 @@ _SINGBOX_OUTBOUND_BUILDERS = {
     ProxyProtocol.VMESS: _build_singbox_vmess_outbound,
     ProxyProtocol.TROJAN: _build_singbox_trojan_outbound,
     ProxyProtocol.TUIC: _build_singbox_tuic_outbound,
+    ProxyProtocol.SOCKS: _build_singbox_socks_outbound,
+    ProxyProtocol.HTTP: _build_singbox_http_outbound,
+    ProxyProtocol.SSH: _build_singbox_ssh_outbound,
 }
