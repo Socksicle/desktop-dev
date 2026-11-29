@@ -440,6 +440,11 @@ class SingBoxEngine(ProxyEngine):
             mux_max_connections=self.mux_max_connections,
             xray_port=self._xray_port,
             routing_rules=getattr(self, "routing_rules", None),
+            lan_enabled=bool(getattr(self, "lan_enabled", False)),
+            lan_port=getattr(self, "lan_port", 2080),
+            lan_auth_enabled=bool(getattr(self, "lan_auth_enabled", False)),
+            lan_username=getattr(self, "lan_username", ""),
+            lan_password=getattr(self, "lan_password", ""),
         )
 
     def build_args(self, server):

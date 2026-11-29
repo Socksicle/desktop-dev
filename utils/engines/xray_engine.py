@@ -253,7 +253,12 @@ _XRAY_OUTBOUND_BUILDERS = {
 
 def _generate_config(server, local_port, custom_dns=None,
                      routing_rules: list | None = None,
-                     bypass_torrents: bool = False) -> dict:
+                     bypass_torrents: bool = False,
+                     lan_enabled: bool = False,
+                     lan_port: int = 2080,
+                     lan_auth_enabled: bool = False,
+                     lan_username: str = "",
+                     lan_password: str = "") -> dict:
     """Generate xray JSON config for a single proxy server."""
     protocol = getattr(server, 'protocol', ProxyProtocol.SHADOWSOCKS)
     builder = _XRAY_OUTBOUND_BUILDERS.get(protocol)
@@ -288,6 +293,31 @@ def _generate_config(server, local_port, custom_dns=None,
             "rules": [],
         }
     }
+    if lan_enabled:
+        from .base import check_local_port
+        checked_lan_port = check_local_port(lan_port)
+        if checked_lan_port == int(local_port):
+            raise ValueError("LAN port must differ from local port")
+        lan_socks_settings: dict = {"udp": True}
+        if lan_auth_enabled:
+            if not lan_username or not lan_password:
+                raise ValueError("LAN authentication requires both username and password")
+            lan_socks_settings["auth"] = "password"
+            lan_socks_settings["accounts"] = [{"user": lan_username, "pass": lan_password}]
+        else:
+            lan_socks_settings["auth"] = "noauth"
+        cfg["inbounds"].append({
+            "tag": "socks-lan-in",
+            "listen": "0.0.0.0",
+            "port": checked_lan_port,
+            "protocol": "socks",
+            "settings": lan_socks_settings,
+            "sniffing": {
+                "enabled": True,
+                "destOverride": ["http", "tls", "bittorrent"] if bypass_torrents else ["http", "tls"],
+            },
+        })
+
     if custom_dns and custom_dns.strip() and custom_dns.strip().lower() != "default":
         target = custom_dns.strip()
         if target.startswith("https://"):
@@ -340,7 +370,12 @@ class XrayEngine(ProxyEngine):
     def build_config(self, server):
         return _generate_config(server, self.local_port, custom_dns=self.custom_dns,
                                 routing_rules=getattr(self, "routing_rules", None),
-                                bypass_torrents=self.bypass_torrents)
+                                bypass_torrents=self.bypass_torrents,
+                                lan_enabled=bool(getattr(self, "lan_enabled", False)),
+                                lan_port=getattr(self, "lan_port", 2080),
+                                lan_auth_enabled=bool(getattr(self, "lan_auth_enabled", False)),
+                                lan_username=getattr(self, "lan_username", ""),
+                                lan_password=getattr(self, "lan_password", ""))
 
     def build_args(self, server):
         return super().build_args(server, ["run", "-c"], "xray-")

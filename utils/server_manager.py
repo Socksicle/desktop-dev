@@ -11,6 +11,7 @@ from .i18n import tr
 from .server_model import Server
 from .subscription_store import save_subscriptions
 from .engines.base import DEFAULT_LOCAL_PORT
+from .lan_utils import DEFAULT_LAN_PORT
 from .ping import DEFAULT_PING_METHOD
 from . import twinsock
 
@@ -91,13 +92,19 @@ class ServerManager:
                         "notify_killswitch": True,
                         "notify_tray_minimized": True,
                         "auto_update_subs": True, "auto_update_interval": 2.0,
+                        "update_subs_on_startup": True, "ping_on_startup": False,
+                        "sub_request_timeout": 10,
                         "user_agent_key": "socksicle",
                         "fake_hwid": False, "hwid_value": "",
                         "engine": "auto", "ping_method": DEFAULT_PING_METHOD,
                         "tun_mode": False, "theme_preset": "dynamic", "language": "ru",
-                        "bypass_lan": True, "bypass_torrents": False, "selected_server_key": None,
+                        "bypass_lan": True, "bypass_torrents": False, "run_as_admin": False,
+                        "selected_server_key": None,
                         "show_active_server_card": False, "show_ip_card": False,
-                        "show_flags": False}
+                        "show_flags": False,
+                        "lan_enabled": False, "lan_port": DEFAULT_LAN_PORT,
+                        "lan_auth_enabled": False, "lan_username": "",
+                        "lan_password": ""}
 
         return settings
 

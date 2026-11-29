@@ -5,7 +5,7 @@ from PySide6.QtWidgets import (
     QFrame, QComboBox, QSpinBox, QPushButton, QLineEdit, QSizePolicy,
     QColorDialog, QAbstractItemView, QApplication,
 )
-from PySide6.QtCore import Qt, Signal, QPointF, QSize, Property, QPropertyAnimation
+from PySide6.QtCore import Qt, Signal, QPointF, QSize, Property, QPropertyAnimation, QTimer
 from PySide6.QtGui import QPainter, QColor, QBrush, QPen, QPalette, QPainterPath
 
 from .toggle_switch import AnimatedToggleSwitch
@@ -35,6 +35,13 @@ from utils.engines.singbox_config import (
     MUX_MAX_CONNECTIONS_LIMIT,
 )
 from utils.i18n import tr, trn
+from utils.lan_utils import (
+    DEFAULT_LAN_PORT,
+    build_socks5_uri,
+    generate_lan_password,
+    get_primary_lan_ip,
+)
+from utils.platform_utils import is_windows
 from utils.startup_utils import is_autostart_enabled, set_autostart
 from utils import icons
 from utils.window_utils import compositing_available
@@ -616,6 +623,7 @@ class SettingsScreen(QWidget):
         self.lbl_timeout_val = None
         self.edit_ping_url = None
         self.sw_autostart = None
+        self.sw_run_as_admin = None
         self.sw_tray = None
         self._syncing_notif_switches = False
         self.sw_notif_master = None
@@ -628,14 +636,32 @@ class SettingsScreen(QWidget):
         self.sw_notif_tray_minimized = None
         self.notif_types_box = None
         self.sw_auto_update_subs = None
+        self.sw_update_subs_on_startup = None
+        self.sw_ping_on_startup = None
         self.container_update_interval = None
         self.auto_update_interval_combo = None
+        self.sub_stepper_box = None
+        self.btn_sub_timeout_minus = None
+        self.btn_sub_timeout_plus = None
         self.sw_fake_hwid = None
         self.sort_combo = None
         self.lang_combo = None
         self.lbl_lang_hint = None
         self.port_spin = None
         self.btn_logs = None
+        self.sw_lan_enabled = None
+        self.lan_details_box = None
+        self.lbl_lan_addr = None
+        self.btn_lan_copy = None
+        self.btn_lan_qr = None
+        self.lan_port_spin = None
+        self.lbl_lan_port_warn = None
+        self.sw_lan_auth = None
+        self.lan_auth_box = None
+        self.edit_lan_user = None
+        self.edit_lan_pass = None
+        self.btn_lan_toggle_pass = None
+        self.btn_lan_gen = None
         self._setup_ui()
         self.apply_theme(theme)
 
@@ -724,6 +750,15 @@ class SettingsScreen(QWidget):
         self.hub_row_tunnel.clicked.connect(lambda: self.open_section("tunnel", tr("set.hub_tunnel")))
         net_layout.addWidget(self.hub_row_tunnel)
 
+        self.hub_row_lan = HubRow(
+            "sub_hub", tr("set.hub_lan"),
+            tr("lan.status_off"),
+            self.theme, self.group_network,
+            position="middle", role="primary"
+        )
+        self.hub_row_lan.clicked.connect(lambda: self.open_section("lan", tr("set.hub_lan")))
+        net_layout.addWidget(self.hub_row_lan)
+
         self.hub_row_ping = HubRow(
             "hub_ping", tr("set.hub_ping"),
             tr("set.hub_ping_sub"),
@@ -791,6 +826,7 @@ class SettingsScreen(QWidget):
         self.card_connection = self._create_card(tr("set.hub_connection"))
         self.card_routing = self._create_card(tr("set.hub_routing"))
         self.card_tunnel = self._create_card(tr("set.hub_tunnel"))
+        self.card_lan = self._create_card(tr("set.hub_lan"))
         self.card_ping = self._create_card(tr("set.hub_ping"))
         self.card_subs = self._create_card(tr("set.hub_subs"))
         self.card_system = self._create_card(tr("set.hub_system"))
@@ -804,7 +840,7 @@ class SettingsScreen(QWidget):
         for card in [
             self.card_hub, self.card_appearance, self.card_notifications,
             self.card_connection, self.card_routing, self.card_tunnel,
-            self.card_ping, self.card_subs, self.card_system,
+            self.card_lan, self.card_ping, self.card_subs, self.card_system,
         ]:
             self.deck.add_card(card)
 
@@ -1008,7 +1044,7 @@ class SettingsScreen(QWidget):
         self.port_spin.setValue(int(self.settings.get("local_port", 1080)))
         self.port_spin.setFixedWidth(90)
         self.port_spin.setFixedHeight(38)
-        self.port_spin.valueChanged.connect(lambda v: self._emit_setting("local_port", v))
+        self.port_spin.valueChanged.connect(lambda v: (self._emit_setting("local_port", v), self._refresh_lan_preview()))
         port_row.addWidget(self.port_spin)
         conn_layout.addLayout(port_row)
 
@@ -1147,6 +1183,224 @@ class SettingsScreen(QWidget):
         if val:
             self._emit_setting("mux_protocol", val)
 
+    def _build_lan(self):
+        lan_layout = QVBoxLayout(self.card_lan)
+        lan_layout.setContentsMargins(16, 16, 16, 16)
+        lan_layout.setSpacing(14)
+
+        self.sw_lan_enabled = self._add_toggle_row(
+            lan_layout,
+            tr("lan.enable_title"),
+            tr("lan.enable_sub"),
+            bool(self.settings.get("lan_enabled", False)),
+        )
+        self.sw_lan_enabled.toggled.connect(self._on_lan_toggled)
+
+        self.lan_details_box = QWidget()
+        self.lan_details_box.setObjectName("lanDetailsBox")
+        self.lan_details_box.setStyleSheet("#lanDetailsBox { background: transparent; border: none; }")
+        details_lay = QVBoxLayout(self.lan_details_box)
+        details_lay.setContentsMargins(0, 0, 0, 0)
+        details_lay.setSpacing(14)
+
+        addr_card = QFrame()
+        addr_card.setObjectName("lanAddrBox")
+        addr_lay = QVBoxLayout(addr_card)
+        addr_lay.setContentsMargins(14, 12, 14, 12)
+        addr_lay.setSpacing(10)
+
+        addr_text_col = QVBoxLayout()
+        addr_text_col.setSpacing(4)
+        addr_caption = QLabel(tr("lan.addr_label"))
+        addr_caption.setStyleSheet("font-size: 11px; color: #938F99; background: transparent; border: none;")
+        self.lbl_lan_addr = QLabel()
+        self.lbl_lan_addr.setMinimumHeight(26)
+        self.lbl_lan_addr.setStyleSheet(
+            "font-size: 16px; font-weight: bold; padding: 2px 0px; background: transparent; border: none;"
+        )
+        self.lbl_lan_addr.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        addr_text_col.addWidget(addr_caption)
+        addr_text_col.addWidget(self.lbl_lan_addr)
+        addr_lay.addLayout(addr_text_col)
+
+        addr_btn_row = QHBoxLayout()
+        addr_btn_row.setSpacing(8)
+
+        self.btn_lan_copy = QPushButton(tr("lan.copy_addr"))
+        self.btn_lan_copy.setCursor(Qt.PointingHandCursor)
+        self.btn_lan_copy.setFixedHeight(36)
+        self.btn_lan_copy.clicked.connect(self._copy_lan_address)
+        addr_btn_row.addWidget(self.btn_lan_copy, 1)
+
+        self.btn_lan_qr = QPushButton(tr("lan.show_qr"))
+        self.btn_lan_qr.setCursor(Qt.PointingHandCursor)
+        self.btn_lan_qr.setFixedHeight(36)
+        self.btn_lan_qr.clicked.connect(self._show_lan_qr)
+        addr_btn_row.addWidget(self.btn_lan_qr, 1)
+
+        addr_lay.addLayout(addr_btn_row)
+        details_lay.addWidget(addr_card)
+
+        port_row = QHBoxLayout()
+        port_row.setSpacing(12)
+        port_lbl_box = QVBoxLayout()
+        port_lbl_box.setSpacing(2)
+        port_title = QLabel(tr("lan.port_title"))
+        port_title.setStyleSheet("font-size: 13.5px; font-weight: bold; background: transparent;")
+        port_desc = QLabel(tr("lan.port_sub"))
+        port_desc.setStyleSheet("font-size: 11px; color: #938F99; background: transparent;")
+        port_desc.setWordWrap(True)
+        port_lbl_box.addWidget(port_title)
+        port_lbl_box.addWidget(port_desc)
+        port_row.addLayout(port_lbl_box, 1)
+
+        self.lan_port_spin = QSpinBox()
+        self.lan_port_spin.setRange(1024, 65535)
+        self.lan_port_spin.setValue(int(self.settings.get("lan_port", DEFAULT_LAN_PORT)))
+        self.lan_port_spin.setFixedWidth(90)
+        self.lan_port_spin.setFixedHeight(38)
+        self.lan_port_spin.valueChanged.connect(self._on_lan_port_changed)
+        port_row.addWidget(self.lan_port_spin)
+        details_lay.addLayout(port_row)
+
+        self.lbl_lan_port_warn = QLabel(tr("lan.port_conflict"))
+        self.lbl_lan_port_warn.setStyleSheet("font-size: 11px; color: #F2B8B5; background: transparent;")
+        self.lbl_lan_port_warn.setWordWrap(True)
+        details_lay.addWidget(self.lbl_lan_port_warn)
+
+        self.sw_lan_auth = self._add_toggle_row(
+            details_lay,
+            tr("lan.auth_title"),
+            tr("lan.auth_sub"),
+            bool(self.settings.get("lan_auth_enabled", False)),
+        )
+        self.sw_lan_auth.toggled.connect(self._on_lan_auth_toggled)
+
+        self.lan_auth_box = QWidget()
+        self.lan_auth_box.setObjectName("lanAuthBox")
+        self.lan_auth_box.setStyleSheet("#lanAuthBox { background: transparent; border: none; }")
+        auth_lay = QVBoxLayout(self.lan_auth_box)
+        auth_lay.setContentsMargins(0, 0, 0, 0)
+        auth_lay.setSpacing(10)
+
+        self.edit_lan_user = QLineEdit()
+        self.edit_lan_user.setPlaceholderText(tr("lan.user_ph"))
+        self._apply_placeholder_color(self.edit_lan_user)
+        self.edit_lan_user.setFixedHeight(40)
+        self.edit_lan_user.setText(str(self.settings.get("lan_username", "") or ""))
+        self.edit_lan_user.textChanged.connect(lambda txt: self._emit_setting("lan_username", txt.strip()))
+        auth_lay.addWidget(self.edit_lan_user)
+
+        pass_row = QHBoxLayout()
+        pass_row.setSpacing(8)
+        self.edit_lan_pass = QLineEdit()
+        self.edit_lan_pass.setPlaceholderText(tr("lan.pass_ph"))
+        self._apply_placeholder_color(self.edit_lan_pass)
+        self.edit_lan_pass.setFixedHeight(40)
+        self.edit_lan_pass.setEchoMode(QLineEdit.Password)
+        self.edit_lan_pass.setText(str(self.settings.get("lan_password", "") or ""))
+        self.edit_lan_pass.textChanged.connect(lambda txt: self._emit_setting("lan_password", txt))
+        pass_row.addWidget(self.edit_lan_pass, 1)
+
+        self.btn_lan_toggle_pass = QPushButton(tr("lan.show_pass"))
+        self.btn_lan_toggle_pass.setCursor(Qt.PointingHandCursor)
+        self.btn_lan_toggle_pass.setFixedHeight(38)
+        self.btn_lan_toggle_pass.clicked.connect(self._toggle_lan_pass_visibility)
+        pass_row.addWidget(self.btn_lan_toggle_pass)
+
+        self.btn_lan_gen = QPushButton(tr("lan.generate"))
+        self.btn_lan_gen.setCursor(Qt.PointingHandCursor)
+        self.btn_lan_gen.setFixedHeight(38)
+        self.btn_lan_gen.clicked.connect(self._generate_lan_creds)
+        pass_row.addWidget(self.btn_lan_gen)
+        auth_lay.addLayout(pass_row)
+
+        self.lan_auth_box.setVisible(bool(self.settings.get("lan_auth_enabled", False)))
+        details_lay.addWidget(self.lan_auth_box)
+
+        hint_lbl = QLabel(tr("lan.hint"))
+        hint_lbl.setStyleSheet("font-size: 11px; color: #938F99; background: transparent;")
+        hint_lbl.setWordWrap(True)
+        details_lay.addWidget(hint_lbl)
+
+        self.lan_details_box.setVisible(bool(self.settings.get("lan_enabled", False)))
+        lan_layout.addWidget(self.lan_details_box)
+        self._refresh_lan_preview()
+
+    def _refresh_lan_preview(self):
+        if self.lbl_lan_addr is None:
+            return
+        ip = get_primary_lan_ip()
+        port = int(self.settings.get("lan_port", DEFAULT_LAN_PORT))
+        local_port = int(self.settings.get("local_port", 1080))
+        if ip:
+            self.lbl_lan_addr.setText(f"{ip}:{port}")
+        else:
+            self.lbl_lan_addr.setText(f"0.0.0.0:{port}")
+        if self.btn_lan_qr is not None:
+            self.btn_lan_qr.setEnabled(ip is not None)
+        if self.lbl_lan_port_warn is not None:
+            self.lbl_lan_port_warn.setVisible(port == local_port)
+
+    def _on_lan_toggled(self, enabled: bool):
+        self.lan_details_box.setVisible(bool(enabled))
+        self._emit_setting("lan_enabled", bool(enabled))
+        self._refresh_lan_preview()
+        if hasattr(self, "deck") and self.deck is not None:
+            self.deck.update_active_card_height(animated=True)
+
+    def _on_lan_port_changed(self, value: int):
+        self._emit_setting("lan_port", int(value))
+        self._refresh_lan_preview()
+        if hasattr(self, "deck") and self.deck is not None:
+            self.deck.update_active_card_height(animated=True)
+
+    def _on_lan_auth_toggled(self, enabled: bool):
+        if enabled:
+            if not self.edit_lan_user.text().strip():
+                self.edit_lan_user.setText("socksicle")
+            if not self.edit_lan_pass.text():
+                self.edit_lan_pass.setText(generate_lan_password())
+        self.lan_auth_box.setVisible(bool(enabled))
+        self._emit_setting("lan_auth_enabled", bool(enabled))
+        if hasattr(self, "deck") and self.deck is not None:
+            self.deck.update_active_card_height(animated=True)
+
+    def _toggle_lan_pass_visibility(self):
+        if self.edit_lan_pass is None:
+            return
+        is_hidden = self.edit_lan_pass.echoMode() == QLineEdit.Password
+        self.edit_lan_pass.setEchoMode(QLineEdit.Normal if is_hidden else QLineEdit.Password)
+        self.btn_lan_toggle_pass.setText(tr("lan.hide_pass") if is_hidden else tr("lan.show_pass"))
+
+    def _generate_lan_creds(self):
+        if self.edit_lan_user is not None and not self.edit_lan_user.text().strip():
+            self.edit_lan_user.setText("socksicle")
+        if self.edit_lan_pass is not None:
+            self.edit_lan_pass.setText(generate_lan_password())
+
+    def _copy_lan_address(self):
+        ip = get_primary_lan_ip() or "0.0.0.0"
+        port = int(self.settings.get("lan_port", DEFAULT_LAN_PORT))
+        cb = QApplication.clipboard()
+        if cb is not None:
+            cb.setText(f"{ip}:{port}")
+        if self.btn_lan_copy is not None:
+            self.btn_lan_copy.setText(tr("lan.copied"))
+            QTimer.singleShot(1500, lambda: self.btn_lan_copy and self.btn_lan_copy.setText(tr("lan.copy_addr")))
+
+    def _show_lan_qr(self):
+        ip = get_primary_lan_ip()
+        if not ip:
+            return
+        port = int(self.settings.get("lan_port", DEFAULT_LAN_PORT))
+        auth_on = bool(self.settings.get("lan_auth_enabled", False))
+        user = str(self.settings.get("lan_username", "") or "") if auth_on else ""
+        pwd = str(self.settings.get("lan_password", "") or "") if auth_on else ""
+        uri = build_socks5_uri(ip, port, username=user, password=pwd)
+        from ui.qr_overlay_dialog import show_lan_qr_dialog
+        show_lan_qr_dialog(uri, f"{ip}:{port}", self.theme, self, auth_enabled=auth_on and bool(user and pwd))
+
     def _build_subs(self):
         subs_layout = QVBoxLayout(self.card_subs)
         subs_layout.setContentsMargins(16, 16, 16, 16)
@@ -1182,6 +1436,57 @@ class SettingsScreen(QWidget):
         self.auto_update_interval_combo.currentIndexChanged.connect(self._on_auto_update_interval_changed)
         subs_layout.addWidget(self.container_update_interval)
         self.container_update_interval.setVisible(bool(self.settings.get("auto_update_subs", True)))
+
+        self.sw_update_subs_on_startup = self._add_toggle_row(
+            subs_layout,
+            tr("set.update_on_startup"),
+            tr("set.update_on_startup_sub"),
+            bool(self.settings.get("update_subs_on_startup", True))
+        )
+        self.sw_update_subs_on_startup.toggled.connect(
+            lambda s: self._emit_setting("update_subs_on_startup", bool(s)))
+
+        self.sw_ping_on_startup = self._add_toggle_row(
+            subs_layout,
+            tr("set.ping_on_startup"),
+            tr("set.ping_on_startup_sub"),
+            bool(self.settings.get("ping_on_startup", False))
+        )
+        self.sw_ping_on_startup.toggled.connect(
+            lambda s: self._emit_setting("ping_on_startup", bool(s)))
+
+        lbl_sub_to = QLabel(tr("set.sub_timeout_label"))
+        lbl_sub_to.setObjectName("subSectionLabel")
+        subs_layout.addWidget(lbl_sub_to)
+
+        self.sub_stepper_box = QFrame()
+        self.sub_stepper_box.setObjectName("stepperBox")
+        self.sub_stepper_box.setFixedHeight(44)
+        sub_sb_lay = QHBoxLayout(self.sub_stepper_box)
+        sub_sb_lay.setContentsMargins(14, 0, 8, 0)
+        sub_sb_lay.setSpacing(6)
+
+        self.lbl_sub_timeout_val = QLabel(tr("set.timeout_sec").format(
+            n=int(self.settings.get("sub_request_timeout", 10))))
+        self.lbl_sub_timeout_val.setStyleSheet("font-size: 13.5px; font-weight: bold; background: transparent; border: none;")
+        sub_sb_lay.addWidget(self.lbl_sub_timeout_val, 1)
+
+        self.btn_sub_timeout_minus = QPushButton()
+        self.btn_sub_timeout_minus.setFixedSize(34, 34)
+        self.btn_sub_timeout_minus.setIconSize(QSize(18, 18))
+        self.btn_sub_timeout_minus.setCursor(Qt.PointingHandCursor)
+        self.btn_sub_timeout_minus.clicked.connect(self._decrease_sub_timeout)
+        sub_sb_lay.addWidget(self.btn_sub_timeout_minus)
+
+        self.btn_sub_timeout_plus = QPushButton()
+        self.btn_sub_timeout_plus.setFixedSize(34, 34)
+        self.btn_sub_timeout_plus.setIconSize(QSize(18, 18))
+        self.btn_sub_timeout_plus.setCursor(Qt.PointingHandCursor)
+        self.btn_sub_timeout_plus.clicked.connect(self._increase_sub_timeout)
+        sub_sb_lay.addWidget(self.btn_sub_timeout_plus)
+        self._update_stepper_icons()
+
+        subs_layout.addWidget(self.sub_stepper_box)
 
         self.sw_fake_hwid = self._add_toggle_row(
             subs_layout,
@@ -1480,6 +1785,16 @@ class SettingsScreen(QWidget):
             is_autostart_enabled()
         )
         self.sw_autostart.toggled.connect(self._on_autostart_toggled)
+
+        if is_windows():
+            self.sw_run_as_admin = self._add_toggle_row(
+                sys_layout,
+                tr("set.run_as_admin"),
+                tr("set.run_as_admin_sub"),
+                bool(self.settings.get("run_as_admin", False))
+            )
+            self.sw_run_as_admin.toggled.connect(
+                lambda s: self._emit_setting("run_as_admin", bool(s)))
 
         self.sw_tray = self._add_toggle_row(
             sys_layout,
@@ -1891,6 +2206,18 @@ class SettingsScreen(QWidget):
         self.lbl_timeout_val.setText(tr("set.timeout_sec").format(n=new_val))
         self._emit_setting("ping_timeout", new_val)
 
+    def _decrease_sub_timeout(self):
+        curr = int(self.settings.get("sub_request_timeout", 10))
+        new_val = max(3, curr - 1)
+        self.lbl_sub_timeout_val.setText(tr("set.timeout_sec").format(n=new_val))
+        self._emit_setting("sub_request_timeout", new_val)
+
+    def _increase_sub_timeout(self):
+        curr = int(self.settings.get("sub_request_timeout", 10))
+        new_val = min(60, curr + 1)
+        self.lbl_sub_timeout_val.setText(tr("set.timeout_sec").format(n=new_val))
+        self._emit_setting("sub_request_timeout", new_val)
+
     def _on_autostart_toggled(self, checked: bool):
         set_autostart(checked)
         self._emit_setting("auto_start", checked)
@@ -1915,6 +2242,17 @@ class SettingsScreen(QWidget):
         port = self.settings.get("local_port", self.settings.get("socks5_port", 1080))
         self.hub_row_connection.set_subtitle(str(port))
         self.hub_row_connection.hide_badge()
+
+        if hasattr(self, "hub_row_lan"):
+            if self.settings.get("lan_enabled", False):
+                lan_ip = get_primary_lan_ip() or "0.0.0.0"
+                lan_port = self.settings.get("lan_port", DEFAULT_LAN_PORT)
+                sub = f"{lan_ip}:{lan_port}"
+                if self.settings.get("lan_auth_enabled", False):
+                    sub = f"{sub} • {tr('lan.auth_badge')}"
+                self.hub_row_lan.set_subtitle(sub)
+            else:
+                self.hub_row_lan.set_subtitle(tr("lan.status_off"))
 
         if hasattr(self, "hub_row_routing"):
             rules = self.settings.get("routing_rules", [])
@@ -1959,6 +2297,8 @@ class SettingsScreen(QWidget):
         for btn, name in (
             (getattr(self, "btn_timeout_minus", None), "remove"),
             (getattr(self, "btn_timeout_plus", None), "add"),
+            (getattr(self, "btn_sub_timeout_minus", None), "remove"),
+            (getattr(self, "btn_sub_timeout_plus", None), "add"),
         ):
             if btn is not None:
                 ic = icons.icon(name, color, 18)
@@ -1994,6 +2334,7 @@ class SettingsScreen(QWidget):
             getattr(self, "card_connection", None),
             getattr(self, "card_routing", None),
             getattr(self, "card_tunnel", None),
+            getattr(self, "card_lan", None),
             getattr(self, "card_ping", None),
             getattr(self, "card_subs", None),
             getattr(self, "card_notifications", None),
@@ -2011,7 +2352,7 @@ class SettingsScreen(QWidget):
         if hasattr(self, "card_hub") and self.card_hub.isVisible():
             for row in [
                 self.hub_row_appearance, self.hub_row_notifications, self.hub_row_connection,
-                self.hub_row_routing, self.hub_row_tunnel, self.hub_row_ping,
+                self.hub_row_routing, self.hub_row_tunnel, self.hub_row_lan, self.hub_row_ping,
                 self.hub_row_subs, self.hub_row_system
             ]:
                 row.apply_theme(theme)
@@ -2039,6 +2380,11 @@ class SettingsScreen(QWidget):
                 border-radius: 20px;
                 border: 1px solid rgba(255, 255, 255, 0.08);
             }}
+            QFrame#lanAddrBox {{
+                background-color: {surface_high};
+                border-radius: 14px;
+                border: 1px solid rgba(255, 255, 255, 0.06);
+            }}
             QLabel {{
                 color: {text_hex};
                 border: none;
@@ -2051,6 +2397,7 @@ class SettingsScreen(QWidget):
             getattr(self, "card_connection", None),
             getattr(self, "card_routing", None),
             getattr(self, "card_tunnel", None),
+            getattr(self, "card_lan", None),
             getattr(self, "card_ping", None),
             getattr(self, "card_subs", None),
             getattr(self, "card_system", None),
@@ -2070,6 +2417,11 @@ class SettingsScreen(QWidget):
                 background-color: {surface_hex};
                 border-radius: 20px;
                 border: 1px solid rgba(255, 255, 255, 0.08);
+            }}
+            QFrame#lanAddrBox {{
+                background-color: {surface_high};
+                border-radius: 14px;
+                border: 1px solid rgba(255, 255, 255, 0.06);
             }}
             QLabel {{
                 color: {text_hex};
@@ -2181,30 +2533,32 @@ class SettingsScreen(QWidget):
         """)
 
         # Stepper box styling (ping section may not be built yet)
-        if self.stepper_box is not None:
-            self.stepper_box.setStyleSheet(f"""
-                QFrame#stepperBox {{
-                    background-color: {surface_high};
-                    border: 1px solid rgba(147, 143, 153, 0.22);
-                    border-radius: 12px;
-                }}
-                QLabel {{
-                    border: none;
-                    background: transparent;
-                }}
-                QPushButton {{
-                    background-color: transparent;
-                    border: none;
-                    color: {accent_hex};
-                    font-size: 18px;
-                    font-weight: bold;
-                    border-radius: 17px;
-                }}
-                QPushButton:hover {{
-                    background-color: rgba(255, 255, 255, 0.08);
-                }}
-            """)
-            self._update_stepper_icons(accent_hex)
+        stepper_qss = f"""
+            QFrame#stepperBox {{
+                background-color: {surface_high};
+                border: 1px solid rgba(147, 143, 153, 0.22);
+                border-radius: 12px;
+            }}
+            QLabel {{
+                border: none;
+                background: transparent;
+            }}
+            QPushButton {{
+                background-color: transparent;
+                border: none;
+                color: {accent_hex};
+                font-size: 18px;
+                font-weight: bold;
+                border-radius: 17px;
+            }}
+            QPushButton:hover {{
+                background-color: rgba(255, 255, 255, 0.08);
+            }}
+        """
+        for box in (self.stepper_box, self.sub_stepper_box):
+            if box is not None:
+                box.setStyleSheet(stepper_qss)
+        self._update_stepper_icons(accent_hex)
 
         if hasattr(self, "btn_logs") and self.btn_logs is not None:
             self._set_logs_icon()
@@ -2220,16 +2574,32 @@ class SettingsScreen(QWidget):
 
         self._update_hub_live_values()
 
-        for row in [self.hub_row_appearance, self.hub_row_notifications, self.hub_row_connection, self.hub_row_routing, self.hub_row_tunnel, self.hub_row_ping, self.hub_row_subs, self.hub_row_system]:
+        for row in [self.hub_row_appearance, self.hub_row_notifications, self.hub_row_connection, self.hub_row_routing, self.hub_row_tunnel, self.hub_row_lan, self.hub_row_ping, self.hub_row_subs, self.hub_row_system]:
             row.apply_theme(theme)
 
         for group in [self.group_ping_methods, self.group_ping_display]:
             if group is not None:
                 group.apply_theme(theme)
 
-        for sw in [self.sw_amoled, self.sw_invert_scroll, self.sw_show_server_card, self.sw_show_ip_card, self.sw_show_flags, self.sw_hy2_insecure, self.sw_bypass_lan, self.sw_bypass_torrents, self.sw_tls_fragment, self.sw_mux, self.sw_autostart, self.sw_tray, self.sw_auto_update_subs, self.sw_fake_hwid, self.sw_notif_master, self.sw_notif_connecting, self.sw_notif_connected, self.sw_notif_disconnected, self.sw_notif_connection_error, self.sw_notif_sub_updated, self.sw_notif_sub_error, self.sw_notif_tray_minimized]:
+        for sw in [self.sw_amoled, self.sw_invert_scroll, self.sw_show_server_card, self.sw_show_ip_card, self.sw_show_flags, self.sw_hy2_insecure, self.sw_bypass_lan, self.sw_bypass_torrents, self.sw_tls_fragment, self.sw_mux, self.sw_lan_enabled, self.sw_lan_auth, self.sw_autostart, self.sw_run_as_admin, self.sw_tray, self.sw_auto_update_subs, self.sw_update_subs_on_startup, self.sw_ping_on_startup, self.sw_fake_hwid, self.sw_notif_master, self.sw_notif_connecting, self.sw_notif_connected, self.sw_notif_disconnected, self.sw_notif_connection_error, self.sw_notif_sub_updated, self.sw_notif_sub_error, self.sw_notif_tray_minimized]:
             if sw is not None:
                 sw.apply_theme(theme)
+
+        for btn in (self.btn_lan_copy, self.btn_lan_toggle_pass, self.btn_lan_gen):
+            if btn is not None:
+                btn.setStyleSheet(theme.get_button_style("outlined"))
+        if self.btn_lan_copy is not None:
+            ic_copy = icons.icon("copy", accent_hex, 16)
+            if ic_copy is not None:
+                self.btn_lan_copy.setIcon(ic_copy)
+                self.btn_lan_copy.setIconSize(QSize(16, 16))
+        if self.btn_lan_gen is not None:
+            ic_gen = icons.icon("refresh", accent_hex, 16)
+            if ic_gen is not None:
+                self.btn_lan_gen.setIcon(ic_gen)
+                self.btn_lan_gen.setIconSize(QSize(16, 16))
+        if self.btn_lan_qr is not None:
+            self.btn_lan_qr.setStyleSheet(theme.get_button_style("tonal"))
 
         for cb in self.findChildren(QComboBox):
             self._style_combobox(cb, theme)

@@ -11,8 +11,10 @@ from typing import Any
 from urllib.parse import urlparse
 
 from .. import linux_tun
+from ..lan_utils import DEFAULT_LAN_PORT
 from ..server_model import ProxyProtocol, server_identity
 from ..i18n import tr
+from .base import check_local_port
 from .singbox_outbounds import (
     _SINGBOX_OUTBOUND_BUILDERS,
     _build_singbox_hysteria2_outbound,
@@ -250,6 +252,11 @@ def _generate_config(
     bypass_lan: bool = True,
     bypass_torrents: bool = False,
     routing_rules: list | None = None,
+    lan_enabled: bool = False,
+    lan_port: int = DEFAULT_LAN_PORT,
+    lan_auth_enabled: bool = False,
+    lan_username: str = "",
+    lan_password: str = "",
 ) -> dict:
     """Generate a sing-box 1.14 JSON config.
 
@@ -432,6 +439,21 @@ def _generate_config(
         "listen": "127.0.0.1",
         "listen_port": int(local_port),
     })
+    if lan_enabled:
+        checked_lan_port = check_local_port(lan_port)
+        if checked_lan_port == int(local_port):
+            raise ValueError("LAN port must differ from local port")
+        lan_inbound: dict[str, Any] = {
+            "type": "mixed",
+            "tag": "lan-in",
+            "listen": "0.0.0.0",
+            "listen_port": checked_lan_port,
+        }
+        if lan_auth_enabled:
+            if not lan_username or not lan_password:
+                raise ValueError("LAN authentication requires both username and password")
+            lan_inbound["users"] = [{"username": lan_username, "password": lan_password}]
+        inbounds.append(lan_inbound)
 
     dns_rules: list[dict] = []
     if routing_rules:

@@ -21,6 +21,7 @@ from .i18n import tr
 from .ping import socks5_proxy_ready, ProxyPingJob, parse_ping_url, DEFAULT_PING_TIMEOUT
 from .engines.engine_manager import get_current_engine
 from .engines.base import DEFAULT_LOCAL_PORT, check_local_port
+from .lan_utils import DEFAULT_LAN_PORT
 from .engines.singbox_config import (
     MUX_DEFAULT_PROTOCOL,
     MUX_MAX_CONNECTIONS_DEFAULT,
@@ -184,6 +185,18 @@ class ConnectionManager(QObject):
                 "mux_protocol", MUX_DEFAULT_PROTOCOL)
             self._engine.mux_max_connections = self._settings.get(
                 "mux_max_connections", MUX_MAX_CONNECTIONS_DEFAULT)
+        if hasattr(self._engine, "lan_enabled"):
+            self._engine.lan_enabled = bool(self._settings.get("lan_enabled", False))
+            raw_lan_port = self._settings.get("lan_port", DEFAULT_LAN_PORT)
+            try:
+                self._engine.lan_port = check_local_port(raw_lan_port)
+            except (TypeError, ValueError, OverflowError):
+                log.warning("Invalid LAN port %r in settings; falling back to %s",
+                            raw_lan_port, DEFAULT_LAN_PORT)
+                self._engine.lan_port = DEFAULT_LAN_PORT
+            self._engine.lan_auth_enabled = bool(self._settings.get("lan_auth_enabled", False))
+            self._engine.lan_username = str(self._settings.get("lan_username", "") or "")
+            self._engine.lan_password = str(self._settings.get("lan_password", "") or "")
         self.kill_switch_enabled = False
         engine_val = self._settings.get("engine", "auto")
         if tun_mode:
@@ -236,7 +249,9 @@ class ConnectionManager(QObject):
         # with it and the replacement silently falls back to defaults.
         for attr in ("custom_dns", "hy2_insecure", "tun_mode",
                      "bypass_lan", "bypass_torrents", "tls_fragment", "mux_enabled", "mux_protocol",
-                     "mux_max_connections", "routing_rules"):
+                     "mux_max_connections", "routing_rules",
+                     "lan_enabled", "lan_port", "lan_auth_enabled",
+                     "lan_username", "lan_password"):
             if hasattr(old, attr) and hasattr(engine, attr):
                 setattr(engine, attr, getattr(old, attr))
         if hasattr(self._engine, "set_available_servers") and hasattr(self, "_available_servers"):
