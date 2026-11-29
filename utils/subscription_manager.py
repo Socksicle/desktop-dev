@@ -41,11 +41,21 @@ class SubscriptionManager(QObject):
         self._lock = threading.Lock()
         self._settings = settings or {}
         self.subscriptions = load_subscriptions()
+        from .icons import resolve_group_icon
+        migrated_icons = False
         for sub in self.subscriptions:
             sub['servers'] = [Server.from_dict(s) for s in sub.get('servers', [])]
             if sub.get('allow_insecure'):
                 for s in sub['servers']:
                     s.insecure = True
+            raw_icon = sub.get('icon_emoji')
+            if isinstance(raw_icon, str) and raw_icon.strip():
+                resolved_icon = resolve_group_icon(raw_icon)
+                if raw_icon != resolved_icon:
+                    sub['icon_emoji'] = resolved_icon
+                    migrated_icons = True
+        if migrated_icons:
+            save_subscriptions(self._serialize_unlocked())
 
         self._auto_timer = QTimer(self)
         self._auto_timer.timeout.connect(self._check_auto_update)

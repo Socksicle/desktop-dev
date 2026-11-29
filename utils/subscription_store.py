@@ -354,9 +354,18 @@ def parse_subscription(url, settings=None):
                 hwid_val = get_installation_id(settings)
             headers['X-hwid'] = hwid_val
 
+        raw_timeout = settings.get("sub_request_timeout", 10)
+        if isinstance(raw_timeout, bool):
+            req_timeout = 10.0
+        else:
+            try:
+                req_timeout = max(3.0, min(60.0, float(raw_timeout)))
+            except (TypeError, ValueError):
+                req_timeout = 10.0
+
         req = urllib.request.Request(url, headers=headers)
-        with _open_subscription_request(req, timeout=10) as response:
-            raw_content = _read_limited_body(response).decode('utf-8').strip()
+        with _open_subscription_request(req, timeout=req_timeout) as response:
+            raw_content = _read_limited_body(response, timeout=req_timeout).decode('utf-8').strip()
             content_type = response.headers.get('Content-Type', '')
 
             meta = _extract_metadata(response)

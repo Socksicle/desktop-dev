@@ -249,3 +249,61 @@ def clear_cache() -> None:
     """Drop rendered pixmaps (theme switch, tests)."""
     _pixmap_cache.clear()
     _app_icon_cache.clear()
+
+
+SUB_ICON_NAMES: tuple[str, ...] = (
+    "sub_public",
+    "sub_bolt",
+    "sub_rocket_launch",
+    "sub_shield",
+    "sub_cloud",
+    "sub_dns",
+    "sub_lock",
+    "sub_star",
+    "sub_explore",
+    "sub_diamond",
+    "sub_satellite_alt",
+    "sub_vpn_key",
+    "sub_hub",
+    "sub_speed",
+    "sub_language",
+)
+
+_LEGACY_EMOJI_TO_ICON: dict[str, str] = {
+    "🌐": "sub_public",
+    "🌍": "sub_language",
+    "🌎": "sub_language",
+    "🌏": "sub_language",
+    "⚡": "sub_bolt",
+    "🚀": "sub_rocket_launch",
+    "🛸": "sub_rocket_launch",
+    "🛡": "sub_shield",
+    "☁": "sub_cloud",
+    "🖥": "sub_dns",
+    "🔒": "sub_lock",
+    "🕶": "sub_lock",
+    "⭐": "sub_star",
+    "🌟": "sub_star",
+    "💫": "sub_star",
+    "✨": "sub_star",
+    "🧭": "sub_explore",
+    "💎": "sub_diamond",
+    "🔮": "sub_diamond",
+    "🛰": "sub_satellite_alt",
+    "🔑": "sub_vpn_key",
+    "🔥": "sub_hub",
+    "💥": "sub_hub",
+    "🎯": "sub_speed",
+}
+
+
+def resolve_group_icon(raw: str | None, default: str = "sub_public") -> str:
+    """Map a stored subscription/group icon (SVG name or legacy emoji) to an SVG icon name."""
+    if not isinstance(raw, str):
+        return default
+    cleaned = raw.strip().replace("\ufe0f", "")
+    if not cleaned:
+        return default
+    if cleaned in SUB_ICON_NAMES:
+        return cleaned
+    return _LEGACY_EMOJI_TO_ICON.get(cleaned, default)
