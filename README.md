@@ -23,16 +23,14 @@ Socksicle is a desktop proxy client for Windows and Linux with a Material 3 inte
 
 ## Features
 
-- **Protocols:** Shadowsocks, VLESS, VMess, Hysteria 2, Trojan, and TUIC.
+- **Protocols:** Shadowsocks (with SIP003 plugins), VLESS, VMess, Hysteria 2, Trojan, TUIC, AnyTLS, SOCKS5, HTTP/HTTPS, and SSH.
 - **Routing:** Rules by application, domain, and IP/CIDR, plus routing profiles.
 - **Cores:** sing-box and Xray (fully automatic selection: sing-box + transparent Xray bridge).
-- **Modes:** SOCKS5 proxy and system-wide TUN.
+- **Modes:** Local SOCKS5/HTTP proxy, system-wide TUN, and LAN Proxy Gateway (with optional auth & QR code).
 - **Subscriptions:** HTTPS, Base64, and SIP008 import with automatic updates.
 - **Security:** SSRF protection and safe redirects.
 - **Extras:** latency checks, system tray, and light/dark themes.
 
-> For current progress and planned features, see [ROADMAP.md](ROADMAP.md).
->
 > Subscriptions require HTTPS and are protected against unsafe destinations, redirects, oversized responses, and timeouts. See [Security](SECURITY.md) for vulnerability reporting and local-data details.
 
 ## Protocol support
@@ -45,6 +43,10 @@ Socksicle is a desktop proxy client for Windows and Linux with a Material 3 inte
 | Hysteria 2 | Tested |
 | Trojan | Not tested |
 | TUIC | Not tested |
+| AnyTLS | Not tested |
+| SOCKS (4/4a/5) | Not tested |
+| HTTP / HTTPS | Not tested |
+| SSH | Not tested |
 
 ## Download and Install
 
@@ -158,7 +160,7 @@ Settings, server profiles, and subscription data are stored locally. Some creden
 ## Known Issues
 
 - **TUN:** Behavior depends on OS firewall, routing, and other VPN software. After an interrupted session, verify your network state before assuming protection is active.
-- **Shadowsocks:** SIP003 plugin fields are parsed but not passed to the proxy cores.
+- **Shadowsocks:** SIP003 plugins support `obfs-local` (`simple-obfs`) and `v2ray-plugin` via `sing-box`; other SIP003 plugins are not supported.
 - **VLESS XHTTP:** Requires the Xray core.
 - **macOS:** Not supported.
 
@@ -166,7 +168,6 @@ Settings, server profiles, and subscription data are stored locally. Some creden
 
 - **Issues:** [Report bugs or request features](https://github.com/Socksicle/desktop/issues).
 - **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and contribution guidelines.
-- **Roadmap:** See [ROADMAP.md](ROADMAP.md) for planned features and development progress.
 - **Security:** Report vulnerabilities privately via [SECURITY.md](SECURITY.md).
 - **Community:** [Telegram](https://t.me/iwtsddev).
 
