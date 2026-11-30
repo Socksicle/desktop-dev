@@ -598,4 +598,56 @@ def test_slide_deck_layout_request_does_not_loop(qapp):
     assert calls <= 2
 
 
+def test_slide_deck_pixmap_transition_lifecycle(qapp):
+    from PySide6.QtWidgets import QFrame, QLabel, QVBoxLayout, QWidget
+    from ui.slide_container import SlideDeck
+
+    parent = QWidget()
+    parent.resize(440, 800)
+    deck = SlideDeck(parent)
+    deck.setFixedWidth(408)
+
+    c1 = QFrame(deck)
+    lay1 = QVBoxLayout(c1)
+    lbl1 = QLabel("Card 1", c1)
+    lbl1.setFixedHeight(400)
+    lay1.addWidget(lbl1)
+
+    c2 = QFrame(deck)
+    lay2 = QVBoxLayout(c2)
+    lbl2 = QLabel("Card 2", c2)
+    lbl2.setFixedHeight(200)
+    lay2.addWidget(lbl2)
+
+    deck.add_card(c1)
+    deck.add_card(c2)
+    deck.show_card(c1)
+    parent.show()
+
+    w = deck._card_width()
+    deck._card_a, deck._card_b = c1, c2
+    deck._h_start = deck._get_card_height(c1, w)
+    deck._h_end = deck._get_card_height(c2, w)
+    deck._forward = True
+    c1.setGeometry(0, 0, w, deck._h_start)
+    c2.setGeometry(0, 0, w, deck._h_end)
+    deck._pix_a = c1.grab()
+    deck._pix_b = c2.grab()
+    c1.hide()
+    c2.hide()
+
+    deck.set_slide_progress(0.5)
+    assert deck._xa == -w // 2
+    assert deck._xb == w - w // 2
+    deck.repaint()
+
+    deck._on_finished()
+    assert deck._pix_a is None
+    assert deck._pix_b is None
+    assert deck._active_card is c2
+    assert c2.isVisible() is True
+    assert c1.isHidden() is True
+
+
+
 

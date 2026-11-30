@@ -277,11 +277,12 @@ class M3ScrollArea(QScrollArea):
         y = top + frac * (track_h - pill_h)
         vp = self.viewport().geometry()
         x = vp.left() + vp.width() - _PILL_INSET_X - _PILL_WIDTH
-        self._pill.setGeometry(int(x), int(y), _PILL_WIDTH, int(pill_h))
+        target_rect = (int(x), int(y), _PILL_WIDTH, int(pill_h))
+        g = self._pill.geometry()
+        if (g.x(), g.y(), g.width(), g.height()) != target_rect:
+            self._pill.setGeometry(*target_rect)
         if not self._pill.isVisible():
             self._pill.show()
-        else:
-            self._pill.update()
 
     def _pill_drag_to(self, pill_top_y: float):
         self._stop_wheel_scroll()

@@ -1,8 +1,9 @@
 """Animated horizontal slide container for seamless page transitions."""
 
 from PySide6.QtCore import (
-    Qt, QSize, QPoint, QPropertyAnimation, QParallelAnimationGroup, Signal, Property, QEvent,
+    Qt, QSize, QPoint, QPropertyAnimation, QVariantAnimation, Signal, Property, QEvent,
 )
+from PySide6.QtGui import QPainter, QPixmap
 from PySide6.QtWidgets import QWidget, QSizePolicy, QApplication
 
 from ui.anim_utils import fluid_easing
@@ -18,7 +19,11 @@ class SlideContainer(QWidget):
         self._widgets: list[QWidget] = []
         self._current_idx: int = 0
         self._target_idx: int = -1
-        self._anim_group: QParallelAnimationGroup | None = None
+        self._anim_group: QVariantAnimation | None = None
+        self._pix_curr: QPixmap | None = None
+        self._pix_next: QPixmap | None = None
+        self._x_curr: int = 0
+        self._x_next: int = 0
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
 
     def addWidget(self, widget: QWidget):
@@ -95,19 +100,31 @@ class SlideContainer(QWidget):
             if cw:
                 cw.setGeometry(0, 0, self.width(), self.height())
 
+    def paintEvent(self, event):
+        if self._pix_curr is None and self._pix_next is None:
+            return
+        p = QPainter(self)
+        if self._pix_curr is not None:
+            p.drawPixmap(self._x_curr, 0, self._pix_curr)
+        if self._pix_next is not None:
+            p.drawPixmap(self._x_next, 0, self._pix_next)
+        p.end()
+
     def slide_to_index(self, next_idx: int, animated: bool = True):
         if next_idx < 0 or next_idx >= len(self._widgets):
             return
         if next_idx == self._current_idx and not self._anim_group:
             return
 
-        is_running = bool(self._anim_group and self._anim_group.state() == QParallelAnimationGroup.Running)
+        is_running = bool(self._anim_group and self._anim_group.state() == QVariantAnimation.Running)
         if is_running and next_idx == self._target_idx:
             return
 
         if self._anim_group:
             self._anim_group.stop()
             self._anim_group = None
+            self._pix_curr = None
+            self._pix_next = None
 
         is_fixed_height = (self.minimumHeight() == self.maximumHeight() and self.maximumHeight() < 16777215)
 
@@ -143,21 +160,32 @@ class SlideContainer(QWidget):
             self.setFixedHeight(max(h_curr, h_next))
 
         curr_w.setGeometry(0, 0, w, h_curr)
-        next_w.setGeometry(offset, 0, w, h_next)
-        next_w.show()
-        next_w.raise_()
+        next_w.setGeometry(0, 0, w, h_next)
+        curr_w.ensurePolished()
+        next_w.ensurePolished()
 
-        group = QParallelAnimationGroup(self)
+        self._pix_curr = curr_w.grab()
+        self._pix_next = next_w.grab()
+        curr_w.hide()
+        next_w.hide()
+        self._x_curr = 0
+        self._x_next = offset
 
-        for w_anim, start_pt, end_pt in [(curr_w, QPoint(0, 0), QPoint(-offset, 0)), (next_w, QPoint(offset, 0), QPoint(0, 0))]:
-            anim = QPropertyAnimation(w_anim, b"pos", self)
-            anim.setDuration(220)
-            anim.setEasingCurve(fluid_easing())
-            anim.setStartValue(start_pt)
-            anim.setEndValue(end_pt)
-            group.addAnimation(anim)
+        anim = QVariantAnimation(self)
+        anim.setDuration(220)
+        anim.setEasingCurve(fluid_easing())
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+
+        def _on_val(v):
+            t = float(v)
+            self._x_curr = int(round(-offset * t))
+            self._x_next = int(round(offset * (1.0 - t)))
+            self.update()
 
         def _on_done():
+            self._pix_curr = None
+            self._pix_next = None
             self._current_idx = next_idx
             self._target_idx = -1
             if not is_fixed_height:
@@ -177,9 +205,10 @@ class SlideContainer(QWidget):
                 p.updateGeometry()
             self.currentChanged.emit(next_idx)
 
-        group.finished.connect(_on_done)
-        self._anim_group = group
-        group.start()
+        anim.valueChanged.connect(_on_val)
+        anim.finished.connect(_on_done)
+        self._anim_group = anim
+        anim.start()
 
 
 class SlideDeck(QWidget):
@@ -197,6 +226,10 @@ class SlideDeck(QWidget):
         self._h_start: int = 0
         self._h_end: int = 0
         self._updating_height: bool = False
+        self._pix_a: QPixmap | None = None
+        self._pix_b: QPixmap | None = None
+        self._xa: int = 0
+        self._xb: int = 0
 
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self._anim = QPropertyAnimation(self, b"slide_progress", self)
@@ -251,9 +284,6 @@ class SlideDeck(QWidget):
 
     def set_slide_progress(self, val: float):
         self._prog = float(val)
-        h = int(round(self._h_start + val * (self._h_end - self._h_start)))
-        self.setFixedHeight(h)
-        self.resize(self.width(), h)
         w = self._card_width()
         if self._forward:
             xa = int(round(-val * w))
@@ -261,10 +291,28 @@ class SlideDeck(QWidget):
         else:
             xa = int(round(val * w))
             xb = int(round(-(1.0 - val) * w))
-        if self._card_a:
-            self._card_a.move(xa, 0)
-        if self._card_b:
-            self._card_b.move(xb, 0)
+        if self._pix_a is not None or self._pix_b is not None:
+            self._xa = xa
+            self._xb = xb
+            self.update()
+        else:
+            h = int(round(self._h_start + val * (self._h_end - self._h_start)))
+            if self.height() != h:
+                self.setFixedHeight(h)
+            if self._card_a:
+                self._card_a.move(xa, 0)
+            if self._card_b:
+                self._card_b.move(xb, 0)
+
+    def paintEvent(self, event):
+        if self._pix_a is None and self._pix_b is None:
+            return
+        p = QPainter(self)
+        if self._pix_a is not None:
+            p.drawPixmap(self._xa, 0, self._pix_a)
+        if self._pix_b is not None:
+            p.drawPixmap(self._xb, 0, self._pix_b)
+        p.end()
 
     slide_progress = Property(float, get_slide_progress, set_slide_progress)
 
@@ -335,6 +383,7 @@ class SlideDeck(QWidget):
                 cb()
         if self._height_anim.state() == QPropertyAnimation.Running:
             self._height_anim.stop()
+        self._pix_a, self._pix_b = None, None
         self._card_a, self._card_b, self._active_card = None, None, card
         w = self._card_width()
         card.setFixedWidth(w)
@@ -359,6 +408,7 @@ class SlideDeck(QWidget):
 
         if self._anim.state() == QPropertyAnimation.Running:
             self._anim.stop()
+            self._pix_a, self._pix_b = None, None
             if self._on_done:
                 cb, self._on_done = self._on_done, None
                 cb()
@@ -373,14 +423,21 @@ class SlideDeck(QWidget):
         self._h_end = self._get_card_height(card_b, w)
 
         card_a.setGeometry(0, 0, w, self._h_start)
-        card_a.show()
+        card_b.setGeometry(0, 0, w, self._h_end)
+        card_a.ensurePolished()
+        card_b.ensurePolished()
 
-        start_xb = w if forward else -w
-        card_b.setGeometry(start_xb, 0, w, self._h_end)
-        card_b.show()
-        card_b.raise_()
+        # Blit pre-rendered pixmaps during the 220ms slide so Qt does not
+        # re-layout and repaint dozens of QSS child widgets on every frame.
+        self._pix_a = card_a.grab()
+        self._pix_b = card_b.grab()
+        card_a.hide()
+        card_b.hide()
 
-        self.setFixedHeight(self._h_start)
+        self._xa = 0
+        self._xb = w if forward else -w
+
+        self.setFixedHeight(max(self._h_start, self._h_end))
         self._anim.setStartValue(0.0)
         self._anim.setEndValue(1.0)
         self._anim.start()
@@ -388,6 +445,7 @@ class SlideDeck(QWidget):
     def _on_finished(self):
         w = self._card_width()
         target = self._card_b
+        self._pix_a, self._pix_b = None, None
         if self._card_a:
             self._card_a.hide()
         if target:
