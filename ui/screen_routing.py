@@ -1,26 +1,41 @@
 """Routing Screen: Per-App, Domain, and IP traffic management."""
 
-from PySide6.QtCore import Qt, Signal, Slot, QPropertyAnimation
-from PySide6.QtGui import QColor
+from PySide6.QtCore import Qt, Signal, Slot, QPoint, QSize, QPropertyAnimation, QVariantAnimation
+from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame,
-    QSizePolicy, QGraphicsOpacityEffect
+    QSizePolicy, QGraphicsOpacityEffect, QMenu, QFileDialog,
 )
 
 from ui.add_routing_rule_dialog import AddRoutingRuleDialog
+from ui.anim_utils import fluid_easing
+from ui.chevron_view import ChevronView
 from ui.elided_label import ElidedLabel
+from ui.message_box import MessageBox
+from ui.profile_input_dialog import ProfileInputDialog
+from ui.routing_export_dialog import RoutingExportDialog
 from ui.routing_profile_bar import RoutingProfileBar
-from ui.routing_virtualizer import RoutingVirtualizer
 from ui.segmented_pill_bar import SegmentedPillBar
 from ui.toggle_switch import AnimatedToggleSwitch
-from utils.i18n import tr
+from utils import icons
+from utils.i18n import tr, trn
 from utils.icon_resolver import (
     SquircleIconWidget, FaviconResolver, resolve_process_icon, render_squircle_pixmap
+)
+from utils.routing_profiles import (
+    MAIN_SECTION_NAME,
+    ensure_routing_profiles,
+    get_profile_rules,
+    save_section_rules,
+    rename_routing_profile,
+    delete_routing_profile,
+    export_profile_payload,
+    export_profile_to_file,
 )
 from utils.routing_rules import (
     RoutingRule, RULE_TYPE_APP, RULE_TYPE_DOMAIN, RULE_TYPE_IP,
     ACTION_DIRECT, ACTION_PROXY, ACTION_BLOCK,
-    clean_rule_value, load_routing_rules, save_routing_rules
+    clean_rule_value, load_routing_rules, format_routing_error,
 )
 
 
@@ -198,6 +213,163 @@ class RoutingRuleRow(QFrame):
         )
 
 
+class RoutingSectionHeader(QFrame):
+    """Collapsible section header card for a routing rule group (Main or custom)."""
+
+    collapseToggled = Signal(str)
+    addRuleRequested = Signal(str)
+    renameRequested = Signal(str)
+    exportRequested = Signal(str)
+    deleteRequested = Signal(str)
+
+    def __init__(self, section_name: str, total_count: int, active_count: int,
+                 expanded: bool = True, theme=None, parent=None):
+        super().__init__(parent)
+        self.section_name = section_name
+        self.is_main = section_name == MAIN_SECTION_NAME
+        self.theme = theme
+        self._expanded = expanded
+
+        self.setFixedHeight(52)
+        self.setCursor(Qt.PointingHandCursor)
+
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(12, 8, 10, 8)
+        lay.setSpacing(8)
+
+        self.chevron = ChevronView(20, parent=self)
+        self.chevron.set_angle(0.0 if expanded else -90.0)
+        lay.addWidget(self.chevron, 0, Qt.AlignVCenter)
+        self._chevron_anim = QVariantAnimation(self)
+        self._chevron_anim.setDuration(160)
+        self._chevron_anim.setEasingCurve(fluid_easing())
+        self._chevron_anim.valueChanged.connect(self.chevron.set_angle)
+
+        text_col = QVBoxLayout()
+        text_col.setSpacing(1)
+        self.lbl_name = ElidedLabel(section_name, self)
+        self.lbl_name.setStyleSheet("font-size: 13.5px; font-weight: bold; background: transparent;")
+        text_col.addWidget(self.lbl_name)
+
+        sub_txt = tr("routing.section_sub").format(total=total_count, active=active_count)
+        self.lbl_sub = QLabel(sub_txt, self)
+        self.lbl_sub.setStyleSheet("font-size: 11px; background: transparent;")
+        text_col.addWidget(self.lbl_sub)
+        lay.addLayout(text_col, 1)
+
+        self.btn_add_here = QPushButton(self)
+        self.btn_add_here.setFixedSize(28, 28)
+        self.btn_add_here.setCursor(Qt.PointingHandCursor)
+        self.btn_add_here.setToolTip(tr("routing.add_rule"))
+        self.btn_add_here.clicked.connect(lambda: self.addRuleRequested.emit(self.section_name))
+        lay.addWidget(self.btn_add_here, 0, Qt.AlignVCenter)
+
+        self.btn_more = QPushButton(self)
+        self.btn_more.setFixedSize(28, 28)
+        self.btn_more.setCursor(Qt.PointingHandCursor)
+        self.btn_more.clicked.connect(self._show_menu)
+        lay.addWidget(self.btn_more, 0, Qt.AlignVCenter)
+
+        if theme:
+            self.apply_theme(theme)
+
+    def _show_menu(self):
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WA_TranslucentBackground, True)
+        menu.setWindowFlags(menu.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
+        if not self.is_main:
+            menu.addAction(tr("routing.rename_section"), lambda: self.renameRequested.emit(self.section_name))
+        menu.addAction(tr("routing.export_section"), lambda: self.exportRequested.emit(self.section_name))
+        if not self.is_main:
+            menu.addSeparator()
+            menu.addAction(tr("routing.delete_section"), lambda: self.deleteRequested.emit(self.section_name))
+
+        if self.theme:
+            surf_high = getattr(self.theme, "surface_container_high", "#2B2930")
+            on_surf = getattr(self.theme, "on_surface", "#E6E0E9")
+            pri = getattr(self.theme, "primary", "#D0BCFF")
+            c = QColor(pri)
+            sel_bg = f"rgba({c.red()}, {c.green()}, {c.blue()}, 0.25)"
+            pal = menu.palette()
+            pal.setColor(QPalette.Window, QColor(surf_high))
+            pal.setColor(QPalette.WindowText, QColor(on_surf))
+            menu.setPalette(pal)
+            menu.setStyleSheet(f"""
+                QMenu {{
+                    background-color: {surf_high};
+                    color: {on_surf};
+                    border: 1px solid rgba(255, 255, 255, 0.12);
+                    border-radius: 12px;
+                    padding: 6px;
+                }}
+                QMenu::item {{
+                    background: transparent;
+                    padding: 6px 14px;
+                    border-radius: 6px;
+                    font-size: 12px;
+                    color: {on_surf};
+                }}
+                QMenu::item:selected {{
+                    background-color: {sel_bg};
+                    color: #FFFFFF;
+                }}
+                QMenu::separator {{
+                    height: 1px;
+                    background: rgba(255, 255, 255, 0.08);
+                    margin: 4px 6px;
+                }}
+            """)
+        menu.exec(self.btn_more.mapToGlobal(QPoint(0, self.btn_more.height() + 4)))
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            pos = event.position().toPoint()
+            if not self.btn_add_here.geometry().contains(pos) and not self.btn_more.geometry().contains(pos):
+                self._expanded = not self._expanded
+                self._chevron_anim.stop()
+                self._chevron_anim.setStartValue(-90.0 if self._expanded else 0.0)
+                self._chevron_anim.setEndValue(0.0 if self._expanded else -90.0)
+                self._chevron_anim.start()
+                self.collapseToggled.emit(self.section_name)
+                event.accept()
+                return
+        super().mousePressEvent(event)
+
+    def apply_theme(self, theme):
+        self.theme = theme
+        if not theme:
+            return
+        on_surf = getattr(theme, "on_surface", "#E6E0E9")
+        on_surf_var = getattr(theme, "on_surface_variant", "#938F99")
+        surf_high = getattr(theme, "surface_container_high", "#2B2930")
+        self.setStyleSheet(
+            f"RoutingSectionHeader {{ background-color: {surf_high}; "
+            f"border: 1px solid rgba(255,255,255,0.08); border-radius: 16px; }} "
+            f"RoutingSectionHeader:hover {{ border-color: rgba(255,255,255,0.16); }}"
+        )
+        self.lbl_name.setStyleSheet(f"font-size: 13.5px; font-weight: bold; color: {on_surf}; background: transparent;")
+        self.lbl_sub.setStyleSheet(f"font-size: 11px; color: {on_surf_var}; background: transparent;")
+        btn_css = (
+            f"QPushButton {{ background: rgba(255,255,255,0.06); color: {on_surf}; border: none; "
+            f"border-radius: 14px; font-size: 14px; font-weight: bold; }} "
+            f"QPushButton:hover {{ background: rgba(255,255,255,0.14); }}"
+        )
+        self.btn_add_here.setStyleSheet(btn_css)
+        self.btn_more.setStyleSheet(btn_css)
+        for btn, name, fallback in (
+            (self.btn_add_here, "add", "+"),
+            (self.btn_more, "more_vert", "⋯"),
+        ):
+            ic = icons.icon(name, on_surf, 16)
+            if ic is not None:
+                btn.setIcon(ic)
+                btn.setIconSize(QSize(16, 16))
+                btn.setText("")
+            else:
+                btn.setText(fallback)
+        self.chevron.set_color(on_surf_var)
+
+
 class RoutingScreenView(QWidget):
     """Main view for the Routing section in Settings."""
 
@@ -212,9 +384,15 @@ class RoutingScreenView(QWidget):
             theme = getattr(parent, "theme", None) or M3Theme()
         self.theme = theme
 
+        ensure_routing_profiles(self.settings)
         self._rules: list[RoutingRule] = load_routing_rules(self.settings)
         self._filter_type: str | None = None
+        self._collapsed_sections: set[str] = set()
+        self._target_section: str = MAIN_SECTION_NAME
+        self._section_widgets: list[QWidget] = []
+        self._section_rows: dict[str, list[QWidget]] = {}
 
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
         self._setup_ui()
         self.apply_theme(self.theme)
         self._rebuild_list(animate=False)
@@ -262,18 +440,13 @@ class RoutingScreenView(QWidget):
         filter_row.addStretch(1)
         lay.addLayout(filter_row)
 
-        # 3. Rules container with smooth fade transition
+        # 3. Rules container
         self.rules_container_widget = QWidget(self)
-        self.rules_opacity_effect = QGraphicsOpacityEffect(self.rules_container_widget)
-        self.rules_container_widget.setGraphicsEffect(self.rules_opacity_effect)
+        self.rules_container_widget.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
         self.rules_container = QVBoxLayout(self.rules_container_widget)
         self.rules_container.setContentsMargins(0, 0, 0, 0)
         self.rules_container.setSpacing(8)
-        self.virtualizer = RoutingVirtualizer(self.rules_container_widget, self.rules_container)
         lay.addWidget(self.rules_container_widget)
-
-        self._fade_anim = QPropertyAnimation(self.rules_opacity_effect, b"opacity")
-        self._fade_anim.setDuration(160)
 
         # 4. Empty state (compact, centered)
         self.empty_widget = QWidget(self)
@@ -320,55 +493,118 @@ class RoutingScreenView(QWidget):
             self.profile_bar.apply_theme(theme)
         self.lbl_empty_title.setStyleSheet(f"font-size: 14px; font-weight: bold; color: {on_surf}; background: transparent;")
         self.lbl_empty_sub.setStyleSheet(f"font-size: 12.5px; color: {on_surf_var}; background: transparent; line-height: 1.3;")
-        self.virtualizer.apply_theme(theme)
+        for w in self._section_widgets:
+            if hasattr(w, "apply_theme"):
+                w.apply_theme(theme)
 
     apply_theme_fast = apply_theme
 
     def showEvent(self, event):
         super().showEvent(event)
-        self.virtualizer.ensure_scroll_connected(self._on_scroll)
-
-    def _on_scroll(self):
-        self.virtualizer.update_window()
 
     def _on_filter_tab_changed(self, idx: int):
         type_map = [None, RULE_TYPE_APP, RULE_TYPE_DOMAIN, RULE_TYPE_IP]
         self._filter_type = type_map[idx]
         self._rebuild_list(animate=True)
 
+    def _clear_section_widgets(self):
+        for w in self._section_widgets:
+            self.rules_container.removeWidget(w)
+            w.hide()
+            w.deleteLater()
+        self._section_widgets.clear()
+        self._section_rows.clear()
+
     def _rebuild_list(self, animate: bool = False):
-        filtered = [
-            r for r in self._rules
-            if self._filter_type is None or r.target_type == self._filter_type
-        ]
+        ensure_routing_profiles(self.settings)
+        self._rules = load_routing_rules(self.settings)
+        self._clear_section_widgets()
 
-        self.empty_widget.setVisible(len(filtered) == 0)
-        self.rules_container_widget.setVisible(len(filtered) > 0)
+        sections = list(self.settings["routing_profiles"].keys())
+        has_custom_sections = any(s != MAIN_SECTION_NAME for s in sections)
+        total_filtered = 0
 
-        self.virtualizer.set_rules(
-            filtered,
-            self.theme,
-            self._on_rule_action_changed,
-            self._on_rule_toggled,
-            self._on_rule_deleted,
-        )
+        for sec_name in sections:
+            sec_rules = get_profile_rules(self.settings, sec_name)
+            filtered = [
+                r for r in sec_rules
+                if self._filter_type is None or r.target_type == self._filter_type
+            ]
+            total_filtered += len(filtered)
+            if not filtered and not has_custom_sections and sec_name == MAIN_SECTION_NAME:
+                continue
 
+            expanded = sec_name not in self._collapsed_sections
+            active_cnt = sum(1 for r in sec_rules if r.enabled)
+            header = RoutingSectionHeader(
+                sec_name,
+                total_count=len(sec_rules),
+                active_count=active_cnt,
+                expanded=expanded,
+                theme=self.theme,
+                parent=self.rules_container_widget,
+            )
+            header.collapseToggled.connect(self._on_section_collapse_toggled)
+            header.addRuleRequested.connect(self._open_add_dialog_for_section)
+            header.renameRequested.connect(self._on_section_rename)
+            header.exportRequested.connect(self._on_section_export)
+            header.deleteRequested.connect(self._on_section_delete)
+            self.rules_container.addWidget(header)
+            self._section_widgets.append(header)
+
+            rows_for_sec: list[QWidget] = []
+            for rule in filtered:
+                row = RoutingRuleRow(rule, theme=self.theme, parent=self.rules_container_widget)
+                row.actionChanged.connect(self._on_rule_action_changed)
+                row.toggled.connect(self._on_rule_toggled)
+                row.deleted.connect(self._on_rule_deleted)
+                row.setVisible(expanded)
+                self.rules_container.addWidget(row)
+                self._section_widgets.append(row)
+                rows_for_sec.append(row)
+            self._section_rows[sec_name] = rows_for_sec
+
+        show_empty = (not has_custom_sections) and (total_filtered == 0)
+        self.empty_widget.setVisible(show_empty)
+        self.rules_container_widget.setVisible(not show_empty)
+
+        self.rules_container.invalidate()
+        self.rules_container.activate()
         self.rules_container_widget.updateGeometry()
         self.empty_widget.updateGeometry()
+        if self.layout() is not None:
+            self.layout().invalidate()
+            self.layout().activate()
         self.updateGeometry()
         if self.parentWidget():
             self.parentWidget().updateGeometry()
         self.contentResized.emit()
 
-        if animate and self.isVisible() and len(filtered) > 0:
-            self._fade_anim.stop()
-            self._fade_anim.setStartValue(0.3)
-            self._fade_anim.setEndValue(1.0)
-            self._fade_anim.start()
+    def _on_section_collapse_toggled(self, section_name: str):
+        if section_name in self._collapsed_sections:
+            self._collapsed_sections.discard(section_name)
+            expanded = True
         else:
-            self.rules_opacity_effect.setOpacity(1.0)
+            self._collapsed_sections.add(section_name)
+            expanded = False
+        for row in self._section_rows.get(section_name, []):
+            row.setVisible(expanded)
+        self.rules_container.invalidate()
+        self.rules_container.activate()
+        self.rules_container_widget.updateGeometry()
+        if self.layout() is not None:
+            self.layout().invalidate()
+            self.layout().activate()
+        self.updateGeometry()
+        if self.parentWidget():
+            self.parentWidget().updateGeometry()
+        self.contentResized.emit()
 
     def _open_add_dialog(self):
+        self._open_add_dialog_for_section(MAIN_SECTION_NAME)
+
+    def _open_add_dialog_for_section(self, section_name: str):
+        self._target_section = section_name or MAIN_SECTION_NAME
         from utils.window_utils import find_overlay_target
         target = find_overlay_target(self.window()) or self.window()
         dlg = AddRoutingRuleDialog(parent=target, theme=self.theme)
@@ -376,36 +612,113 @@ class RoutingScreenView(QWidget):
         dlg.show()
 
     def _on_rule_created(self, rule: RoutingRule):
-        self._rules.insert(0, rule)
-        self._save_and_emit()
+        ensure_routing_profiles(self.settings)
+        target = self._target_section if self._target_section in self.settings["routing_profiles"] else MAIN_SECTION_NAME
+        sec_rules = get_profile_rules(self.settings, target)
+        sec_rules.insert(0, rule)
+        save_section_rules(self.settings, target, sec_rules)
+        self._collapsed_sections.discard(target)
+        self._rules = load_routing_rules(self.settings)
+        self.rulesChanged.emit([r.to_dict() for r in self._rules])
         self._rebuild_list(animate=False)
 
     def _on_rule_action_changed(self, rule_id: str, new_action: str):
-        for r in self._rules:
-            if r.id == rule_id:
-                r.action = new_action; break
-        self._save_and_emit()
+        ensure_routing_profiles(self.settings)
+        for sec_name in list(self.settings["routing_profiles"].keys()):
+            sec_rules = get_profile_rules(self.settings, sec_name)
+            changed = False
+            for r in sec_rules:
+                if r.id == rule_id:
+                    r.action = new_action
+                    changed = True
+            if changed:
+                save_section_rules(self.settings, sec_name, sec_rules)
+        self._rules = load_routing_rules(self.settings)
+        self.rulesChanged.emit([r.to_dict() for r in self._rules])
 
     def _on_rule_toggled(self, rule_id: str, enabled: bool):
-        for r in self._rules:
-            if r.id == rule_id:
-                r.enabled = enabled; break
-        self._save_and_emit()
+        ensure_routing_profiles(self.settings)
+        for sec_name in list(self.settings["routing_profiles"].keys()):
+            sec_rules = get_profile_rules(self.settings, sec_name)
+            changed = False
+            for r in sec_rules:
+                if r.id == rule_id:
+                    r.enabled = enabled
+                    changed = True
+            if changed:
+                save_section_rules(self.settings, sec_name, sec_rules)
+        self._rules = load_routing_rules(self.settings)
+        self.rulesChanged.emit([r.to_dict() for r in self._rules])
+        self._rebuild_list(animate=False)
 
     def _on_rule_deleted(self, rule_id: str):
         if not rule_id:
             return
-        self._rules = [r for r in self._rules if r.id != rule_id]
-        self._save_and_emit()
+        ensure_routing_profiles(self.settings)
+        for sec_name in list(self.settings["routing_profiles"].keys()):
+            sec_rules = get_profile_rules(self.settings, sec_name)
+            filtered = [r for r in sec_rules if r.id != rule_id]
+            if len(filtered) != len(sec_rules):
+                save_section_rules(self.settings, sec_name, filtered)
+        self._rules = load_routing_rules(self.settings)
+        self.rulesChanged.emit([r.to_dict() for r in self._rules])
         self._rebuild_list(animate=False)
 
-    def _save_and_emit(self):
-        save_routing_rules(self.settings, self._rules)
-        self.rulesChanged.emit([r.to_dict() for r in self._rules])
-        if hasattr(self, "profile_bar") and self.profile_bar:
-            self.profile_bar.refresh_profiles()
+    def _on_section_rename(self, section_name: str):
+        name, ok = ProfileInputDialog.get_text(
+            self, tr("routing.rename_section"), tr("routing.rename_profile_prompt"),
+            text=section_name, theme=self.theme,
+        )
+        if not ok or not name.strip() or name.strip() == section_name:
+            return
+        try:
+            new_name = rename_routing_profile(self.settings, section_name, name.strip())
+            if section_name in self._collapsed_sections:
+                self._collapsed_sections.discard(section_name)
+                self._collapsed_sections.add(new_name)
+            self._rebuild_list(animate=False)
+        except ValueError as e:
+            MessageBox.warning(self, tr("routing.rename_section"), format_routing_error(e))
 
-    def _on_profile_changed(self, profile_name: str):
+    def _on_section_export(self, section_name: str):
+        if type(QFileDialog.getSaveFileName).__name__ != "builtin_function_or_method":
+            file_str, _ = QFileDialog.getSaveFileName(self, tr("routing.export_section"), f"{section_name}.json", "JSON (*.json)")
+            if not file_str:
+                return
+            try:
+                export_profile_to_file(self.settings, file_str, section_name)
+                MessageBox.success(self, tr("routing.export_btn"), tr("routing.export_success"))
+            except (ValueError, OSError) as e:
+                MessageBox.warning(self, tr("routing.export_btn"), str(e))
+            return
+        try:
+            payload = export_profile_payload(self.settings, section_name)
+            RoutingExportDialog.export_data(
+                self, title=tr("routing.export_section"),
+                default_filename=f"{section_name}.json",
+                payload_dict=payload, theme=self.theme,
+            )
+        except (ValueError, OSError) as e:
+            MessageBox.warning(self, tr("routing.export_btn"), str(e))
+
+    def _on_section_delete(self, section_name: str):
+        res = MessageBox.question(
+            self, tr("routing.delete_section"),
+            tr("routing.delete_section_confirm").format(name=section_name),
+            buttons=MessageBox.Yes | MessageBox.No, default_button=MessageBox.No,
+        )
+        if res != MessageBox.Yes:
+            return
+        try:
+            delete_routing_profile(self.settings, section_name)
+            self._collapsed_sections.discard(section_name)
+            self._rules = load_routing_rules(self.settings)
+            self.rulesChanged.emit([r.to_dict() for r in self._rules])
+            self._rebuild_list(animate=True)
+        except ValueError as e:
+            MessageBox.warning(self, tr("routing.delete_section"), format_routing_error(e))
+
+    def _on_profile_changed(self, _profile_name: str):
         self._rules = load_routing_rules(self.settings)
         self._rebuild_list(animate=True)
         self.rulesChanged.emit([r.to_dict() for r in self._rules])

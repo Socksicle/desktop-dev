@@ -70,8 +70,9 @@ def test_list_and_get_active_profiles():
         },
         "active_routing_profile": "Gaming",
     }
-    assert list_routing_profiles(settings) == ["Default", "Gaming", "Work"]
+    assert list_routing_profiles(settings) == ["Main", "Gaming", "Work"]
     assert get_active_profile_name(settings) == "Gaming"
+    assert [r["value"] for r in settings["routing_rules"]] == ["steam"]
 
 
 def test_get_profile_rules():
@@ -95,24 +96,25 @@ def test_get_profile_rules():
 def test_create_and_clone_routing_profile():
     r1 = RoutingRule("id1", RULE_TYPE_APP, "game.exe", action=ACTION_DIRECT)
     settings = {
-        "routing_profiles": {"Default": [r1.to_dict()]},
-        "active_routing_profile": "Default",
+        "routing_profiles": {"Main": [r1.to_dict()]},
+        "active_routing_profile": "Main",
     }
 
-    # 1. Create empty profile
+    # 1. Create empty section
     name1 = create_routing_profile(settings, "AI / LLM")
     assert name1 == "AI / LLM"
     assert "AI / LLM" in settings["routing_profiles"]
     assert settings["routing_profiles"]["AI / LLM"] == []
 
-    # 2. Clone from Default
-    name2 = create_routing_profile(settings, "Gaming", source_profile="Default")
+    # 2. Clone from Main
+    name2 = create_routing_profile(settings, "Gaming", source_profile="Main")
     assert name2 == "Gaming"
     cloned_rules = settings["routing_profiles"]["Gaming"]
     assert len(cloned_rules) == 1
     assert cloned_rules[0]["value"] == "game.exe"
-    # Verify cloned rule got a new unique ID
     assert cloned_rules[0]["id"] != "id1"
+    # Combined routing_rules includes rules from all sections
+    assert len(settings["routing_rules"]) == 2
 
     # Negatives: empty name, duplicates, invalid source
     with pytest.raises(ValueError):
@@ -128,14 +130,14 @@ def test_create_and_clone_routing_profile():
 def test_switch_routing_profile():
     settings = {
         "routing_profiles": {
-            "Default": [{"id": "1", "target_type": "app", "value": "chrome.exe", "action": "direct"}],
+            "Main": [{"id": "1", "target_type": "app", "value": "chrome.exe", "action": "direct"}],
             "Gaming": [{"id": "2", "target_type": "app", "value": "steam.exe", "action": "direct"}],
         },
-        "active_routing_profile": "Default",
+        "active_routing_profile": "Main",
     }
     switch_routing_profile(settings, "Gaming")
     assert get_active_profile_name(settings) == "Gaming"
-    assert settings["routing_rules"][0]["value"] == "steam.exe"
+    assert [r["value"] for r in settings["routing_rules"]] == ["chrome.exe", "steam.exe"]
 
     # Negatives: non-existent profile, empty name
     with pytest.raises(ValueError):
@@ -146,23 +148,24 @@ def test_switch_routing_profile():
 
 def test_rename_routing_profile():
     settings = {
-        "routing_profiles": {"Default": [], "Gaming": []},
+        "routing_profiles": {"Main": [], "Gaming": []},
         "active_routing_profile": "Gaming",
     }
-    # Rename active profile
     res = rename_routing_profile(settings, "Gaming", "Games")
     assert res == "Games"
-    assert list_routing_profiles(settings) == ["Default", "Games"]
+    assert list_routing_profiles(settings) == ["Main", "Games"]
     assert get_active_profile_name(settings) == "Games"
 
     # Rename to same name is no-op
     assert rename_routing_profile(settings, "Games", "Games") == "Games"
 
-    # Negatives: not found, duplicate, empty name
+    # Negatives: Main cannot be renamed, not found, duplicate, empty name
+    with pytest.raises(ValueError):
+        rename_routing_profile(settings, "Main", "Other")
     with pytest.raises(ValueError):
         rename_routing_profile(settings, "OldGhost", "NewName")
     with pytest.raises(ValueError):
-        rename_routing_profile(settings, "Games", "Default")
+        rename_routing_profile(settings, "Games", "Main")
     with pytest.raises(ValueError):
         rename_routing_profile(settings, "Games", "  ")
 
@@ -170,27 +173,23 @@ def test_rename_routing_profile():
 def test_delete_routing_profile():
     settings = {
         "routing_profiles": {
-            "Default": [{"id": "1", "target_type": "app", "value": "browser.exe"}],
+            "Main": [{"id": "1", "target_type": "app", "value": "browser.exe"}],
             "Gaming": [{"id": "2", "target_type": "app", "value": "game.exe"}],
             "Work": [],
         },
         "active_routing_profile": "Gaming",
     }
-    # Delete active profile: switches active to Default or Work
     new_active = delete_routing_profile(settings, "Gaming")
     assert "Gaming" not in settings["routing_profiles"]
-    assert new_active in ("Default", "Work")
-    assert get_active_profile_name(settings) == new_active
-    assert settings["routing_rules"] == settings["routing_profiles"][new_active]
+    assert new_active == "Main"
+    assert [r["value"] for r in settings["routing_rules"]] == ["browser.exe"]
 
-    # Delete until only one remains
     delete_routing_profile(settings, "Work")
-    assert list_routing_profiles(settings) == ["Default"]
+    assert list_routing_profiles(settings) == ["Main"]
 
-    # Negative: cannot delete the last remaining profile
-    with pytest.raises(ValueError) as exc_info:
-        delete_routing_profile(settings, "Default")
-    assert "last remaining" in str(exc_info.value)
+    # Negative: cannot delete Main
+    with pytest.raises(ValueError):
+        delete_routing_profile(settings, "Main")
 
     # Negative: delete non-existent
     with pytest.raises(ValueError):
@@ -260,7 +259,7 @@ def test_export_and_import_all_profiles_bundle(tmp_path):
     bundle_payload = export_all_profiles_payload(settings)
     assert bundle_payload["schema"] == "socksicle-routing-bundle"
     assert bundle_payload["active_profile"] == "Office"
-    assert "Default" in bundle_payload["profiles"]
+    assert "Main" in bundle_payload["profiles"]
     assert "Office" in bundle_payload["profiles"]
 
     # 2. Import bundle (overwrite mode)
@@ -268,7 +267,7 @@ def test_export_and_import_all_profiles_bundle(tmp_path):
     validated = import_all_profiles_from_file(bundle_path, target_settings, merge=False)
     assert len(validated) == 2
     assert get_active_profile_name(target_settings) == "Office"
-    assert list_routing_profiles(target_settings) == ["Default", "Office"]
+    assert list_routing_profiles(target_settings) == ["Main", "Office"]
 
     # 3. Import bundle (merge mode)
     create_routing_profile(target_settings, "LocalCustom")
@@ -288,23 +287,20 @@ def test_export_and_import_all_profiles_bundle(tmp_path):
 def test_save_and_load_routing_rules_active_profile_sync():
     settings = {
         "routing_profiles": {
-            "Default": [],
+            "Main": [{"id": "m1", "target_type": "app", "value": "browser.exe", "action": "direct"}],
             "Gaming": [],
         },
         "active_routing_profile": "Gaming",
     }
-    # save_routing_rules must update both settings['routing_rules'] and active profile in 'routing_profiles'
     r = RoutingRule("g1", RULE_TYPE_APP, "csgo.exe", action=ACTION_DIRECT)
-    save_routing_rules(settings, [r])
-    assert len(settings["routing_rules"]) == 1
+    save_routing_rules(settings, [r], section_name="Gaming")
     assert len(settings["routing_profiles"]["Gaming"]) == 1
     assert settings["routing_profiles"]["Gaming"][0]["value"] == "csgo.exe"
-    assert settings["routing_profiles"]["Default"] == []
+    # Combined routing_rules includes rules from BOTH Main and Gaming
+    assert [x["value"] for x in settings["routing_rules"]] == ["browser.exe", "csgo.exe"]
 
-    # load_routing_rules loads active profile rules
     loaded = load_routing_rules(settings)
-    assert len(loaded) == 1
-    assert loaded[0].value == "csgo.exe"
+    assert [x.value for x in loaded] == ["browser.exe", "csgo.exe"]
 
 
 def test_format_routing_error():

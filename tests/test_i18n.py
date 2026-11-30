@@ -208,4 +208,30 @@ def test_main_window_renders_english(qapp, monkeypatch, tmp_path):
     win.manual_servers = [manual]
     win._refresh_server_list()
     assert win._build_groups()[0]["title"] == "My servers"
+
+
+def test_live_language_switch_retranslates_all_tabs(qapp, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QLabel
+    from ui.main_window import RoundedWindow
+    import utils.twinsock as tw
+
+    monkeypatch.setattr("utils.server_manager.get_config_dir", lambda: tmp_path)
+    monkeypatch.setattr("utils.subscription_store.get_config_dir", lambda: tmp_path)
+    monkeypatch.setattr("utils.platform_utils.get_config_dir", lambda: tmp_path)
+    tw._reset()
+
+    (tmp_path / "settings.json").write_text('{"language": "ru"}', encoding="utf-8")
+    win = RoundedWindow()
+    win.screen_settings.open_section("appearance", "Оформление", animated=False)
+    assert win.screen_settings.title_label.text() == "Оформление"
+    assert [label for label, _ in win.taskbar.tabs] == ["Главная", "Настройки", "О программе"]
+
+    set_language("en")
+    win._on_setting_value_changed("language", "en")
+
+    assert win.screen_settings.title_label.text() == "Appearance"
+    assert [label for label, _ in win.taskbar.tabs] == ["Home", "Settings", "About"]
+    assert win.taskbar.capsule.search_input.placeholderText() == "Search servers"
+    about_texts = [w.text() for w in win.screen_about.findChildren(QLabel)]
+    assert "Device name" in about_texts and "Core" in about_texts
     assert win.screen_main.status_label.text() == "Disconnected"

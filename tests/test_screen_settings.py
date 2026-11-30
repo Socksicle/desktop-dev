@@ -556,3 +556,46 @@ def test_settings_deck_transitions_and_geometries(qapp):
     assert c2.isHidden() is True
 
 
+def test_slide_deck_layout_request_does_not_loop(qapp):
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QFrame, QLabel, QVBoxLayout, QWidget
+    from ui.slide_container import SlideDeck
+
+    parent = QWidget()
+    parent.resize(440, 800)
+    deck = SlideDeck(parent)
+    deck.setFixedWidth(408)
+
+    card = QFrame(deck)
+    lay = QVBoxLayout(card)
+    lay.setContentsMargins(0, 0, 0, 0)
+    sub = QWidget(card)
+    sub_lay = QVBoxLayout(sub)
+    sub_lay.setContentsMargins(0, 0, 0, 0)
+    lbl = QLabel("Item", sub)
+    lbl.setFixedHeight(120)
+    sub_lay.addWidget(lbl)
+    lay.addWidget(sub)
+
+    deck.add_card(card)
+    deck.show_card(card)
+    parent.show()
+
+    calls = 0
+    orig_update = deck.update_active_card_height
+
+    def counted_update(animated: bool = True):
+        nonlocal calls
+        calls += 1
+        return orig_update(animated=animated)
+
+    deck.update_active_card_height = counted_update
+
+    qapp.postEvent(card, QEvent(QEvent.LayoutRequest))
+    for _ in range(5):
+        qapp.processEvents()
+
+    assert calls <= 2
+
+
+

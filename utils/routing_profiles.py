@@ -11,7 +11,8 @@ from pathlib import Path
 from typing import Any
 import uuid
 
-DEFAULT_PROFILE_NAME = "Default"
+MAIN_SECTION_NAME = "Main"
+DEFAULT_PROFILE_NAME = MAIN_SECTION_NAME
 
 from .routing_rules import (
     RoutingRule,
@@ -21,25 +22,50 @@ from .routing_rules import (
 )
 
 
+def sync_all_routing_rules(settings: dict[str, Any]) -> list[dict[str, Any]]:
+    """Flatten rules from all sections into settings['routing_rules'] so all apply together."""
+    profiles = settings.get("routing_profiles")
+    if not isinstance(profiles, dict):
+        return []
+    combined: list[dict[str, Any]] = []
+    for raw_list in profiles.values():
+        if isinstance(raw_list, list):
+            for item in raw_list:
+                if isinstance(item, RoutingRule):
+                    combined.append(item.to_dict())
+                elif isinstance(item, dict):
+                    combined.append(item)
+    settings["routing_rules"] = combined
+    return combined
+
+
 def ensure_routing_profiles(settings: dict[str, Any]) -> str:
-    """Ensure settings contain valid routing profiles, migrating legacy format if needed."""
+    """Ensure settings contain valid routing sections, migrating legacy/Default if needed."""
     profiles = settings.get("routing_profiles")
     if not isinstance(profiles, dict) or not profiles:
         legacy_rules = settings.get("routing_rules")
         rule_list = list(legacy_rules) if isinstance(legacy_rules, list) else []
-        settings["routing_profiles"] = {DEFAULT_PROFILE_NAME: rule_list}
-        settings["active_routing_profile"] = DEFAULT_PROFILE_NAME
-        settings["routing_rules"] = settings["routing_profiles"][DEFAULT_PROFILE_NAME]
-        return DEFAULT_PROFILE_NAME
+        settings["routing_profiles"] = {MAIN_SECTION_NAME: rule_list}
+        settings["active_routing_profile"] = MAIN_SECTION_NAME
+        sync_all_routing_rules(settings)
+        return MAIN_SECTION_NAME
+
+    if "Default" in profiles and MAIN_SECTION_NAME not in profiles:
+        migrated: dict[str, Any] = {}
+        for k, v in profiles.items():
+            migrated[MAIN_SECTION_NAME if k == "Default" else k] = v
+        profiles = migrated
+        settings["routing_profiles"] = profiles
+
+    if MAIN_SECTION_NAME not in profiles:
+        settings["routing_profiles"] = {MAIN_SECTION_NAME: [], **profiles}
 
     active = settings.get("active_routing_profile")
-    if not isinstance(active, str) or active not in profiles:
-        active = next(iter(profiles.keys()))
-        settings["active_routing_profile"] = active
+    if not isinstance(active, str) or active not in settings["routing_profiles"]:
+        settings["active_routing_profile"] = MAIN_SECTION_NAME
 
-    active_rules = profiles[active]
-    settings["routing_rules"] = list(active_rules) if isinstance(active_rules, list) else []
-    return active
+    sync_all_routing_rules(settings)
+    return settings["active_routing_profile"]
 
 
 def list_routing_profiles(settings: dict[str, Any]) -> list[str]:
@@ -70,6 +96,23 @@ def get_profile_rules(settings: dict[str, Any], profile_name: str | None = None)
     return rules
 
 
+def save_section_rules(
+    settings: dict[str, Any],
+    section_name: str,
+    rules: list[RoutingRule | dict[str, Any]],
+) -> None:
+    """Persist rules for a single section and sync the combined routing_rules list."""
+    ensure_routing_profiles(settings)
+    serialized: list[dict[str, Any]] = []
+    for r in rules:
+        if isinstance(r, RoutingRule):
+            serialized.append(r.to_dict())
+        elif isinstance(r, dict):
+            serialized.append(RoutingRule.from_dict(r).to_dict())
+    settings["routing_profiles"][section_name] = serialized
+    sync_all_routing_rules(settings)
+
+
 def create_routing_profile(
     settings: dict[str, Any],
     name: str,
@@ -97,6 +140,7 @@ def create_routing_profile(
     else:
         settings["routing_profiles"][clean_name] = []
 
+    sync_all_routing_rules(settings)
     return clean_name
 
 
@@ -116,14 +160,15 @@ def switch_routing_profile(settings: dict[str, Any], name: str) -> str:
         raise ValueError(f"Profile '{clean_name}' does not exist")
 
     settings["active_routing_profile"] = clean_name
-    active_rules = settings["routing_profiles"][clean_name]
-    settings["routing_rules"] = list(active_rules) if isinstance(active_rules, list) else []
+    sync_all_routing_rules(settings)
     return clean_name
 
 
 def rename_routing_profile(settings: dict[str, Any], old_name: str, new_name: str) -> str:
-    """Rename an existing profile while preserving order and active selection."""
+    """Rename an existing section while preserving order."""
     ensure_routing_profiles(settings)
+    if old_name == MAIN_SECTION_NAME:
+        raise ValueError("Cannot rename the Main section")
     if old_name not in settings["routing_profiles"]:
         raise ValueError(f"Profile '{old_name}' not found")
 
@@ -149,8 +194,10 @@ def rename_routing_profile(settings: dict[str, Any], old_name: str, new_name: st
 
 
 def delete_routing_profile(settings: dict[str, Any], name: str) -> str:
-    """Delete a profile. Forbids deleting the last remaining profile."""
+    """Delete a custom section. Forbids deleting Main or the last remaining section."""
     ensure_routing_profiles(settings)
+    if name == MAIN_SECTION_NAME:
+        raise ValueError("Cannot delete the Main section")
     if name not in settings["routing_profiles"]:
         raise ValueError(f"Profile '{name}' not found")
 
@@ -160,11 +207,8 @@ def delete_routing_profile(settings: dict[str, Any], name: str) -> str:
     del settings["routing_profiles"][name]
 
     if settings.get("active_routing_profile") == name:
-        new_active = next(iter(settings["routing_profiles"].keys()))
-        settings["active_routing_profile"] = new_active
-        active_rules = settings["routing_profiles"][new_active]
-        settings["routing_rules"] = list(active_rules) if isinstance(active_rules, list) else []
-
+        settings["active_routing_profile"] = MAIN_SECTION_NAME
+    sync_all_routing_rules(settings)
     return settings["active_routing_profile"]
 
 
@@ -229,6 +273,8 @@ def import_profile_payload(
         settings["routing_profiles"][final_name] = [r.to_dict() for r in rules]
         if make_active:
             switch_routing_profile(settings, final_name)
+        else:
+            sync_all_routing_rules(settings)
         return final_name, rules
 
     return clean_name, rules

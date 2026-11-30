@@ -180,17 +180,20 @@ class M3ScrollArea(QScrollArea):
         if self.widgetResizable() and self.horizontalScrollBarPolicy() == Qt.ScrollBarAlwaysOff:
             w = self.widget()
             vp_w = self.viewport().width()
-            if w is not None and vp_w > 0:
-                w.setMaximumWidth(vp_w)
+            if w is not None and vp_w > 0 and (self.isVisible() or vp_w > 100):
+                if w.maximumWidth() != vp_w:
+                    w.setMaximumWidth(vp_w)
+                    w.updateGeometry()
 
     def resizeEvent(self, event):
+        self._clamp_widget_width()
         super().resizeEvent(event)
         self._clamp_widget_width()
         self._sync_pill()
 
     def showEvent(self, event):
-        super().showEvent(event)
         self._clamp_widget_width()
+        super().showEvent(event)
         self._sync_pill()
 
     def wheelEvent(self, event):

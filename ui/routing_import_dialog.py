@@ -301,11 +301,11 @@ class RoutingImportDialog(QWidget):
                 import_profile_payload(raw, settings=self.settings, make_active=True)
             elif isinstance(raw, (dict, list)):
                 from utils.routing_rules import import_routing_payload
+                from utils.routing_profiles import MAIN_SECTION_NAME, ensure_routing_profiles, sync_all_routing_rules
                 rules = import_routing_payload(raw)
-                active = self.settings.get("active_routing_profile", "Default")
-                if "routing_profiles" in self.settings and active in self.settings["routing_profiles"]:
-                    self.settings["routing_profiles"][active] = [r.to_dict() for r in rules]
-                self.settings["routing_rules"] = [r.to_dict() for r in rules]
+                ensure_routing_profiles(self.settings)
+                self.settings["routing_profiles"][MAIN_SECTION_NAME] = [r.to_dict() for r in rules]
+                sync_all_routing_rules(self.settings)
             else:
                 raise ValueError(tr("routing.err_unsupported_format"))
 

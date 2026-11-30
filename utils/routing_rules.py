@@ -124,11 +124,10 @@ def clean_rule_value(target_type: str, value: str) -> str:
 
 
 def load_routing_rules(settings: dict[str, Any]) -> list[RoutingRule]:
-    """Load and deserialize routing rules from settings dict."""
+    """Load and deserialize all routing rules across sections from settings dict."""
     if "routing_profiles" in settings and isinstance(settings["routing_profiles"], dict):
-        active = str(settings.get("active_routing_profile") or "Default")
-        if active in settings["routing_profiles"] and not settings.get("routing_rules"):
-            settings["routing_rules"] = settings["routing_profiles"][active]
+        from .routing_profiles import ensure_routing_profiles
+        ensure_routing_profiles(settings)
     raw = settings.get("routing_rules") or []
     rules = []
     seen_ids: set[str] = set()
@@ -143,7 +142,11 @@ def load_routing_rules(settings: dict[str, Any]) -> list[RoutingRule]:
     return rules
 
 
-def save_routing_rules(settings: dict[str, Any], rules: list[RoutingRule | dict]) -> None:
+def save_routing_rules(
+    settings: dict[str, Any],
+    rules: list[RoutingRule | dict],
+    section_name: str | None = None,
+) -> None:
     """Serialize and save routing rules into settings dict."""
     serialized = []
     for r in rules:
@@ -151,10 +154,13 @@ def save_routing_rules(settings: dict[str, Any], rules: list[RoutingRule | dict]
             serialized.append(r.to_dict())
         elif isinstance(r, dict):
             serialized.append(RoutingRule.from_dict(r).to_dict())
-    settings["routing_rules"] = serialized
     if "routing_profiles" in settings and isinstance(settings["routing_profiles"], dict):
-        active = str(settings.get("active_routing_profile") or "Default")
-        settings["routing_profiles"][active] = serialized
+        from .routing_profiles import MAIN_SECTION_NAME, sync_all_routing_rules
+        target = section_name or MAIN_SECTION_NAME
+        settings["routing_profiles"][target] = serialized
+        sync_all_routing_rules(settings)
+    else:
+        settings["routing_rules"] = serialized
 
 
 def build_singbox_rules(rules: list[RoutingRule | dict], tun_mode: bool = True) -> list[dict[str, Any]]:

@@ -59,24 +59,11 @@ class RoutingProfileBar(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
 
-        self.lbl_profile = QLabel(tr("routing.profiles"), self)
-        self.lbl_profile.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
-        lay.addWidget(self.lbl_profile)
-
-        self.combo_profiles = QComboBox(self)
-        self.combo_profiles.setFixedHeight(28)
-        self.combo_profiles.setMinimumWidth(80)
-        self.combo_profiles.setMaximumWidth(125)
-        self.combo_profiles.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
-        self.combo_profiles.currentIndexChanged.connect(self._on_combo_changed)
-        lay.addWidget(self.combo_profiles)
-
-        self.btn_profile_menu = QPushButton("⋯", self)
-        self.btn_profile_menu.setFixedSize(28, 28)
-        self.btn_profile_menu.setCursor(Qt.PointingHandCursor)
-        self.btn_profile_menu.clicked.connect(self._show_profile_menu)
-        self._setup_menus()
-        lay.addWidget(self.btn_profile_menu)
+        self.btn_new_section = QPushButton(f"+ {tr('routing.new_section_btn')}", self)
+        self.btn_new_section.setFixedHeight(28)
+        self.btn_new_section.setCursor(Qt.PointingHandCursor)
+        self.btn_new_section.clicked.connect(self._action_new_profile)
+        lay.addWidget(self.btn_new_section)
 
         lay.addStretch(1)
 
@@ -89,80 +76,32 @@ class RoutingProfileBar(QWidget):
         self.btn_export = QPushButton(tr("routing.export_btn"), self)
         self.btn_export.setFixedHeight(28)
         self.btn_export.setCursor(Qt.PointingHandCursor)
-        self.btn_export.clicked.connect(self._show_export_menu)
+        self.btn_export.clicked.connect(self._export_all_profiles)
         lay.addWidget(self.btn_export)
-
-    def _setup_menus(self):
-        flags = Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint
-        self.menu_profile = QMenu(self)
-        self.menu_profile.setAttribute(Qt.WA_TranslucentBackground, True)
-        self.menu_profile.setWindowFlags(self.menu_profile.windowFlags() | flags)
-        self.menu_profile.addAction(tr("routing.new_profile"), self._action_new_profile)
-        self.menu_profile.addAction(tr("routing.clone_profile"), self._action_clone_profile)
-        self.menu_profile.addAction(tr("routing.rename_profile"), self._action_rename_profile)
-        self.menu_profile.addSeparator()
-        self.menu_profile.addAction(tr("routing.delete_profile"), self._action_delete_profile)
 
         self.menu_export = QMenu(self)
         self.menu_export.setAttribute(Qt.WA_TranslucentBackground, True)
-        self.menu_export.setWindowFlags(self.menu_export.windowFlags() | flags)
-        self.menu_export.addAction(tr("routing.export_current"), self._export_current_profile)
-        self.menu_export.addAction(tr("routing.export_all"), self._export_all_profiles)
-
-    def _show_profile_menu(self):
-        self.menu_profile.exec(self.btn_profile_menu.mapToGlobal(QPoint(0, self.btn_profile_menu.height() + 4)))
-
-    def _show_export_menu(self):
-        self.menu_export.exec(self.btn_export.mapToGlobal(QPoint(0, self.btn_export.height() + 4)))
+        self.menu_export.setWindowFlags(self.menu_export.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
 
     def refresh_profiles(self):
-        """Reload profile names into combo box from settings."""
-        self._updating_combo = True
-        try:
-            active = ensure_routing_profiles(self.settings)
-            profiles = list_routing_profiles(self.settings)
-            self.combo_profiles.clear()
-            for p in profiles:
-                self.combo_profiles.addItem(p)
-            idx = self.combo_profiles.findText(active)
-            if idx >= 0:
-                self.combo_profiles.setCurrentIndex(idx)
-        finally:
-            self._updating_combo = False
-
-    def _on_combo_changed(self, index: int):
-        if self._updating_combo or index < 0:
-            return
-        name = self.combo_profiles.currentText()
-        if not name:
-            return
-        active = get_active_profile_name(self.settings)
-        if name != active:
-            try:
-                switch_routing_profile(self.settings, name)
-                self.profileChanged.emit(name)
-            except ValueError as e:
-                MessageBox.warning(self, tr("routing.profiles"), str(e))
-                self.refresh_profiles()
+        """Ensure routing sections are initialized in settings."""
+        ensure_routing_profiles(self.settings)
 
     def _action_new_profile(self):
-        name, ok = ProfileInputDialog.get_text(self, tr("routing.new_profile_title"), tr("routing.new_profile_prompt"), theme=self.theme)
+        name, ok = ProfileInputDialog.get_text(
+            self, tr("routing.new_section_title"), tr("routing.new_section_prompt"), theme=self.theme
+        )
         if not ok:
             return
         clean = name.strip()
         if not clean:
-            MessageBox.warning(self, tr("routing.new_profile_title"), tr("routing.empty_name_error"))
+            MessageBox.warning(self, tr("routing.new_section_title"), tr("routing.empty_name_error"))
             return
         try:
             create_routing_profile(self.settings, clean)
-            self.refresh_profiles()
-            idx = self.combo_profiles.findText(clean)
-            if idx >= 0:
-                self.combo_profiles.setCurrentIndex(idx)
-            else:
-                self.profileChanged.emit(clean)
+            self.profileChanged.emit(clean)
         except ValueError as e:
-            MessageBox.warning(self, tr("routing.new_profile_title"), format_routing_error(e))
+            MessageBox.warning(self, tr("routing.new_section_title"), format_routing_error(e))
 
     def _action_clone_profile(self):
         active = get_active_profile_name(self.settings)
@@ -308,35 +247,6 @@ class RoutingProfileBar(QWidget):
         sel_bg = f"rgba({c.red()}, {c.green()}, {c.blue()}, 0.25)"
         hover_bg = c.darker(110).name() if c.lightness() > 128 else c.lighter(115).name()
 
-        self.lbl_profile.setStyleSheet(f"font-size: 11.5px; font-weight: 600; color: {on_surf_var}; background: transparent;")
-
-        self.combo_profiles.setStyleSheet(f"""
-            QComboBox {{
-                background-color: {surf_high};
-                color: {on_surf};
-                border: 1px solid rgba(255, 255, 255, 0.12);
-                border-radius: 8px;
-                padding: 1px 8px;
-                font-size: 11.5px;
-                font-weight: 500;
-            }}
-            QComboBox:hover {{ border-color: {pri}; }}
-            QComboBox::drop-down {{ border: none; width: 18px; }}
-            QComboBox QAbstractItemView {{
-                background-color: {surf_high};
-                color: {on_surf};
-                selection-background-color: {sel_bg};
-                selection-color: #FFFFFF;
-                border: 1px solid rgba(255, 255, 255, 0.12);
-                border-radius: 8px;
-                padding: 4px;
-            }}
-            QComboBox QAbstractItemView::item:selected {{
-                background-color: {sel_bg};
-                color: #FFFFFF;
-            }}
-        """)
-
         btn_css = f"""
             QPushButton {{
                 background-color: {pri};
@@ -353,7 +263,7 @@ class RoutingProfileBar(QWidget):
             }}
             QPushButton::menu-indicator {{ image: none; width: 0px; }}
         """
-        self.btn_profile_menu.setStyleSheet(btn_css + "QPushButton { padding: 0; font-size: 13px; font-weight: bold; }")
+        self.btn_new_section.setStyleSheet(btn_css)
         self.btn_import.setStyleSheet(btn_css)
         self.btn_export.setStyleSheet(btn_css)
 

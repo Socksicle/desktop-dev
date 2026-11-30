@@ -1241,6 +1241,12 @@ class RoundedWindow(QWidget):
             self.header_bar.retranslate_ui()
         if hasattr(self, "screen_main") and self.screen_main:
             self.screen_main.retranslate_ui()
+        if hasattr(self, "screen_settings") and self.screen_settings:
+            self.screen_settings.retranslate_ui()
+        if hasattr(self, "screen_about") and self.screen_about:
+            self.screen_about.retranslate_ui()
+        if hasattr(self, "taskbar") and self.taskbar:
+            self.taskbar.retranslate_ui()
         if hasattr(self, "tray_manager") and self.tray_manager:
             self.tray_manager.retranslate_ui()
         self._refresh_server_list()

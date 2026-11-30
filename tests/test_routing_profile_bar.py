@@ -30,122 +30,42 @@ def _qapp_available(qapp):
 def test_routing_profile_bar_initialization(qapp):
     settings = {
         "routing_profiles": {
-            "Default": [],
+            "Main": [],
             "Gaming": [{"id": "1", "target_type": "app", "value": "steam.exe"}],
             "Work": [],
         },
-        "active_routing_profile": "Gaming",
     }
     bar = RoutingProfileBar(settings, theme=M3Theme())
-    assert bar.combo_profiles.count() == 3
-    assert [bar.combo_profiles.itemText(i) for i in range(3)] == ["Default", "Gaming", "Work"]
-    assert bar.combo_profiles.currentText() == "Gaming"
-
-
-def test_routing_profile_bar_combo_switch(qapp):
-    settings = {
-        "routing_profiles": {"Default": [], "Work": []},
-        "active_routing_profile": "Default",
-    }
-    bar = RoutingProfileBar(settings, theme=M3Theme())
-    signals = []
-    bar.profileChanged.connect(signals.append)
-
-    idx_work = bar.combo_profiles.findText("Work")
-    bar.combo_profiles.setCurrentIndex(idx_work)
-
-    assert get_active_profile_name(settings) == "Work"
-    assert signals == ["Work"]
+    assert bar.btn_new_section is not None
+    assert bar.btn_import is not None
+    assert bar.btn_export is not None
+    assert list_routing_profiles(settings) == ["Main", "Gaming", "Work"]
 
 
 def test_routing_profile_bar_new_profile_action(qapp, monkeypatch):
-    settings = {"routing_profiles": {"Default": []}, "active_routing_profile": "Default"}
+    settings = {"routing_profiles": {"Main": []}}
     bar = RoutingProfileBar(settings, theme=M3Theme())
     signals = []
     bar.profileChanged.connect(signals.append)
 
-    # 1. Successful creation
     monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: ("AI / LLM", True))
     bar._action_new_profile()
     assert "AI / LLM" in list_routing_profiles(settings)
-    assert get_active_profile_name(settings) == "AI / LLM"
-    assert bar.combo_profiles.currentText() == "AI / LLM"
     assert "AI / LLM" in signals
 
-    # 2. Cancelled
     monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: ("Ignored", False))
     bar._action_new_profile()
     assert "Ignored" not in list_routing_profiles(settings)
 
-    # 3. Empty name triggers warning
     warnings = []
     monkeypatch.setattr(MessageBox, "warning", lambda *args: warnings.append(args))
     monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: ("   ", True))
     bar._action_new_profile()
     assert len(warnings) == 1
 
-    # 4. Duplicate name triggers warning
-    monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: ("Default", True))
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: ("Main", True))
     bar._action_new_profile()
     assert len(warnings) == 2
-
-
-def test_routing_profile_bar_clone_profile_action(qapp, monkeypatch):
-    r1 = RoutingRule("1", RULE_TYPE_APP, "game.exe", action=ACTION_DIRECT)
-    settings = {
-        "routing_profiles": {"Default": [r1.to_dict()]},
-        "active_routing_profile": "Default",
-    }
-    bar = RoutingProfileBar(settings, theme=M3Theme())
-
-    monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: ("Default Cloned", True))
-    bar._action_clone_profile()
-
-    assert "Default Cloned" in list_routing_profiles(settings)
-    assert get_active_profile_name(settings) == "Default Cloned"
-    cloned_rules = settings["routing_profiles"]["Default Cloned"]
-    assert len(cloned_rules) == 1
-    assert cloned_rules[0]["value"] == "game.exe"
-    assert cloned_rules[0]["id"] != "1"
-
-
-def test_routing_profile_bar_rename_profile_action(qapp, monkeypatch):
-    settings = {
-        "routing_profiles": {"Default": [], "Gaming": []},
-        "active_routing_profile": "Gaming",
-    }
-    bar = RoutingProfileBar(settings, theme=M3Theme())
-    signals = []
-    bar.profileChanged.connect(signals.append)
-
-    monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: ("Games", True))
-    bar._action_rename_profile()
-
-    assert "Games" in list_routing_profiles(settings)
-    assert "Gaming" not in list_routing_profiles(settings)
-    assert get_active_profile_name(settings) == "Games"
-    assert signals == ["Games"]
-
-
-def test_routing_profile_bar_delete_profile_action(qapp, monkeypatch):
-    settings = {
-        "routing_profiles": {"Default": [], "Gaming": []},
-        "active_routing_profile": "Gaming",
-    }
-    bar = RoutingProfileBar(settings, theme=M3Theme())
-
-    # 1. Confirm delete Gaming
-    monkeypatch.setattr(MessageBox, "question", lambda *args, **kwargs: MessageBox.Yes)
-    bar._action_delete_profile()
-    assert "Gaming" not in list_routing_profiles(settings)
-    assert get_active_profile_name(settings) == "Default"
-
-    # 2. Try delete the only remaining profile -> blocked with warning
-    warnings = []
-    monkeypatch.setattr(MessageBox, "warning", lambda *args, **kwargs: warnings.append(args))
-    bar._action_delete_profile()
-    assert len(warnings) == 1
-    assert "Default" in list_routing_profiles(settings)
 
 
 def test_routing_profile_bar_import_action_success(qapp, tmp_path, monkeypatch):
@@ -191,56 +111,44 @@ def test_routing_profile_bar_import_action_invalid_json(qapp, tmp_path, monkeypa
 def test_routing_profile_bar_export_actions(qapp, tmp_path, monkeypatch):
     r1 = RoutingRule("1", RULE_TYPE_APP, "app1.exe")
     settings = {
-        "routing_profiles": {"Default": [r1.to_dict()], "Work": []},
-        "active_routing_profile": "Default",
+        "routing_profiles": {"Main": [r1.to_dict()], "Work": []},
     }
     bar = RoutingProfileBar(settings, theme=M3Theme())
 
-    # Export current profile
-    out_single = tmp_path / "exported_single.json"
-    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args, **kwargs: (str(out_single), ""))
-    monkeypatch.setattr(MessageBox, "success", lambda *args, **kwargs: None)
-    bar._export_current_profile()
-    assert out_single.is_file()
-    data = json.loads(out_single.read_text(encoding="utf-8"))
-    assert data["name"] == "Default"
-    assert len(data["routing_rules"]) == 1
-
-    # Export all profiles
     out_bundle = tmp_path / "exported_bundle.json"
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args, **kwargs: (str(out_bundle), ""))
+    monkeypatch.setattr(MessageBox, "success", lambda *args, **kwargs: None)
     bar._export_all_profiles()
     assert out_bundle.is_file()
     b_data = json.loads(out_bundle.read_text(encoding="utf-8"))
-    assert "Default" in b_data["profiles"]
+    assert "Main" in b_data["profiles"]
     assert "Work" in b_data["profiles"]
 
 
 def test_routing_screen_view_with_profile_bar_integration(qapp):
-    r_default = RoutingRule("d1", RULE_TYPE_APP, "chrome.exe", name="Chrome", action=ACTION_DIRECT)
+    from ui.screen_routing import RoutingSectionHeader
+
+    r_main = RoutingRule("d1", RULE_TYPE_APP, "chrome.exe", name="Chrome", action=ACTION_DIRECT)
     r_gaming = RoutingRule("g1", RULE_TYPE_APP, "steam.exe", name="Steam", action=ACTION_PROXY)
 
     settings = {
         "routing_profiles": {
-            "Default": [r_default.to_dict()],
+            "Main": [r_main.to_dict()],
             "Gaming": [r_gaming.to_dict()],
         },
-        "active_routing_profile": "Default",
     }
     view = RoutingScreenView(settings, theme=M3Theme())
     assert hasattr(view, "profile_bar")
     assert view.profile_bar is not None
-    assert len(view._rules) == 1
-    assert view._rules[0].value == "chrome.exe"
+    # Both Main and Gaming rules are active simultaneously
+    assert [r.value for r in view._rules] == ["chrome.exe", "steam.exe"]
+    headers = [w for w in view._section_widgets if isinstance(w, RoutingSectionHeader)]
+    assert [h.section_name for h in headers] == ["Main", "Gaming"]
 
-    # Switch profile via profile_bar combo box
-    idx_gaming = view.profile_bar.combo_profiles.findText("Gaming")
-    view.profile_bar.combo_profiles.setCurrentIndex(idx_gaming)
-
-    # Verify rules reload to Gaming rules
-    assert len(view._rules) == 1
-    assert view._rules[0].value == "steam.exe"
-    assert get_active_profile_name(settings) == "Gaming"
+    # Collapsing Gaming hides its row widgets without removing its rules from routing_rules
+    view._on_section_collapse_toggled("Gaming")
+    assert [r.value for r in view._rules] == ["chrome.exe", "steam.exe"]
+    assert all(not r.isVisible() for r in view._section_rows["Gaming"])
 
 
 def test_profile_input_dialog_exec_and_get_text(qapp, monkeypatch):

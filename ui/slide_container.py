@@ -225,17 +225,21 @@ class SlideDeck(QWidget):
 
     def _get_card_height(self, card: QWidget, w: int) -> int:
         lay = card.layout()
+        hfw = 0
         if lay:
-            lay.invalidate()
+            # Never call invalidate() here: it posts QEvent.LayoutRequest back
+            # to the card, which re-triggers eventFilter in an infinite loop.
+            for i in range(lay.count()):
+                item_w = lay.itemAt(i).widget()
+                if item_w is not None and item_w.layout() is not None:
+                    item_w.layout().activate()
             lay.activate()
             if lay.hasHeightForWidth():
                 hfw = lay.heightForWidth(w)
-                if hfw > 0:
-                    return hfw
         sh = card.sizeHint()
-        if sh.isValid() and sh.height() > 0:
-            return sh.height()
-        return max(card.height(), 50)
+        sh_h = sh.height() if sh.isValid() and sh.height() > 0 else 0
+        best = max(hfw, sh_h)
+        return best if best > 0 else max(card.height(), 50)
 
     def sizeHint(self) -> QSize:
         w = self._card_width()
@@ -274,7 +278,8 @@ class SlideDeck(QWidget):
         try:
             self.setFixedHeight(val)
             if self._active_card and self._anim.state() != QPropertyAnimation.Running:
-                self._active_card.setGeometry(0, 0, self._card_width(), val)
+                card_h = max(val, getattr(self, "_target_card_h", val))
+                self._active_card.setGeometry(0, 0, self._card_width(), card_h)
         finally:
             self._updating_height = prev
 
@@ -287,7 +292,9 @@ class SlideDeck(QWidget):
         w = self._card_width()
         self._active_card.setFixedWidth(w)
         target_h = self._get_card_height(self._active_card, w)
+        self._target_card_h = target_h
         if target_h == self.height():
+            self._active_card.setGeometry(0, 0, w, target_h)
             return
         if (
             animated

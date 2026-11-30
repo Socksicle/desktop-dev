@@ -598,6 +598,13 @@ class SettingsScreen(QWidget):
         # hundreds of widgets. Builders fill these in; until then they stay
         # None and apply_theme() skips them.
         self._built_sections = set()
+        self._reset_section_refs()
+        self._setup_ui()
+        self.apply_theme(theme)
+
+    def _reset_section_refs(self):
+        self._swatches = []
+        self._built_sections = set()
         self.theme_spec_combo = None
         self.sw_amoled = None
         self.sw_invert_scroll = None
@@ -662,13 +669,36 @@ class SettingsScreen(QWidget):
         self.edit_lan_pass = None
         self.btn_lan_toggle_pass = None
         self.btn_lan_gen = None
+
+    def retranslate_ui(self):
+        """Rebuild settings UI with newly selected language while preserving active section."""
+        active_section = self._active_section
+        built_sections = list(self._built_sections)
+        root_layout = self.layout()
+        if root_layout is not None:
+            for attr in ("header_widget", "scroll_area"):
+                w = getattr(self, attr, None)
+                if w is not None:
+                    root_layout.removeWidget(w)
+                    w.hide()
+                    w.deleteLater()
+        self._active_section = None
+        self._reset_section_refs()
         self._setup_ui()
-        self.apply_theme(theme)
+        for sec in built_sections:
+            if sec != active_section:
+                self._ensure_section(sec)
+        if active_section:
+            title_key = f"set.hub_{active_section}"
+            self.open_section(active_section, tr(title_key), animated=False)
+        self.apply_theme(self.theme)
 
     def _setup_ui(self):
-        root_layout = QVBoxLayout(self)
-        root_layout.setContentsMargins(0, 0, 0, 0)
-        root_layout.setSpacing(0)
+        root_layout = self.layout()
+        if root_layout is None:
+            root_layout = QVBoxLayout(self)
+            root_layout.setContentsMargins(0, 0, 0, 0)
+            root_layout.setSpacing(0)
 
         self.header_widget = QWidget(self)
         header_lay = QHBoxLayout(self.header_widget)
@@ -1077,9 +1107,9 @@ class SettingsScreen(QWidget):
         self.routing_view = RoutingScreenView(self.settings, theme=self.theme, parent=self.card_routing)
         self.routing_view.rulesChanged.connect(lambda r: self._emit_setting("routing_rules", r))
         self.routing_view.contentResized.connect(
-            lambda: self.deck.update_active_card_height(animated=True)
+            lambda: self.deck.update_active_card_height(animated=False)
         )
-        routing_layout.addWidget(self.routing_view, stretch=1)
+        routing_layout.addWidget(self.routing_view)
 
     def _build_tunnel(self):
         tunnel_layout = QVBoxLayout(self.card_tunnel)

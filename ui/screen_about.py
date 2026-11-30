@@ -798,10 +798,25 @@ class ScreenAbout(QWidget):
         self.refresh_data()
         self.apply_theme(theme)
 
+    def retranslate_ui(self):
+        root_layout = self.layout()
+        if root_layout is not None and hasattr(self, "scroll_area") and self.scroll_area is not None:
+            root_layout.removeWidget(self.scroll_area)
+            self.scroll_area.hide()
+            self.scroll_area.deleteLater()
+        self._info_icons = []
+        self._contrib_avatars = []
+        self._contrib_git_buttons = []
+        self._setup_ui()
+        self.refresh_data()
+        self.apply_theme(self.theme)
+
     def _setup_ui(self):
-        root_layout = QVBoxLayout(self)
-        root_layout.setContentsMargins(0, 0, 0, 0)
-        root_layout.setSpacing(0)
+        root_layout = self.layout()
+        if root_layout is None:
+            root_layout = QVBoxLayout(self)
+            root_layout.setContentsMargins(0, 0, 0, 0)
+            root_layout.setSpacing(0)
 
         self.scroll_area = M3ScrollArea(self, invert_scroll=self.settings.get("invert_scroll", False))
 
