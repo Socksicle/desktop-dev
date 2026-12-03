@@ -610,6 +610,7 @@ class SettingsScreen(QWidget):
         self.sw_invert_scroll = None
         self.sw_show_server_card = None
         self.sw_show_ip_card = None
+        self.sw_show_traffic_speed = None
         self.sw_show_flags = None
         self.engine_combo = None
         self.sw_tun = None
@@ -979,6 +980,14 @@ class SettingsScreen(QWidget):
             self.settings.get("invert_scroll", False)
         )
         self.sw_invert_scroll.toggled.connect(self._on_invert_scroll_toggled)
+
+        self.sw_show_traffic_speed = self._add_toggle_row(
+            app_layout,
+            tr("set.traffic_speed"),
+            tr("set.traffic_speed_sub"),
+            self.settings.get("show_traffic_speed", True),
+        )
+        self.sw_show_traffic_speed.toggled.connect(lambda s: self._emit_setting("show_traffic_speed", s))
 
         self.sw_show_server_card = self._add_toggle_row(
             app_layout,
@@ -1834,6 +1843,21 @@ class SettingsScreen(QWidget):
         )
         self.sw_tray.toggled.connect(lambda s: self._emit_setting("minimize_to_tray", s))
 
+        from utils.updater import normalize_update_channel
+        current_channel = normalize_update_channel(self.settings.get("update_channel", "stable"))
+        self.update_channel_combo = self._add_combo_row(
+            sys_layout,
+            tr("set.update_channel"),
+            [
+                ("stable", tr("opt.update_channel.stable")),
+                ("dev", tr("opt.update_channel.dev")),
+            ],
+            current_channel,
+        )
+        self.update_channel_combo.currentIndexChanged.connect(
+            lambda _idx: self._emit_setting("update_channel", self.update_channel_combo.currentData())
+        )
+
         self.btn_logs = QPushButton(tr("set.logs_btn"))
         self.btn_logs.setCursor(Qt.PointingHandCursor)
         self.btn_logs.setFixedHeight(42)
@@ -2279,7 +2303,7 @@ class SettingsScreen(QWidget):
                 lan_port = self.settings.get("lan_port", DEFAULT_LAN_PORT)
                 sub = f"{lan_ip}:{lan_port}"
                 if self.settings.get("lan_auth_enabled", False):
-                    sub = f"{sub} • {tr('lan.auth_badge')}"
+                    sub = f"{sub}, {tr('lan.auth_badge')}"
                 self.hub_row_lan.set_subtitle(sub)
             else:
                 self.hub_row_lan.set_subtitle(tr("lan.status_off"))
@@ -2611,7 +2635,7 @@ class SettingsScreen(QWidget):
             if group is not None:
                 group.apply_theme(theme)
 
-        for sw in [self.sw_amoled, self.sw_invert_scroll, self.sw_show_server_card, self.sw_show_ip_card, self.sw_show_flags, self.sw_hy2_insecure, self.sw_bypass_lan, self.sw_bypass_torrents, self.sw_tls_fragment, self.sw_mux, self.sw_lan_enabled, self.sw_lan_auth, self.sw_autostart, self.sw_run_as_admin, self.sw_tray, self.sw_auto_update_subs, self.sw_update_subs_on_startup, self.sw_ping_on_startup, self.sw_fake_hwid, self.sw_notif_master, self.sw_notif_connecting, self.sw_notif_connected, self.sw_notif_disconnected, self.sw_notif_connection_error, self.sw_notif_sub_updated, self.sw_notif_sub_error, self.sw_notif_tray_minimized]:
+        for sw in [self.sw_amoled, self.sw_invert_scroll, self.sw_show_traffic_speed, self.sw_show_server_card, self.sw_show_ip_card, self.sw_show_flags, self.sw_hy2_insecure, self.sw_bypass_lan, self.sw_bypass_torrents, self.sw_tls_fragment, self.sw_mux, self.sw_lan_enabled, self.sw_lan_auth, self.sw_autostart, self.sw_run_as_admin, self.sw_tray, self.sw_auto_update_subs, self.sw_update_subs_on_startup, self.sw_ping_on_startup, self.sw_fake_hwid, self.sw_notif_master, self.sw_notif_connecting, self.sw_notif_connected, self.sw_notif_disconnected, self.sw_notif_connection_error, self.sw_notif_sub_updated, self.sw_notif_sub_error, self.sw_notif_tray_minimized]:
             if sw is not None:
                 sw.apply_theme(theme)
 

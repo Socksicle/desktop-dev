@@ -27,10 +27,19 @@ from utils.platform_utils import (
 )
 from utils.subscription_store import get_installation_id
 from utils.twinsock import VERSION as TWSCORE_VERSION
+from utils.updater import (
+    GITHUB_RELEASES_URL as _GITHUB_RELEASES_URL,
+    ReleaseInfo,
+    fetch_latest_release,
+    format_v as _format_v,
+    is_newer_version as _is_newer_version,
+    normalize_update_channel,
+)
 from .blob_avatar_view import BlobAvatarView
 from .elided_label import ElidedLabel
 from .legal_dialog import LegalDialog
 from .m3_scroll_area import M3ScrollArea
+from .update_dialog import UpdateDialog
 
 
 log = logging.getLogger("about")
@@ -151,69 +160,22 @@ CONTRIBUTORS = [
 ]
 
 
-_GITHUB_RELEASES_API = "https://api.github.com/repos/Socksicle/desktop/releases?per_page=1"
-_GITHUB_RELEASES_URL = "https://github.com/Socksicle/desktop/releases/"
-
-
-def _format_v(ver: str) -> str:
-    clean = (ver or "").strip().lstrip("vV")
-    return f"v{clean}" if clean else "v0.0.0"
-
-
-def _parse_semver_tag(tag: str) -> tuple[tuple[int, ...], int, tuple[tuple[int, str], ...]]:
-    """Parse tags like 'v0.1.3' or 'v0.1.2-rc.1' for ordering comparisons."""
-    s = (tag or "").strip().lstrip("vV")
-    core, _, pre = s.partition("-")
-    core_nums = tuple(int(x) for x in re.findall(r"\d+", core)) or (0,)
-    is_stable = 1 if not pre else 0
-    pre_parts: list[tuple[int, str]] = []
-    if pre:
-        for part in re.split(r"[.\-]", pre):
-            if part.isdigit():
-                pre_parts.append((0, f"{int(part):09d}"))
-            elif part:
-                pre_parts.append((1, part.lower()))
-    return core_nums, is_stable, tuple(pre_parts)
-
-
-def _is_newer_version(current_ver: str, candidate_tag: str) -> bool:
-    if not candidate_tag:
-        return False
-    return _parse_semver_tag(candidate_tag) > _parse_semver_tag(current_ver)
-
-
 class _UpdateCheckJob(QRunnable):
-    """Fetch latest release tag from GitHub Releases API off the GUI thread."""
+    """Fetch latest release metadata from GitHub Releases API off the GUI thread."""
 
-    def __init__(self, screen: "ScreenAbout"):
+    def __init__(self, screen: "ScreenAbout", channel: str = "stable"):
         super().__init__()
         self._screen_ref = weakref.ref(screen)
+        self._channel = normalize_update_channel(channel)
 
     def run(self):
         screen = self._screen_ref()
         if screen is None:
             return
         try:
-            import json
-            import urllib.request
-
-            req = urllib.request.Request(
-                _GITHUB_RELEASES_API,
-                headers={
-                    "Accept": "application/vnd.github+json",
-                    "User-Agent": get_socksicle_user_agent(),
-                },
-            )
-            with urllib.request.urlopen(req, timeout=8) as resp:
-                raw = resp.read(256 * 1024)
-            data = json.loads(raw.decode("utf-8", errors="replace"))
-            rel = data[0] if isinstance(data, list) and data else (data if isinstance(data, dict) else {})
-            tag = str(rel.get("tag_name") or "").strip()
-            html_url = str(rel.get("html_url") or "").strip()
-            if not html_url.startswith(_GITHUB_RELEASES_URL):
-                html_url = f"{_GITHUB_RELEASES_URL}latest"
+            release = fetch_latest_release(channel=self._channel)
             if screen is not None:
-                screen.updateCheckFinished.emit(tag, html_url, "")
+                screen.updateReleaseCheckFinished.emit(release, "")
         except RuntimeError:
             pass
         except Exception as e:
@@ -221,7 +183,7 @@ class _UpdateCheckJob(QRunnable):
             s = self._screen_ref()
             if s is not None:
                 try:
-                    s.updateCheckFinished.emit("", "", str(e))
+                    s.updateReleaseCheckFinished.emit(None, str(e))
                 except RuntimeError:
                     pass
 
@@ -778,6 +740,7 @@ class ScreenAbout(QWidget):
     devUnlocked = Signal()
     showLogsRequested = Signal()
     updateCheckFinished = Signal(str, str, str)
+    updateReleaseCheckFinished = Signal(object, str)
 
     def __init__(self, theme, settings: dict | None = None, parent=None):
         super().__init__(parent)
@@ -787,12 +750,15 @@ class ScreenAbout(QWidget):
         self._app_version = ""
         self._update_tag = ""
         self._update_url = ""
+        self._pending_release: ReleaseInfo | None = None
+        self._last_checked_channel = ""
         self._checking_updates = False
         self._info_icons: list[tuple[QLabel, str]] = []
         self._contrib_avatars = []
         self._contrib_git_buttons = []
 
         self.updateCheckFinished.connect(self._on_update_check_finished)
+        self.updateReleaseCheckFinished.connect(self._on_release_check_finished)
 
         self._setup_ui()
         self.refresh_data()
@@ -1161,18 +1127,46 @@ class ScreenAbout(QWidget):
     def _copied_label_text(self) -> str:
         return tr("about.copied").replace("✓", "").strip()
 
+    def _open_update_dialog(self, release: ReleaseInfo):
+        cur_ver = self._app_version or get_real_app_version()
+        channel = normalize_update_channel(self.settings.get("update_channel", "stable"))
+        dialog = UpdateDialog(
+            release=release,
+            current_version=cur_ver,
+            channel=channel,
+            theme=self.theme,
+            parent=self,
+        )
+        dialog.exec()
+
     def _on_version_clicked(self):
         if self._checking_updates:
+            return
+        channel = normalize_update_channel(self.settings.get("update_channel", "stable"))
+        if self._last_checked_channel and self._last_checked_channel != channel:
+            self._pending_release = None
+            self._update_url = ""
+            self._update_tag = ""
+            self.version_btn.set_pinned_morph(False, _format_v(self._app_version or get_real_app_version()))
+        if self._pending_release is not None:
+            self._open_update_dialog(self._pending_release)
             return
         if self._update_url:
             webbrowser.open(self._update_url)
             return
+        self._last_checked_channel = channel
         self._checking_updates = True
         self.version_btn.set_loading(True, tr("about.checking_updates"))
         if not os.environ.get("PYTEST_CURRENT_TEST"):
-            QThreadPool.globalInstance().start(_UpdateCheckJob(self))
+            QThreadPool.globalInstance().start(_UpdateCheckJob(self, channel=channel))
 
-    def _on_update_check_finished(self, tag: str, html_url: str, err: str):
+    def _on_release_check_finished(self, release: ReleaseInfo | None, err: str):
+        if release is None:
+            self._on_update_check_finished("", "", err)
+            return
+        self._on_update_check_finished(release.tag_name, release.html_url, err, release=release)
+
+    def _on_update_check_finished(self, tag: str, html_url: str, err: str, release: ReleaseInfo | None = None):
         self._checking_updates = False
         self.version_btn.set_loading(False)
         cur_ver = self._app_version or get_real_app_version()
@@ -1183,6 +1177,9 @@ class ScreenAbout(QWidget):
             self._update_url = html_url or f"{_GITHUB_RELEASES_URL}latest"
             self.version_btn.setToolTip(tr("about.open_update_tip").format(tag=self._update_tag))
             self.version_btn.set_pinned_morph(True, f"{cur_v} → {self._update_tag}")
+            if release is not None:
+                self._pending_release = release
+                self._open_update_dialog(release)
             return
 
         on_sec_c = getattr(self.theme, "on_secondary_container", "#DBE2F9")

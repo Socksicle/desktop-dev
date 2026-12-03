@@ -71,9 +71,9 @@ STRINGS = {
     "engine.start_failed_detail": "Ошибка подключения: {detail}",
     "engine.log_hint": "Ошибка: {hint}",
     "engine.failed_hint": "Ошибка подключения: {hint}",
-    "engine.bind_busy": "Не удалось занять 127.0.0.1:{port} ({label}) — возможно, уже работает другой экземпляр {name}",
+    "engine.bind_busy": "Не удалось занять 127.0.0.1:{port} ({label}) - возможно, уже работает другой экземпляр {name}",
     "engine.bind_busy_fix": ". Остановите конфликтующую программу или смените порт в настройках.",
-    "engine.bind_generic": "Не удалось занять локальный порт — возможно, всё ещё работает другой экземпляр {name}?",
+    "engine.bind_generic": "Не удалось занять локальный порт - возможно, всё ещё работает другой экземпляр {name}?",
     "engine.unsupported": "Движок {engine} не поддерживает протокол: {proto}",
     "engine.singbox_outdated_title": "Рекомендуется обновить sing-box",
     "engine.singbox_outdated_text": "Установленный sing-box {version} ниже минимальной поддерживаемой версии {minimum}. Часть функций может работать некорректно.\n\nСкачайте новый релиз:\n{url}",
@@ -82,7 +82,7 @@ STRINGS = {
     "engine.lan_port_label": "порт LAN-прокси",
     "tun.off": "Выкл",
     "tun.no_device": "Для режима TUN нужен /dev/net/tun, которого нет в системе. Включите его (например, 'modprobe tun') и убедитесь, что модуль ядра TUN загружен, затем попробуйте снова.",
-    "tun.stuck": "TUN-адаптер '{name}' завис (остаток wintun от прошлой сессии). Закройте другие VPN-приложения, удалите зависший адаптер в диспетчере устройств (Сетевые адаптеры — скрытые устройства) или перезагрузитесь. Повторяем автоматически…",
+    "tun.stuck": "TUN-адаптер '{name}' завис (остаток wintun от прошлой сессии). Закройте другие VPN-приложения, удалите зависший адаптер в диспетчере устройств (Сетевые адаптеры - скрытые устройства) или перезагрузите ПК. Повторяем автоматически…",
     "tun.no_caps": "Для TUN-режима нужны права cap_net_admin+eip для sing-box и polkit-правило для systemd-resolved. Авторизация отклонена или установка не удалась.",
     "tun.failed_prefix": "Ошибка подключения: {reason}",
     # App-level startup dialogs
@@ -260,6 +260,17 @@ STRINGS = {
     "about.toggle_hwid_tip": "Показать или скрыть ключ",
     # Legal dialog
     "legal.missing": "Документ не найден.",
+    # OTA Update dialog
+    "update.title": "Доступно обновление: {tag}",
+    "update.version_line": "Текущая: {current}  →  Новая: {latest}",
+    "update.no_notes": "Описание релиза отсутствует.",
+    "update.btn_install": "Обновить и перезапустить",
+    "update.btn_download": "Открыть страницу релиза",
+    "update.btn_later": "Позже",
+    "update.downloading": "Загрузка обновления… {pct}%",
+    "update.verifying": "Проверка и подготовка файлов…",
+    "update.applying": "Применение обновления и перезапуск…",
+    "update.failed": "Ошибка обновления: {error}",
     # Settings screen
     "set.hub_appearance": "Тема и интерфейс",
     "set.hub_appearance_sub": "Цвета, темы оформления, направление прокрутки",
@@ -286,6 +297,8 @@ STRINGS = {
     "set.card_server_sub": "Показывать панель выбранного сервера на главном экране",
     "set.card_ip": "Карточка IP и телеметрии",
     "set.card_ip_sub": "Показывать IP-адрес и таймер сессии при подключении",
+    "set.traffic_speed": "Индикатор скорости трафика",
+    "set.traffic_speed_sub": "Показывать скорость загрузки и отдачи при подключении",
     "set.flags": "Флаги стран",
     "set.flags_sub": "Показывать флаги стран у серверов",
     "set.scale_label": "Масштабирование интерфейса",
@@ -320,7 +333,7 @@ STRINGS = {
     "set.fragmentation": "Фрагментация TLS",
     "set.fragmentation_sub": "Обход DPI через разбиение TLS-рукопожатия",
     "set.mux": "Мультиплексирование (MUX)",
-    "set.mux_sub": "Несколько потоков в одном соединении — меньше накладных расходов",
+    "set.mux_sub": "Несколько потоков в одном соединении - меньше накладных расходов",
     "set.mux_protocol": "Протокол MUX",
     "set.mux_max_conn": "Максимум MUX-соединений",
     "set.mux_max_conn_sub": "Параллельных мультиплексированных соединений (1-16)",
@@ -338,6 +351,9 @@ STRINGS = {
     "set.run_as_admin_sub": "Запрашивать права администратора при каждом запуске",
     "set.tray": "Сворачивать в трей",
     "set.tray_sub": "При закрытии окно прячется в системный трей",
+    "set.update_channel": "Ветка обновлений",
+    "opt.update_channel.stable": "Stable",
+    "opt.update_channel.dev": "Dev",
     "set.autoupdate": "Автообновление",
     "set.autoupdate_sub": "Автоматически обновлять подписки",
     "set.autoupdate_interval": "Интервал обновления",
@@ -496,7 +512,7 @@ STRINGS = {
     "routing.err_unknown_type": "Неизвестный тип правила: {type}",
     "ping.thp_help_title": "Что такое THP?",
     "ping.thp_help_text": (
-        "THP (TCP Handshake Probe) — быстрый и точный способ проверки серверов.\n\n"
+        "THP (TCP Handshake Probe) - быстрый и точный способ проверки серверов.\n\n"
         "Напрямую измеряет реальную задержку (пинг) и стабильность соединения "
         "без лишнего трафика и нагрузки на сеть."
     ),
