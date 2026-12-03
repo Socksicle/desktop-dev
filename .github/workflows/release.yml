@@ -105,9 +105,54 @@ jobs:
           $content = [regex]::Replace($content, 'version\s*=\s*"[^"]+"', "version = `"$ver`"")
           Set-Content -Path "pyproject.toml" -Value $content -Encoding utf8
 
-      - name: Compile with Nuitka (Native C++)
+      - name: Compile with Nuitka (Modular C++ / Windows)
         shell: pwsh
         run: |
+          New-Item -ItemType Directory -Force -Path dist/modules, dist/build_src | Out-Null
+
+          # Copy main.py as socksicle_core.py so Nuitka exports PyInit_socksicle_core
+          Copy-Item -Path "main.py" -Destination "dist/build_src/socksicle_core.py" -Force
+
+          # Thin standalone host launcher that loads the three external .pyd modules
+          "import socksicle_core`n`nif __name__ == '__main__':`n    socksicle_core.main()" | Set-Content -Path "dist/build_src/Socksicle.py" -Encoding utf8
+
+          # 1. Compile utils package -> utils.<abi>.pyd
+          python -m nuitka `
+            --module utils `
+            --include-package=utils `
+            --assume-yes-for-downloads `
+            --noinclude-pytest-mode=nofollow `
+            --noinclude-unittest-mode=nofollow `
+            --nofollow-import-to=PySide6,shiboken6,cryptography,qrcode,PIL,socks,ui,unittest,pydoc,tkinter `
+            --output-dir=dist/modules
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # 2. Compile ui package -> ui.<abi>.pyd
+          python -m nuitka `
+            --module ui `
+            --include-package=ui `
+            --assume-yes-for-downloads `
+            --noinclude-pytest-mode=nofollow `
+            --noinclude-unittest-mode=nofollow `
+            --nofollow-import-to=PySide6,shiboken6,cryptography,qrcode,PIL,socks,utils,unittest,pydoc,tkinter `
+            --output-dir=dist/modules
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # 3. Compile main.py -> socksicle_core.<abi>.pyd
+          python -m nuitka `
+            --module dist/build_src/socksicle_core.py `
+            --assume-yes-for-downloads `
+            --noinclude-pytest-mode=nofollow `
+            --noinclude-unittest-mode=nofollow `
+            --nofollow-import-to=PySide6,shiboken6,cryptography,qrcode,PIL,socks,ui,utils,unittest,pydoc,tkinter `
+            --output-dir=dist/modules
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # Remove any stale standalone output before compiling
+          if (Test-Path "dist/Socksicle.dist") { Remove-Item -Recurse -Force "dist/Socksicle.dist" }
+          if (Test-Path "dist/Socksicle.build") { Remove-Item -Recurse -Force "dist/Socksicle.build" }
+
+          # 4. Compile standalone host runtime -> Socksicle.exe + shared dependencies
           python -m nuitka `
             --standalone `
             --assume-yes-for-downloads `
@@ -115,9 +160,61 @@ jobs:
             --noinclude-pytest-mode=nofollow `
             --noinclude-unittest-mode=nofollow `
             --noinclude-qt-plugins=qml,accessible `
-            --nofollow-import-to=PySide6.QtWebEngine,PySide6.QtQml,PySide6.QtQuick,PySide6.QtSql,PySide6.QtMultimedia,unittest,pydoc,tkinter `
+            --nofollow-import-to=socksicle_core,ui,utils,PySide6.QtWebEngine,PySide6.QtQml,PySide6.QtQuick,PySide6.QtSql,PySide6.QtMultimedia,unittest,pydoc,tkinter `
+            --include-module=PySide6.QtCore `
+            --include-module=PySide6.QtGui `
+            --include-module=PySide6.QtWidgets `
+            --include-module=PySide6.QtSvg `
+            --include-module=PySide6.QtNetwork `
             --include-package=cryptography `
             --include-package=qrcode `
+            --include-package=PIL `
+            --include-module=socks `
+            --include-module=argparse `
+            --include-package=asyncio `
+            --include-module=atexit `
+            --include-module=base64 `
+            --include-module=binascii `
+            --include-package=collections `
+            --include-package=concurrent `
+            --include-package=ctypes `
+            --include-module=dataclasses `
+            --include-module=datetime `
+            --include-module=enum `
+            --include-module=functools `
+            --include-module=getpass `
+            --include-module=hashlib `
+            --include-package=html `
+            --include-package=http `
+            --include-package=importlib `
+            --include-module=ipaddress `
+            --include-package=json `
+            --include-package=logging `
+            --include-module=math `
+            --include-module=os `
+            --include-module=pathlib `
+            --include-module=platform `
+            --include-module=random `
+            --include-module=re `
+            --include-module=secrets `
+            --include-module=shlex `
+            --include-module=shutil `
+            --include-module=signal `
+            --include-module=socket `
+            --include-module=ssl `
+            --include-module=statistics `
+            --include-module=struct `
+            --include-module=subprocess `
+            --include-module=tempfile `
+            --include-module=threading `
+            --include-module=time `
+            --include-module=traceback `
+            --include-module=typing `
+            --include-package=urllib `
+            --include-module=uuid `
+            --include-module=weakref `
+            --include-module=webbrowser `
+            --include-module=winreg `
             --windows-console-mode=disable `
             --windows-icon-from-ico=icon.ico `
             --output-dir=dist `
@@ -127,11 +224,29 @@ jobs:
             --include-data-files=icon.svg=icon.svg `
             --include-data-files=icon.ico=icon.ico `
             --include-data-files=pyproject.toml=pyproject.toml `
-            main.py
+            dist/build_src/Socksicle.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          if (Test-Path "dist/main.dist") {
-            if (Test-Path "dist/Socksicle.dist") { Remove-Item -Recurse -Force "dist/Socksicle.dist" }
+          # Nuitka names the output folder after the script basename (Socksicle.dist)
+          if (-not (Test-Path "dist/Socksicle.dist") -and (Test-Path "dist/main.dist")) {
             Move-Item -Path "dist/main.dist" -Destination "dist/Socksicle.dist" -Force
+          }
+
+          # Place the three compiled .pyd packages alongside Socksicle.exe
+          Copy-Item -Path "dist/modules/*.pyd" -Destination "dist/Socksicle.dist/" -Force
+
+          # Verify all modular .pyd files are present and can be loaded by Socksicle.exe
+          $expectedPyds = @("socksicle_core", "ui", "utils")
+          foreach ($mod in $expectedPyds) {
+            $found = Get-ChildItem -Path "dist/Socksicle.dist" -Filter "$mod*.pyd"
+            if (-not $found) {
+              throw "Missing compiled .pyd module for '$mod' in dist/Socksicle.dist"
+            }
+            Write-Host "Verified module: $($found.Name) ($([math]::Round($found.Length / 1KB, 1)) KB)"
+          }
+          & ".\dist\Socksicle.dist\Socksicle.exe" --help
+          if ($LASTEXITCODE -ne 0) {
+            throw "Modular Socksicle.exe --help smoke check failed with exit code $LASTEXITCODE"
           }
 
       - name: Package Windows Distributions
@@ -164,6 +279,32 @@ jobs:
           Copy-Item -Path "temp_cores/singbox/*" -Destination "dist/variants/without-xray/bin/singbox" -Recurse -Force
           Package-PortableZip "dist/variants/without-xray" "Socksicle-$env:VERSION-Windows-Portable-Without-Xray-x64.zip"
 
+          # 4. Delta update bundle (modular .pyd packages + resources + SHA-256 manifest)
+          $deltaDir = "dist/variants/delta"
+          New-Item -ItemType Directory -Force -Path $deltaDir | Out-Null
+          Copy-Item -Path "dist/modules/*.pyd" -Destination $deltaDir -Force
+          Copy-Item -Path "pyproject.toml" -Destination $deltaDir -Force
+          Copy-Item -Path "assets" -Destination "$deltaDir/assets" -Recurse -Force
+          Copy-Item -Path "data" -Destination "$deltaDir/data" -Recurse -Force
+
+          $manifestEntries = @()
+          foreach ($file in Get-ChildItem -Path $deltaDir -Recurse -File) {
+            $relPath = $file.FullName.Substring((Resolve-Path $deltaDir).Path.Length + 1).Replace('\', '/')
+            $hash = (Get-FileHash -Path $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $manifestEntries += [ordered]@{
+              path   = $relPath
+              size   = $file.Length
+              sha256 = $hash
+            }
+          }
+          $manifest = [ordered]@{
+            version = $env:VERSION
+            files   = $manifestEntries
+          }
+          $manifest | ConvertTo-Json -Depth 4 | Set-Content -Path "delta-manifest.json" -Encoding utf8
+          Copy-Item -Path "delta-manifest.json" -Destination "$deltaDir/delta-manifest.json" -Force
+          Compress-Archive -Path "$deltaDir/*" -DestinationPath "Socksicle-$env:VERSION-Windows-Delta-x64.zip" -Force
+
       - name: Install Inno Setup
         shell: pwsh
         run: |
@@ -193,6 +334,8 @@ jobs:
           path: |
             dist-installer/*.exe
             Socksicle-*-Windows-Portable-*.zip
+            Socksicle-*-Windows-Delta-*.zip
+            delta-manifest.json
 
       - name: Publish Windows Artifacts to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
@@ -202,6 +345,8 @@ jobs:
           files: |
             dist-installer/*.exe
             Socksicle-*-Windows-Portable-*.zip
+            Socksicle-*-Windows-Delta-*.zip
+            delta-manifest.json
 
   build-linux:
     name: Build Linux (AppImage)
