@@ -420,7 +420,15 @@ jobs:
           fi
           echo "Resolved version: $VER"
           echo "VERSION=$VER" >> $GITHUB_ENV
-          python -c "import re; c=open('pyproject.toml').read(); open('pyproject.toml','w').write(re.sub(r'version\s*=\s*[\"\\\'][^\"\\\']+[\"\\\']', f'version = \"$VER\"', c, count=1))"
+          python -c '
+          import re, sys
+          ver = sys.argv[1]
+          with open("pyproject.toml", "r", encoding="utf-8") as f:
+              c = f.read()
+          c = re.sub(r"version\s*=\s*[\x22\x27][^\x22\x27]+[\x22\x27]", f"version = \"{ver}\"", c, count=1)
+          with open("pyproject.toml", "w", encoding="utf-8") as f:
+              f.write(c)
+          ' "$VER"
 
       - name: Compile with Nuitka (Native C++)
         run: |
