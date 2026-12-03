@@ -4,6 +4,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, Signal, QPoint
 
 from .hero_power_button import HeroPowerButton
+from .traffic_speed_widget import TrafficSpeedWidget
 from .card_active_server import CardActiveServer
 from .bento_telemetry_card import BentoTelemetryCard
 from .server_filter_bar import ServerFilterBar
@@ -46,6 +47,7 @@ class ScreenMain(QWidget):
     def _setup_ui(self):
         self._show_active_card = False
         self._show_ip_card = False
+        self._show_traffic_speed = True
         self._telemetry_connected = False
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -115,6 +117,12 @@ class ScreenMain(QWidget):
         sw_lay.addLayout(status_box)
         hero.addSpacing(14)
         hero.addWidget(status_wrapper)
+
+        self.traffic_widget = TrafficSpeedWidget(theme=self.theme, parent=self)
+        self._traffic_top_spacer = QSpacerItem(1, 0, QSizePolicy.Minimum, QSizePolicy.Fixed)
+        hero.addItem(self._traffic_top_spacer)
+        hero.addWidget(self.traffic_widget, 0, Qt.AlignCenter)
+        self.traffic_widget.hide()
 
         self.card_active = CardActiveServer(theme=self.theme, ping_display_mode=self._ping_display_mode)
         self._active_spacer = QSpacerItem(1, 18, QSizePolicy.Minimum, QSizePolicy.Fixed)
@@ -208,22 +216,42 @@ class ScreenMain(QWidget):
             self.status_label.setText(text or tr("status.error"))
             self.status_hint.setText(tr("status.error_hint"))
             self.status_hint.show()
+            self._set_traffic_visible(False)
             self._set_telemetry(False, stop=True)
         elif is_connected:
             self.status_label.setText(text or tr("status.connected"))
             self.status_hint.hide()
+            self._set_traffic_visible(self._show_traffic_speed)
             self._set_telemetry(True)
         elif is_connecting:
             self.status_label.setText(text or tr("status.connecting_alt"))
             self.status_hint.setText(tr("status.tunnel"))
             self.status_hint.show()
+            self._set_traffic_visible(False)
             self._set_telemetry(False)
         else:
             self.status_label.setText(tr("status.disconnected"))
             self.status_hint.hide()
+            self._set_traffic_visible(False)
             self._set_telemetry(False, stop=True)
 
         self._apply_status_style()
+
+    def set_show_traffic_speed(self, show: bool):
+        self._show_traffic_speed = bool(show)
+        self._set_traffic_visible(self._status_state.get("connected", False) and self._show_traffic_speed)
+
+    def _set_traffic_visible(self, visible: bool):
+        self.traffic_widget.setVisible(bool(visible))
+        self._traffic_top_spacer.changeSize(
+            1, 10 if visible else 0, QSizePolicy.Minimum, QSizePolicy.Fixed
+        )
+        if not visible:
+            self.traffic_widget.reset()
+        self._hero_layout.invalidate()
+
+    def update_traffic_speed(self, up_bps: int, down_bps: int):
+        self.traffic_widget.set_speed(up_bps, down_bps)
 
     def _set_telemetry(self, visible: bool, stop: bool = False):
         self._telemetry_connected = bool(visible)
@@ -289,6 +317,8 @@ class ScreenMain(QWidget):
         self.theme = theme
         if hasattr(self, "hero_btn") and self.hero_btn:
             self.hero_btn.apply_theme(theme)
+        if hasattr(self, "traffic_widget") and self.traffic_widget:
+            self.traffic_widget.apply_theme(theme)
         self._apply_status_style()
 
     def apply_theme(self, theme):
@@ -296,6 +326,7 @@ class ScreenMain(QWidget):
         self.scroll.apply_theme(theme)
         self._split_scroll.apply_theme(theme)
         self.hero_btn.apply_theme(theme)
+        self.traffic_widget.apply_theme(theme)
         self.card_active.apply_theme(theme)
         self.card_telemetry.apply_theme(theme)
         self.filter_bar.apply_theme(theme)

@@ -485,6 +485,10 @@ class ProxyEngine(QObject):
             return tr("engine.bind_generic").format(name=self.process_name())
         return None
 
+    def get_clash_api_info(self) -> tuple[int, str] | None:
+        """Return (port, secret) when a Clash API controller is active."""
+        return None
+
     def _extra_error_hint(self, line: str) -> str | None:
         """Engine-specific startup-failure hint; None by default.
 

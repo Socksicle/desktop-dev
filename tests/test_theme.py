@@ -381,7 +381,7 @@ def test_dislike_analyzer():
     assert DislikeAnalyzer.is_disliked(89.0, 25.0, 50.0) is False
     assert DislikeAnalyzer.is_disliked(112.0, 25.0, 50.0) is False
 
-    # Pure yellow (#FFD600) is tone ~86.7, chroma ~64.3 — NOT disliked
+    # Pure yellow (#FFD600) is tone ~86.7, chroma ~64.3 - NOT disliked
     yellow_h, yellow_c, yellow_t = rgb_to_hct(255, 214, 0)
     assert DislikeAnalyzer.is_disliked(yellow_h, yellow_c, yellow_t) is False
 

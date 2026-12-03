@@ -6,7 +6,7 @@
   ``auto_redirect`` (nftables fast path) and kernel-level ``bypass``
   pre-matching for games/torrents/local traffic.
 - Hot node switching, delay probing and the live process list via the
-  built-in Clash API — without restarting the TUN interface.
+  built-in Clash API - without restarting the TUN interface.
 - ``netns`` sandbox mode: sing-box inside a user-owned network namespace
   where TUN needs no root privileges at all.
 """

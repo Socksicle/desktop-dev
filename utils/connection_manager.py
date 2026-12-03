@@ -78,6 +78,7 @@ class ConnectionManager(QObject):
     geoInfoReady = Signal(dict)            # {ip, flag} after connect
     geoError = Signal(str)                 # reason when geo lookup failed
     pingResultReady = Signal(object)       # active ping in ms (None on error)
+    trafficUpdated = Signal(int, int)      # (up_bps, down_bps)
     asyncProbeFinished = Signal(int, bool)  # (generation, ready) from probe thread
     killSwitchFailed = Signal(str)         # reason; connection must be stopped
 
@@ -92,6 +93,7 @@ class ConnectionManager(QObject):
         self._cancel_event = threading.Event()
         self._geo_last_attempt = 0.0
         self._probing_in_flight = False
+        self._traffic_monitor = None
         self._last_connected_server = None
         self._auto_reconnect_attempts = 0
         self.MAX_AUTO_RECONNECTS = 3
@@ -117,7 +119,7 @@ class ConnectionManager(QObject):
         self._engine.connectionStateChanged.connect(self._on_connection_state_changed)
         self._engine.logUpdated.connect(self.logUpdated)
         # Auto-connection delivers across threads (queued) and directly
-        # within the GUI thread — replaces the QMetaObject.invokeMethod calls.
+        # within the GUI thread - replaces the QMetaObject.invokeMethod calls.
         self.asyncProbeFinished.connect(self._on_async_probe_result)
         self.apply_settings()
 
@@ -384,6 +386,34 @@ class ConnectionManager(QObject):
     def _stop_timers(self):
         self.probe_timer.stop()
         self.ping_timer.stop()
+        self._stop_traffic_monitor()
+
+    def _start_traffic_monitor(self):
+        self._stop_traffic_monitor()
+        get_api = getattr(self._engine, "get_clash_api_info", None)
+        api_info = get_api() if callable(get_api) else None
+        if not api_info:
+            return
+        port, secret = api_info
+        from .clash_traffic import ClashTrafficMonitor
+        gen = self._generation
+        monitor = ClashTrafficMonitor(
+            port,
+            secret,
+            lambda up, down, g=gen: self._emit_traffic(g, up, down),
+        )
+        self._traffic_monitor = monitor
+        monitor.start()
+
+    def _stop_traffic_monitor(self):
+        monitor = self._traffic_monitor
+        self._traffic_monitor = None
+        if monitor is not None:
+            monitor.stop()
+
+    def _emit_traffic(self, gen: int, up: int, down: int):
+        if gen == self._generation and self.state == CONNECTED:
+            self.trafficUpdated.emit(up, down)
 
     def _disable_killswitch(self):
         try:
@@ -450,6 +480,7 @@ class ConnectionManager(QObject):
                 _WorkerJob(self._enable_killswitch_async, gen, host, port, cancel_ev)
             )
         self.ping_timer.start()
+        self._start_traffic_monitor()
         self._geo_last_attempt = time.monotonic()
         self._update_ping()
         QThreadPool.globalInstance().start(

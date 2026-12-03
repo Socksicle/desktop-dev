@@ -101,7 +101,7 @@ class ServerManager:
                         "bypass_lan": True, "bypass_torrents": False, "run_as_admin": False,
                         "selected_server_key": None,
                         "show_active_server_card": False, "show_ip_card": False,
-                        "show_flags": False,
+                        "show_flags": False, "show_traffic_speed": True,
                         "lan_enabled": False, "lan_port": DEFAULT_LAN_PORT,
                         "lan_auth_enabled": False, "lan_username": "",
                         "lan_password": ""}

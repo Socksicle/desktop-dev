@@ -203,6 +203,7 @@ class RoundedWindow(QWidget):
             ping_display_mode=self.settings.get("ping_display", 0),
         )
         self.screen_main.connectClicked.connect(self.on_vpn_switch_clicked)
+        self.connection_manager.trafficUpdated.connect(self.screen_main.update_traffic_speed)
         self.screen_main.filterChanged.connect(self._on_filter_changed)
         self.header_bar.tunToggled.connect(self._on_tun_toggled)
         self.header_bar.set_tun_mode(self.settings.get("tun_mode", False), animate=False)
@@ -212,6 +213,7 @@ class RoundedWindow(QWidget):
             self.settings.get("show_ip_card", False),
         )
         self.screen_main.set_show_flags(self.settings.get("show_flags", False))
+        self.screen_main.set_show_traffic_speed(self.settings.get("show_traffic_speed", True))
 
         self.server_panel = self.screen_main.server_panel
         self.server_panel.serverSelected.connect(self._on_server_selected)
@@ -476,6 +478,8 @@ class RoundedWindow(QWidget):
             )
         elif key == "show_flags":
             self.screen_main.set_show_flags(bool(val))
+        elif key == "show_traffic_speed":
+            self.screen_main.set_show_traffic_speed(bool(val))
         elif key == "language":
             self.retranslate_ui()
         elif key == "server_sort":

@@ -73,7 +73,7 @@ class NotificationManager:
         base = tr("status.connected")
         if server_name:
             prefix = f"{flag} " if flag else ""
-            title = f"{base} — {prefix}{server_name}"
+            title = f"{base} - {prefix}{server_name}"
         elif flag:
             title = f"{base} {flag}"
         else:

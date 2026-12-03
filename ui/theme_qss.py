@@ -148,6 +148,22 @@ QLabel[role="telemetry-chip-time"] {{
     background: transparent;
 }}
 
+QFrame[role="traffic-pill"] {{
+    background-color: {surface_container};
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.07);
+}}
+QFrame[role="traffic-sep"] {{
+    background-color: rgba(255, 255, 255, 0.12);
+    border: none;
+}}
+QLabel[role="traffic-speed"] {{
+    color: {on_surface};
+    font-size: 12px;
+    font-weight: 600;
+    background: transparent;
+}}
+
 QFrame[role="active-server-card"] {{
     background-color: {surface_container};
     border-radius: 20px;

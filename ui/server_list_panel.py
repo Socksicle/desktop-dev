@@ -403,7 +403,7 @@ class ServerListPanel(QWidget):
         # The row owns its server object: emit it directly instead of a
         # flat-list index. The flat list mixes manual and subscription
         # servers (and depends on filter/collapse state), while deletion
-        # targets the manual list — an index cannot identify the row.
+        # targets the manual list - an index cannot identify the row.
         self.serverDeleted.emit(server)
 
     def set_query(self, text: str):

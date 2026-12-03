@@ -272,6 +272,12 @@ class SingBoxEngine(ProxyEngine):
         with self._lock:
             self.available_servers = list(servers) if servers else []
 
+    def get_clash_api_info(self) -> tuple[int, str] | None:
+        with self._lock:
+            if self._api_port and self._api_secret:
+                return (int(self._api_port), self._api_secret)
+            return None
+
     def can_switch_server(self, server) -> bool:
         with self._lock:
             if not self.is_running() or not self._api_port or not self._api_secret:
@@ -362,12 +368,8 @@ class SingBoxEngine(ProxyEngine):
             if self.is_connected or self.process is not None:
                 self.disconnect_from_server()
 
-            if self.available_servers and not self._needs_xray_bridge(server):
-                self._api_port = _find_free_port()
-                self._api_secret = secrets.token_hex(16)
-            else:
-                self._api_port = None
-                self._api_secret = None
+            self._api_port = _find_free_port()
+            self._api_secret = secrets.token_hex(16)
 
             if self._needs_xray_bridge(server):
                 if not self._start_xray_bridge(server):

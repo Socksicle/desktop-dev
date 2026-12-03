@@ -1,4 +1,4 @@
-"""TwinSock v3 — local obfuscation layer for secret fields in JSON configs."""
+"""TwinSock v3 - local obfuscation layer for secret fields in JSON configs."""
 import base64
 import binascii
 from functools import lru_cache
@@ -316,7 +316,7 @@ def export_payload(manual_servers, subscriptions):
 
     return {
         "schema": "socksicle-export",
-        "note": "Secret fields (passwords, links) in this file are stored in plain text — "
+        "note": "Secret fields (passwords, links) in this file are stored in plain text - "
                 "do not share or store it unnecessarily.",
         "manual_servers": exported_manuals,
         "subscriptions": exported_subs,
