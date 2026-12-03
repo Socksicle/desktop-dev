@@ -461,6 +461,21 @@ jobs:
           ./appimagetool-x86_64.AppImage --appimage-extract
           rm -f appimagetool-x86_64.AppImage
 
+          # Render a 256x256 PNG from icon.svg once for .DirIcon (appimagetool requires PNG)
+          QT_QPA_PLATFORM=offscreen python -c '
+          from PySide6.QtCore import Qt
+          from PySide6.QtGui import QGuiApplication, QImage, QPainter
+          from PySide6.QtSvg import QSvgRenderer
+          app = QGuiApplication([])
+          renderer = QSvgRenderer("icon.svg")
+          img = QImage(256, 256, QImage.Format.Format_ARGB32)
+          img.fill(Qt.GlobalColor.transparent)
+          painter = QPainter(img)
+          renderer.render(painter)
+          painter.end()
+          img.save("socksicle-256.png", "PNG")
+          '
+
           build_variant() {
             local variant_name="$1"
             local appimage_file="$2"
@@ -472,7 +487,9 @@ jobs:
             rm -rf AppDir
             mkdir -p AppDir/usr/bin
             mkdir -p AppDir/usr/share/applications
+            mkdir -p AppDir/usr/share/metainfo
             mkdir -p AppDir/usr/share/icons/hicolor/scalable/apps
+            mkdir -p AppDir/usr/share/icons/hicolor/256x256/apps
 
             # Base application files
             cp -r dist/Socksicle.dist/* AppDir/usr/bin/
@@ -493,15 +510,35 @@ jobs:
             # AppRun entrypoint
             printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexport APPDIR="$HERE"\nexport PATH="$HERE/usr/bin:$HERE/usr/bin/bin/singbox:$HERE/usr/bin/bin/xray:$PATH"\nexec "$HERE/usr/bin/socksicle" "$@"\n' > AppDir/AppRun
             chmod +x AppDir/AppRun
-            cp icon.svg AppDir/.DirIcon
+            cp socksicle-256.png AppDir/.DirIcon
 
             # Desktop entry
             printf '[Desktop Entry]\nName=Socksicle\nExec=socksicle\nIcon=socksicle\nType=Application\nCategories=Network;Security;X-Proxy;\nComment=Cross-platform proxy client with Material 3 UI\nTerminal=false\n' > AppDir/socksicle.desktop
             cp AppDir/socksicle.desktop AppDir/usr/share/applications/socksicle.desktop
 
+            # AppStream metadata
+            printf '%s\n' \
+              '<?xml version="1.0" encoding="UTF-8"?>' \
+              '<component type="desktop-application">' \
+              '  <id>socksicle.desktop</id>' \
+              '  <metadata_license>MIT</metadata_license>' \
+              '  <project_license>MIT</project_license>' \
+              '  <name>Socksicle</name>' \
+              '  <summary>Multi-protocol proxy client with a clean Material Design GUI</summary>' \
+              '  <description>' \
+              '    <p>Socksicle is a cross-platform proxy client supporting Shadowsocks, VLESS, VMess, Hysteria 2, and AnyTLS with sing-box and Xray cores.</p>' \
+              '  </description>' \
+              '  <launchable type="desktop-id">socksicle.desktop</launchable>' \
+              '  <url type="homepage">https://github.com/socksicle/desktop</url>' \
+              '  <provides>' \
+              '    <binary>socksicle</binary>' \
+              '  </provides>' \
+              '</component>' > AppDir/usr/share/metainfo/socksicle.appdata.xml
+
             # Icons
             cp icon.svg AppDir/socksicle.svg
             cp icon.svg AppDir/usr/share/icons/hicolor/scalable/apps/socksicle.svg
+            cp socksicle-256.png AppDir/usr/share/icons/hicolor/256x256/apps/socksicle.png
 
             # 1. Package tar.xz
             rm -rf tar_stage
@@ -525,7 +562,7 @@ jobs:
           # 3. Coreless (no cores)
           build_variant "coreless" "Socksicle-${VERSION}-Coreless-x86_64.AppImage" "Socksicle-${VERSION}-Linux-Coreless-x86_64.tar.xz" 0 0
 
-          rm -rf squashfs-root AppDir temp_cores
+          rm -rf squashfs-root AppDir temp_cores socksicle-256.png
 
       - name: Generate Checksums
         run: |
