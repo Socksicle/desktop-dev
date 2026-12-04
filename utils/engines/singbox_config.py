@@ -6,7 +6,10 @@ in the 1.11-1.14 line.
 """
 import ipaddress
 import logging
+import socket
+import struct
 import sys
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
@@ -50,6 +53,8 @@ LAN_CIDRS = (
 )
 
 _DEFAULT_DNS_SERVER = "1.1.1.1"
+_DEFAULT_DIRECT_DNS_SERVER = "77.88.8.8"
+_TUN_DNS_NET = ipaddress.IPv4Network("172.19.0.0/30")
 _DNS_QUERY_PATH = "/dns-query"
 
 
@@ -143,7 +148,53 @@ def _build_singbox_dns_server(dns_target: str, tag: str = "remote-dns",
     return entry
 
 
-def _build_dns_servers(custom_dns=None) -> list[dict]:
+def _parse_resolv_conf_ipv4(path: Path) -> str | None:
+    try:
+        text = path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return None
+    for raw_line in text.splitlines():
+        line = raw_line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        parts = line.split()
+        if len(parts) >= 2 and parts[0] == "nameserver":
+            try:
+                addr = ipaddress.IPv4Address(parts[1])
+            except ValueError:
+                continue
+            if addr.is_loopback or addr.is_unspecified or addr in _TUN_DNS_NET:
+                continue
+            return str(addr)
+    return None
+
+
+def _default_gateway_ipv4(route_path: Path = Path("/proc/net/route")) -> str | None:
+    try:
+        lines = route_path.read_text(encoding="utf-8", errors="ignore").splitlines()
+    except OSError:
+        return None
+    for line in lines[1:]:
+        cols = line.split()
+        if len(cols) >= 3 and cols[1] == "00000000" and cols[2] != "00000000":
+            try:
+                raw = int(cols[2], 16)
+                return socket.inet_ntoa(struct.pack("<I", raw))
+            except (ValueError, OSError):
+                continue
+    return None
+
+
+def _detect_linux_direct_dns() -> str:
+    """Pick the host's real upstream DNS or gateway, avoiding 127.0.0.53 and TUN DNS."""
+    for candidate in (Path("/run/systemd/resolve/resolv.conf"), Path("/etc/resolv.conf")):
+        found = _parse_resolv_conf_ipv4(candidate)
+        if found:
+            return found
+    return _default_gateway_ipv4() or _DEFAULT_DIRECT_DNS_SERVER
+
+
+def _build_dns_servers(custom_dns=None, tun_mode: bool = False) -> list[dict]:
     servers = []
     custom = (custom_dns or "").strip()
     if custom and custom.lower() != "default":
@@ -156,11 +207,22 @@ def _build_dns_servers(custom_dns=None) -> list[dict]:
             "path": _DNS_QUERY_PATH,
             "detour": "proxy",
         })
-    servers.append({
-        "tag": "local-dns",
-        "type": "local",
-        "detour": "direct",
-    })
+    if tun_mode and sys.platform.startswith("linux"):
+        # Avoid DNS loops when /etc/resolv.conf or systemd-resolved points at the TUN DNS (172.19.0.2),
+        # and prefer the local/router DNS since ISPs often block external UDP/53.
+        servers.append({
+            "tag": "local-dns",
+            "type": "udp",
+            "server": _detect_linux_direct_dns(),
+            "server_port": 53,
+            "detour": "direct",
+        })
+    else:
+        servers.append({
+            "tag": "local-dns",
+            "type": "local",
+            "detour": "direct",
+        })
     return servers
 
 
@@ -479,7 +541,7 @@ def _generate_config(
             dns_rules.append(d_entry)
 
     dns: dict = {
-        "servers": _build_dns_servers(custom_dns),
+        "servers": _build_dns_servers(custom_dns, tun_mode=tun_mode),
         "strategy": "prefer_ipv4",
     }
     if dns_rules:

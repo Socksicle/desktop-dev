@@ -454,6 +454,27 @@ class SingBoxDnsServerTest(unittest.TestCase):
             with self.assertRaises(ValueError, msg=target):
                 _build_singbox_dns_server(target)
 
+    def test_detect_linux_direct_dns_skips_loopback_and_tun(self):
+        from pathlib import Path
+        import tempfile
+        from utils.engines import singbox_config as sc
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            stub = tmp_dir / "resolv.conf"
+            upstream = tmp_dir / "upstream.conf"
+            route = tmp_dir / "route"
+            stub.write_text("nameserver 127.0.0.53\nnameserver 172.19.0.2\n", encoding="utf-8")
+            upstream.write_text("nameserver 192.168.1.1\n", encoding="utf-8")
+            route.write_text(
+                "Iface\tDestination\tGateway\tFlags\n"
+                "enp5s0\t00000000\t0101A8C0\t0003\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(sc._parse_resolv_conf_ipv4(stub), None)
+            self.assertEqual(sc._parse_resolv_conf_ipv4(upstream), "192.168.1.1")
+            self.assertEqual(sc._default_gateway_ipv4(route), "192.168.1.1")
+
 
 class SingBoxTunnelOptionsTest(unittest.TestCase):
 
@@ -530,7 +551,12 @@ class SingBoxTunConfigTest(unittest.TestCase):
         self.assertIn("dns", config)
         self.assertEqual(config["dns"]["servers"][0]["type"], "https")
         self.assertEqual(config["dns"]["servers"][0]["server"], "1.1.1.1")
-        self.assertEqual(config["dns"]["servers"][1]["type"], "local")
+        if sys.platform.startswith("linux"):
+            self.assertEqual(config["dns"]["servers"][1]["type"], "udp")
+            self.assertNotIn(config["dns"]["servers"][1]["server"], ("172.19.0.2", "127.0.0.53", ""))
+            self.assertEqual(config["dns"]["servers"][1]["detour"], "direct")
+        else:
+            self.assertEqual(config["dns"]["servers"][1]["type"], "local")
         self.assertEqual(len(config["dns"]["servers"]), 2)
         self.assertEqual(config["dns"]["strategy"], "prefer_ipv4")
         self.assertEqual(config["dns"]["reverse_mapping"], True)
@@ -576,6 +602,7 @@ class SingBoxTunConfigTest(unittest.TestCase):
         self.assertTrue(tun_in["strict_route"])
         self.assertTrue(tun_in["auto_route"])
         self.assertEqual(tun_in["dns_mode"], "hijack")
+        self.assertEqual(config["dns"]["servers"][1]["type"], "local")
 
     def test_tun_mode_host_exclusions_and_engine_process_name(self):
         # Domain host
