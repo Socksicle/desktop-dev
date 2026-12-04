@@ -123,7 +123,7 @@ def get_default_window_size(screen=None) -> tuple[int, int]:
 
 def save_window_geometry(window, settings: dict) -> None:
     """Persist normal window position and size into *settings*."""
-    if not isinstance(settings, dict):
+    if not isinstance(settings, dict) or is_tiling_wm():
         return
     geo = window.normalGeometry() if hasattr(window, "normalGeometry") else window.geometry()
     if geo.width() < 360 or geo.height() < 500:
@@ -139,7 +139,7 @@ def save_window_geometry(window, settings: dict) -> None:
 
 def restore_window_geometry(window, settings: dict) -> bool:
     """Restore saved window geometry if valid and visible on an active screen."""
-    if not isinstance(settings, dict):
+    if not isinstance(settings, dict) or is_tiling_wm():
         return False
     raw = settings.get("window_geometry")
     if not isinstance(raw, dict):
