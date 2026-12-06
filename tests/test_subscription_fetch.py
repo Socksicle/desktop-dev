@@ -200,7 +200,8 @@ def test_read_limited_body_slowloris_timeout():
     with pytest.raises(TimeoutError):
         sf._read_limited_body(resp, timeout=0.05)
     assert time.monotonic() - started < 0.15
-    assert resp.sock.timeout <= 0.05
+    # Allow float64 precision loss when subtracting large time.monotonic() values on Windows.
+    assert resp.sock.timeout <= 0.05 + 1e-9
 
 
 
