@@ -286,7 +286,7 @@ def _calculate_image_colorfulness(small: QImage) -> float:
 
 
 def _extract_dominant_color_from_image(image_path: str) -> tuple[QColor | None, str]:
-    """Extract dominant seed color and scheme type using 5-bit quantization and M3 scoring."""
+    """Extract dominant seed color and scheme type using 5-bit quantization and M3 hue-window scoring."""
     try:
         img = QImage(image_path)
         if img.isNull():
@@ -310,30 +310,48 @@ def _extract_dominant_color_from_image(image_path: str) -> tuple[QColor | None, 
                 entry[2] += g
                 entry[3] += b
 
-        candidates, total_count = [], 0
+        # Aggregate pixel populations into 360 hue buckets (Material Color Utilities Score)
+        hue_pop = [0] * 360
+        total_pop = 0
+        quantized_hct = []
         for cnt, r_sum, g_sum, b_sum in bins.values():
             qc = QColor(r_sum // cnt, g_sum // cnt, b_sum // cnt)
             h_hct, c_hct, t_hct = rgb_to_hct(qc.red(), qc.green(), qc.blue())
+            hue_idx = int(round(h_hct)) % 360
+            hue_pop[hue_idx] += cnt
+            total_pop += cnt
+            quantized_hct.append((qc, h_hct, c_hct, t_hct, hue_idx))
+
+        if total_pop == 0:
+            return None, "tonal-spot"
+
+        excited_proportions = [0.0] * 360
+        for hue in range(360):
+            prop = hue_pop[hue] / total_pop
+            if prop == 0.0:
+                continue
+            for neighbor in range(hue - 14, hue + 16):
+                excited_proportions[neighbor % 360] += prop
+
+        scored = []
+        for qc, h_hct, c_hct, t_hct, hue_idx in quantized_hct:
             # Filter noise: too dark, too light, or pure gray
             if t_hct < 20 or t_hct > 92 or c_hct < 8.0:
                 continue
             # Google Dislike filter: muddy yellow-green olive
             if DislikeAnalyzer.is_disliked(h_hct, c_hct, t_hct):
                 continue
-            candidates.append((qc, t_hct, c_hct, h_hct, cnt))
-            total_count += cnt
-
-        if not candidates:
-            return None, "tonal-spot"
-
-        scored = []
-        for qc, tone, chroma, hue, cnt in candidates:
-            prop = cnt / total_count if total_count else 0
-            prop_score = prop * 70.0
-            chroma_weight = 0.1 if chroma < 48.0 else 0.3
-            chroma_score = (chroma - 48.0) * chroma_weight
+            excited_prop = excited_proportions[hue_idx]
+            if excited_prop <= 0.01:
+                continue
+            prop_score = excited_prop * 70.0
+            chroma_weight = 0.1 if c_hct < 48.0 else 0.3
+            chroma_score = (c_hct - 48.0) * chroma_weight
             score = prop_score + chroma_score
-            scored.append((score, qc, hue))
+            scored.append((score, qc, h_hct))
+
+        if not scored:
+            return None, "tonal-spot"
 
         scored.sort(key=lambda item: item[0], reverse=True)
         best_color = scored[0][1]
@@ -478,6 +496,35 @@ _WALLPAPER_ACCENT_CACHE: dict[str, object] = {
 }
 
 
+_MATUGEN_SCHEME_TYPES = frozenset({
+    "scheme-content",
+    "scheme-expressive",
+    "scheme-fidelity",
+    "scheme-fruit-salad",
+    "scheme-monochrome",
+    "scheme-neutral",
+    "scheme-rainbow",
+    "scheme-tonal-spot",
+    "scheme-vibrant",
+    "scheme-smart",
+})
+
+
+def _normalize_matugen_scheme_type(preferred: str | None) -> str | None:
+    """Map desktop palette preference to a valid matugen --type value, or None for auto/unknown."""
+    if not preferred or not isinstance(preferred, str):
+        return None
+    val = preferred.strip().lower()
+    if val in ("auto", "default"):
+        return None
+    if val in _MATUGEN_SCHEME_TYPES:
+        return val
+    prefixed = f"scheme-{val}"
+    if prefixed in _MATUGEN_SCHEME_TYPES:
+        return prefixed
+    return None
+
+
 def get_linux_wallpaper_accent_color(spec: str = SPEC_2021) -> tuple[QColor | None, str, dict | None]:
     """Extract vibrant accent color and scheme variant from active desktop wallpaper on Linux.
 
@@ -508,10 +555,10 @@ def get_linux_wallpaper_accent_color(spec: str = SPEC_2021) -> tuple[QColor | No
     matugen_bin = shutil.which("matugen") or ("/usr/sbin/matugen" if os.path.isfile("/usr/sbin/matugen") else None)
     if matugen_bin and spec != SPEC_2025:
         try:
-            preferred = _get_preferred_scheme_type()
+            matugen_type = _normalize_matugen_scheme_type(_get_preferred_scheme_type())
             cmd = [matugen_bin, "image", wp_path, "--dry-run", "-j", "hex", "--source-color-index", "0", "--mode", "dark"]
-            if preferred:
-                cmd.extend(["--type", preferred])
+            if matugen_type:
+                cmd.extend(["--type", matugen_type])
             res = subprocess.run(cmd, capture_output=True, text=True, timeout=1.0)
             if res.returncode == 0:
                 d = json.loads(res.stdout)
@@ -537,7 +584,9 @@ def get_linux_wallpaper_accent_color(spec: str = SPEC_2021) -> tuple[QColor | No
                     if hex_val and isinstance(hex_val, str) and hex_val.startswith("#"):
                         tokens[k] = hex_val
                 if "primary" in tokens and "surface" in tokens:
-                    result = (QColor(tokens["primary"]), preferred or "neutral", tokens)
+                    result = (QColor(tokens["primary"]), matugen_type or "tonal-spot", tokens)
+            else:
+                log.debug("Matugen dry-run failed (rc=%d): %s", res.returncode, res.stderr.strip())
         except (OSError, subprocess.SubprocessError, ValueError, TypeError, AttributeError) as e:
             log.debug("Matugen dry-run extraction failed: %s", e)
 

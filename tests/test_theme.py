@@ -110,6 +110,54 @@ class M3ThemeTest(unittest.TestCase):
         theme = M3Theme(preset_key="dynamic")
         self.assertTrue(theme.primary.startswith("#"))
 
+    def test_matugen_scheme_type_normalization_skips_auto(self):
+        from utils.theme import _normalize_matugen_scheme_type, get_linux_wallpaper_accent_color, _WALLPAPER_ACCENT_CACHE
+
+        self.assertIsNone(_normalize_matugen_scheme_type("auto"))
+        self.assertIsNone(_normalize_matugen_scheme_type("unknown-scheme"))
+        self.assertEqual(_normalize_matugen_scheme_type("neutral"), "scheme-neutral")
+        self.assertEqual(_normalize_matugen_scheme_type("scheme-vibrant"), "scheme-vibrant")
+
+        _WALLPAPER_ACCENT_CACHE["path"] = None
+        _WALLPAPER_ACCENT_CACHE["result"] = None
+        fake_stdout = '{"colors": {"primary": {"dark": {"color": "#f9ba72"}}, "surface": {"dark": {"color": "#18120c"}}}}'
+        fake_res = MagicMock(returncode=0, stdout=fake_stdout, stderr="")
+        with patch("utils.theme._detect_linux_wallpaper_path", return_value="/tmp/fake_wp.jpg"), \
+             patch("os.path.getmtime", return_value=1234.0), \
+             patch("shutil.which", return_value="/usr/bin/matugen"), \
+             patch("utils.theme._get_preferred_scheme_type", return_value="auto"), \
+             patch("subprocess.run", return_value=fake_res) as mock_run:
+            accent, scheme_type, tokens = get_linux_wallpaper_accent_color(spec="2021")
+            cmd = mock_run.call_args[0][0]
+            self.assertNotIn("--type", cmd)
+            self.assertEqual(accent.name(), "#f9ba72")
+            self.assertEqual(scheme_type, "tonal-spot")
+            self.assertEqual(tokens["surface"], "#18120c")
+
+    def test_dominant_color_hue_window_beats_small_saturated_outlier(self):
+        import tempfile
+        from pathlib import Path
+        from PySide6.QtGui import QImage
+        from utils.theme import _extract_dominant_color_from_image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            img_path = str(Path(tmp) / "warm_gold.png")
+            img = QImage(64, 64, QImage.Format_RGB32)
+            # Fill most of the image with varied warm yellow-gold shades across multiple 5-bit RGB bins
+            for y in range(64):
+                for x in range(64):
+                    if y < 60:
+                        img.setPixelColor(x, y, QColor(220 + (x % 3) * 10, 150 + (y % 3) * 10, 50 + (x % 2) * 10))
+                    else:
+                        # Small hyper-saturated red-orange strip at the bottom
+                        img.setPixelColor(x, y, QColor(245, 55, 10))
+            img.save(img_path)
+
+            dom, _ = _extract_dominant_color_from_image(img_path)
+            self.assertIsNotNone(dom)
+            # Must pick warm yellow-gold (~30-45 deg HSV), not red-orange (~10 deg HSV)
+            self.assertGreaterEqual(dom.hsvHue(), 25)
+
 
 class XDGPortalThemeTest(unittest.TestCase):
 
