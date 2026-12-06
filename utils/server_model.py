@@ -14,7 +14,7 @@ log = logging.getLogger(__name__)
 
 @functools.lru_cache(maxsize=1024)
 def is_private_host(host: str) -> bool:
-    """Return True if *host* resolves to a private/loopback/reserved IP."""
+    """Return True if *host* is a literal private/loopback/reserved IP address."""
     try:
         ip = ipaddress.ip_address(host)
         return ip.is_private or ip.is_loopback or ip.is_reserved or ip.is_link_local
