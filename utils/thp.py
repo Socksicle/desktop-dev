@@ -64,8 +64,11 @@ def parse_target_endpoint(target: TargetType, default_port: int = 80) -> tuple[s
         s = str(target).strip()
         if s.startswith("[") and "]:" in s:
             h, p = s.rsplit(":", 1)
-            host = h
+            host = h[1:-1]
             port = int(p) if p.isdigit() else default_port
+        elif s.startswith("[") and s.endswith("]"):
+            host = s[1:-1]
+            port = default_port
         elif s.count(":") == 1:
             h, p = s.split(":", 1)
             host = h

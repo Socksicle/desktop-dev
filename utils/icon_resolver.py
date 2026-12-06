@@ -255,7 +255,7 @@ class FaviconResolver(QObject):
             clean = clean.split("://", 1)[1]
         clean = clean.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0].split(":", 1)[0].strip()
 
-        mem_key = f"favicon:{clean}:{size}:{radius}:{bg_color}:{fg_color}"
+        mem_key = f"favicon:{clean}:{size}:{radius}:{bg_color}:{border_color}:{fg_color}"
         if mem_key in _MEMORY_ICON_CACHE:
             return _MEMORY_ICON_CACHE[mem_key]
 

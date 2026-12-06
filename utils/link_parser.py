@@ -74,8 +74,8 @@ def _parse_mbps(val: str) -> int:
         return 0
     cleaned = _MBPS_RE.sub('', val).strip()
     try:
-        return int(cleaned)
-    except (ValueError, TypeError):
+        return max(0, round(float(cleaned)))
+    except (ValueError, TypeError, OverflowError):
         return 0
 
 
