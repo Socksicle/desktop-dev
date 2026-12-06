@@ -92,6 +92,9 @@ class ClashTrafficMonitor:
                         line = resp.readline()
                     except (socket.timeout, TimeoutError):
                         continue
+                    except AttributeError:
+                        # Concurrent conn.close() during stop() clears resp.fp while readline() is reading.
+                        break
                     if not line:
                         break
                     raw = line.decode("utf-8", errors="replace").strip()

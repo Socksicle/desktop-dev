@@ -130,6 +130,36 @@ def test_clash_traffic_monitor_handles_timeout_then_data():
     assert samples == [(42, 84)]
 
 
+def test_clash_traffic_monitor_handles_closed_fp_attribute_error():
+    class FakeResp:
+        status = 200
+
+        def readline(self):
+            raise AttributeError("'NoneType' object has no attribute 'readline'")
+
+    class FakeConn:
+        def __init__(self, host, port, timeout=None):
+            pass
+
+        def request(self, method, path, headers=None):
+            pass
+
+        def getresponse(self):
+            return FakeResp()
+
+        def close(self):
+            pass
+
+    samples = []
+    with patch("utils.clash_traffic.http.client.HTTPConnection", FakeConn):
+        mon = ClashTrafficMonitor(9095, None, lambda u, d: samples.append((u, d)))
+        mon.start()
+        mon._thread.join(timeout=2.0)
+        assert not mon._thread.is_alive()
+
+    assert samples == []
+
+
 def test_traffic_speed_widget_updates_and_resets():
     _app()
     widget = TrafficSpeedWidget()
