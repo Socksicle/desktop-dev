@@ -168,6 +168,30 @@ class M3ThemeTest(unittest.TestCase):
                     self.assertEqual(c.green(), c.blue(), f"{hex_seed} ({spec}) {role}={c.name()} not monochrome")
 
 
+class ColorPickerDialogTest(unittest.TestCase):
+
+    def test_color_picker_dialog_init_hex_edit_and_accept_reject(self):
+        import sys
+        from PySide6.QtWidgets import QApplication
+        from ui.color_picker_dialog import ColorPickerDialog
+
+        QApplication.instance() or QApplication(sys.argv)
+        theme = M3Theme(preset_key="lavender")
+        dlg = ColorPickerDialog(QColor("#4BA3E3"), theme=theme)
+        self.assertEqual(dlg.selected_color().name(), "#4ba3e3")
+        self.assertEqual(dlg.hex_input.text(), "#4BA3E3")
+
+        dlg._on_hex_edited("ff7043")
+        self.assertEqual(dlg.selected_color().name(), "#ff7043")
+
+        dlg.accept()
+        self.assertEqual(dlg._result, ColorPickerDialog.Accepted)
+
+        dlg2 = ColorPickerDialog(QColor("#123456"), theme=theme)
+        dlg2.reject()
+        self.assertEqual(dlg2._result, ColorPickerDialog.Rejected)
+
+
 class XDGPortalThemeTest(unittest.TestCase):
 
     @patch("utils.theme.read_portal_setting")

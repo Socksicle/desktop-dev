@@ -2150,9 +2150,11 @@ class SettingsScreen(QWidget):
         return cand.name() if cand.isValid() else fallback
 
     def _pick_custom_color(self) -> bool:
-        """Open the system color dialog and store the choice; False on cancel."""
+        """Open the Material 3 color picker dialog and store the choice; False on cancel."""
+        from ui.color_picker_dialog import ColorPickerDialog
+
         current = QColor(self._custom_color_hex("#B388FF"))
-        picked = QColorDialog.getColor(current, self, tr("opt.theme.custom"))
+        picked = ColorPickerDialog.get_color(current, self, tr("opt.theme.custom"), theme=self.theme)
         if not picked.isValid():
             return False
         hex_code = picked.name()
