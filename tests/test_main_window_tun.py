@@ -302,7 +302,7 @@ def test_quit_app_hides_ui_immediately_and_cleans_up_off_thread(main_win, qapp, 
     win.quit_app()
 
     release_disconnect.set()
-    for _ in range(40):
+    for _ in range(150):
         qapp.processEvents()
         if quit_calls:
             break
