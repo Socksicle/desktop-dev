@@ -122,6 +122,8 @@ def start_linux_death_guard(proc: Any) -> LinuxDeathGuard | None:
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
         return None
 
+    r_fd: int | None = None
+    w_fd: int | None = None
     try:
         r_fd, w_fd = os.pipe()
         os.set_inheritable(r_fd, True)
@@ -136,8 +138,17 @@ def start_linux_death_guard(proc: Any) -> LinuxDeathGuard | None:
             close_fds=True,
         )
         os.close(r_fd)
-        return LinuxDeathGuard(proc=guard_proc, write_fd=w_fd, target_pid=pid)
+        r_fd = None
+        guard = LinuxDeathGuard(proc=guard_proc, write_fd=w_fd, target_pid=pid)
+        w_fd = None
+        return guard
     except Exception as e:
+        for fd in (r_fd, w_fd):
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
         log.warning("Failed to start Linux death guard for pid %s: %s", pid, e)
         return None
 

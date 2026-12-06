@@ -898,7 +898,10 @@ class RoundedWindow(QWidget):
         if not servers:
             return
         method = self.settings.get("ping_method", DEFAULT_PING_METHOD)
-        timeout = float(self.settings.get("ping_timeout", DEFAULT_PING_TIMEOUT))
+        try:
+            timeout = float(self.settings.get("ping_timeout", DEFAULT_PING_TIMEOUT))
+        except (ValueError, TypeError):
+            timeout = DEFAULT_PING_TIMEOUT
         url = self.settings.get("ping_url") or None
         try:
             concurrency = int(self.settings.get("ping_concurrency", DEFAULT_PING_CONCURRENCY))
@@ -919,7 +922,10 @@ class RoundedWindow(QWidget):
         self._pinging_keys.add(key)
         self._set_card_pinging(key, True)
         method = self.settings.get("ping_method", DEFAULT_PING_METHOD)
-        timeout = float(self.settings.get("ping_timeout", DEFAULT_PING_TIMEOUT))
+        try:
+            timeout = float(self.settings.get("ping_timeout", DEFAULT_PING_TIMEOUT))
+        except (ValueError, TypeError):
+            timeout = DEFAULT_PING_TIMEOUT
         url = self.settings.get("ping_url") or None
         try:
             concurrency = int(self.settings.get("ping_concurrency", DEFAULT_PING_CONCURRENCY))
