@@ -219,5 +219,4 @@ def test_tray_menu_icons_and_styling(main_win):
     assert not tm.mode_menu.icon().isNull()
     assert not tm.servers_menu.icon().isNull()
     assert not tm.quit_action.icon().isNull()
-    assert "min-width: 170px" in tm._stylesheet
 

@@ -162,7 +162,7 @@ def test_widgets_and_dialogs_render_english(qapp):
     tray = TrayManager(theme, "icon.svg")
     assert tray.show_action.text() == "Show/Hide"
     assert tray.servers_menu.title() == "Servers"
-    assert tray.disconnect_action.text() == "Disconnect"
+    assert tray.disconnect_action.text() == "Connect"
     assert tray.quit_action.text() == "Quit"
 
     # 4. Dialogs

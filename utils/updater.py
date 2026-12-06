@@ -357,18 +357,18 @@ def download_and_stage_delta(
                 archive_members[rel] = info
 
             for rel in needed_files:
-                info = archive_members.get(rel)
-                if info is None:
+                member_info = archive_members.get(rel)
+                if member_info is None:
                     raise ValueError(f"Missing expected file in delta archive: {rel}")
                 exp_size, exp_sha = expected_files[rel]
-                if info.file_size != exp_size:
+                if member_info.file_size != exp_size:
                     raise ValueError(f"Size mismatch for {rel} in delta archive")
 
                 dest = (stage_dir / rel).resolve()
                 if not dest.is_relative_to(stage_dir):
                     raise ValueError(f"Unsafe staging destination: {dest}")
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                with zf.open(info, "r") as src, dest.open("wb") as dst:
+                with zf.open(member_info, "r") as src, dest.open("wb") as dst:
                     shutil.copyfileobj(src, dst, _CHUNK_SIZE)
                 if _sha256_file(dest) != exp_sha:
                     raise ValueError(f"SHA-256 mismatch after extracting {rel}")

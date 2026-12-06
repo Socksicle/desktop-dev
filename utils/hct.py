@@ -102,7 +102,7 @@ def _default_viewing_conditions() -> _ViewingConditions:
     k = 1.0 / (5.0 * adapting_luminance + 1.0)
     k4 = k ** 4
     k4f = 1.0 - k4
-    fl = k4 * adapting_luminance + 0.1 * k4f * k4f * math.cbrt(5.0 * adapting_luminance)
+    fl = k4 * adapting_luminance + 0.1 * k4f * k4f * ((5.0 * adapting_luminance) ** (1.0 / 3.0))
 
     n = _y_from_lstar(50.0) / _WHITE_POINT_D65[1]
     z = 1.48 + math.sqrt(n)

@@ -39,7 +39,7 @@ def test_notification_manager_all_types_enabled():
 
     assert manager.notify_connected("1.2.3.4", flag="🇩🇪") is True
     assert tray_mock.notify.call_count == 3
-    assert "1.2.3.4" in tray_mock.notify.call_args[0][0]
+    assert "1.2.3.4" in tray_mock.notify.call_args[0][1]
 
     assert manager.notify_connected("1.2.3.4", flag="") is True
     assert tray_mock.notify.call_count == 4
