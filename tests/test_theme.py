@@ -158,6 +158,15 @@ class M3ThemeTest(unittest.TestCase):
             # Must pick warm yellow-gold (~30-45 deg HSV), not red-orange (~10 deg HSV)
             self.assertGreaterEqual(dom.hsvHue(), 25)
 
+    def test_achromatic_custom_seed_produces_monochrome_palette(self):
+        for hex_seed in ("#000000", "#808080", "#ffffff"):
+            for spec in ("2021", "2025"):
+                t = M3Theme(preset_key="custom", seed=QColor(hex_seed), spec=spec)
+                for role in ("primary", "secondary", "tertiary", "surface", "surface_container", "on_surface"):
+                    c = QColor(getattr(t, role))
+                    self.assertEqual(c.red(), c.green(), f"{hex_seed} ({spec}) {role}={c.name()} not monochrome")
+                    self.assertEqual(c.green(), c.blue(), f"{hex_seed} ({spec}) {role}={c.name()} not monochrome")
+
 
 class XDGPortalThemeTest(unittest.TestCase):
 

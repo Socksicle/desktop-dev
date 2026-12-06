@@ -231,6 +231,11 @@ def _palette_tone(hue: float, chroma: float, tone: float) -> "QColor":
         return QColor(0, 0, 0)
     if tone >= 99.5:
         return QColor(255, 255, 255)
+    if chroma <= 0.01:
+        fy = (tone + 16.0) / 116.0
+        y = fy ** 3 if fy > (6.0 / 29.0) else 3.0 * ((6.0 / 29.0) ** 2) * (fy - 4.0 / 29.0)
+        v = _delinearize(y * 100.0)
+        return QColor(v, v, v)
     result = hct_to_rgb(_sanitize_degrees(hue), chroma, tone)
     if result is not None:
         return QColor(*result)
@@ -922,6 +927,15 @@ class M3Theme:
         if 40.0 <= seed_lab_hue <= 140.0:
             neutral_chroma = min(neutral_chroma, 2.0)
             neutral_variant_chroma = min(neutral_variant_chroma, 3.5)
+
+        # Achromatic seeds (black, white, neutral gray) have no meaningful hue
+        # (CAM16 hue defaults to 0 deg, which would tint the palette pink).
+        if seed_chroma < 4.0:
+            primary_chroma = 0.0
+            secondary_chroma = 0.0
+            tertiary_chroma = 0.0
+            neutral_chroma = 0.0
+            neutral_variant_chroma = 0.0
 
         primary = (seed_hue, primary_chroma)
         secondary = (seed_hue, secondary_chroma)
