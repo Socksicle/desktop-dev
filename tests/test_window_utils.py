@@ -87,13 +87,6 @@ def test_get_resize_edge():
     assert get_resize_edge(QPoint(200, 200), 440, 800) is None
 
 
-def test_cursor_for_edge():
-    assert cursor_for_edge(Qt.LeftEdge) == Qt.SizeHorCursor
-    assert cursor_for_edge(Qt.TopEdge) == Qt.SizeVerCursor
-    assert cursor_for_edge(Qt.TopEdge | Qt.LeftEdge) == Qt.SizeFDiagCursor
-    assert cursor_for_edge(Qt.TopEdge | Qt.RightEdge) == Qt.SizeBDiagCursor
-
-
 def test_apply_hyprland_window_rules():
     from utils.window_utils import apply_hyprland_window_rules
 

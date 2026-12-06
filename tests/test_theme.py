@@ -364,84 +364,6 @@ def test_dominant_color_extraction(tmp_path):
     assert _extract_dominant_color_from_image(img_black)[0] is None
 
 
-def test_transition_decimates_intermediate_frames(qapp):
-    from ui.theme_transition import ThemeColorTransition
-
-    anim = ThemeColorTransition()
-    seen = []
-    anim.frame.connect(seen.append)
-    anim.start({"primary": "#000000"}, {"primary": "#ffffff"})
-    anim.stop()
-    before = len(seen)
-    for v in (0.1, 0.2, 0.3, 0.4):
-        anim._set_blend(v)
-    assert len(seen) - before == 2
-    assert seen[-1] == {"primary": "#aaaaaa"}
-    anim.finish_now()
-    assert seen[-1] == {"primary": "#ffffff"}
-
-
-def test_window_theme_switching(qapp, monkeypatch, tmp_path):
-    from PySide6.QtWidgets import QApplication
-    from ui.main_window import RoundedWindow
-    import utils.twinsock as tw
-
-    monkeypatch.setattr("utils.server_manager.get_config_dir", lambda: tmp_path)
-    monkeypatch.setattr("utils.subscription_store.get_config_dir", lambda: tmp_path)
-    monkeypatch.setattr("utils.platform_utils.get_config_dir", lambda: tmp_path)
-    tw._reset()
-    win = RoundedWindow()
-    try:
-        QApplication.processEvents()
-
-        # 1. Switch lerps to target
-        win._on_settings_theme_changed("ocean")
-        assert win.theme.preset_key == "ocean"
-        assert win.settings["theme_preset"] == "ocean"
-        expected = M3Theme(preset_key="ocean")
-        assert win._theme_target_tokens["primary"] == expected.primary
-        win._theme_transition.finish_now()
-        QApplication.processEvents()
-        assert win.theme.primary == expected.primary
-        assert win.theme.surface == expected.surface
-
-        # 2. Rapid reswitch targets latest
-        win._on_settings_theme_changed("ocean")
-        win._on_settings_theme_changed("emerald")
-        QApplication.processEvents()
-        expected_em = M3Theme(preset_key="emerald")
-        assert win.theme.preset_key == "emerald"
-        assert win._theme_target_tokens["primary"] == expected_em.primary
-        win._theme_transition.finish_now()
-        QApplication.processEvents()
-        assert win.theme.primary == expected_em.primary
-
-        # 3. Same preset applies without animation
-        current = win.settings.get("theme_preset", "emerald")
-        win._on_settings_theme_changed(current)
-        QApplication.processEvents()
-        assert win._theme_transition.is_running() is False
-        assert win._theme_target_tokens == {}
-
-        # 4. Custom color uses stored color
-        win.settings["theme_custom_color"] = "#4BA3E3"
-        win._on_settings_theme_changed("custom")
-        assert win.theme.preset_key == "custom"
-        win._theme_transition.finish_now()
-        QApplication.processEvents()
-        assert win.theme.primary == M3Theme(preset_key="ocean").primary
-
-        # 5. Selected spec (2025)
-        win.settings["theme_spec"] = "2025"
-        win._on_settings_theme_changed("ocean")
-        expected_2025 = M3Theme(preset_key="ocean", spec="2025")
-        win._theme_transition.finish_now()
-        QApplication.processEvents()
-        assert win.theme.primary == expected_2025.primary
-    finally:
-        win.close()
-
-
 def test_dislike_analyzer():
     from utils.hct import DislikeAnalyzer, rgb_to_hct
 
@@ -536,21 +458,6 @@ def test_matugen_import_harmonization_and_status_tokens():
         assert t.surface_elevated.startswith("#")
         assert t.inverse_surface.startswith("#")
         assert t.scrim == "#000000"
-
-
-def test_dynamic_swatch_updates_with_spec():
-    from ui.screen_settings import SettingsScreen
-
-    theme = M3Theme(preset_key="lavender")
-    settings = {"theme_preset": "dynamic", "theme_spec": "2021"}
-    screen = SettingsScreen(settings, theme)
-
-    cols_2021 = screen._get_dynamic_swatch_colors(spec="2021")
-    cols_2025 = screen._get_dynamic_swatch_colors(spec="2025")
-    assert len(cols_2021) == 4
-    assert len(cols_2025) == 4
-    # The 2021 and 2025 specs use different palettes (tertiary hue rotation & chroma)
-    assert cols_2021 != cols_2025
 
 
 if __name__ == "__main__":

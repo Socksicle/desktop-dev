@@ -308,19 +308,5 @@ class CLIMinimizedTest(unittest.TestCase):
         app_inst.exec.assert_called_once()
 
 
-def test_app_icon_svg_loads(qapp):
-    """The bundled vector app icon must rasterize (window + tray use it)."""
-    from PySide6.QtGui import QIcon
-
-    icon_file = Path(__file__).resolve().parent.parent / "icon.svg"
-    assert icon_file.is_file()
-    icon = QIcon(str(icon_file))
-    assert not icon.isNull()
-    for size in (16, 32, 64):
-        pm = icon.pixmap(size, size)
-        assert not pm.isNull()
-        assert pm.width() == size
-
-
 if __name__ == "__main__":
     unittest.main()

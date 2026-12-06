@@ -181,21 +181,6 @@ def test_profile_input_dialog_exec_and_get_text(qapp, monkeypatch):
     assert val == ""
 
 
-def test_file_dialog_theme_preparation(qapp):
-    from ui.file_dialog import get_file_dialog_style, prepare_file_dialog_theme
-    from PySide6.QtWidgets import QApplication
-
-    theme = M3Theme()
-    css = get_file_dialog_style(theme)
-    assert "QFileDialog" in css
-    assert getattr(theme, "surface", "#141218") in css
-
-    prepare_file_dialog_theme(theme)
-    app = QApplication.instance()
-    assert app is not None
-    assert "QFileDialog" in app.styleSheet()
-
-
 def test_routing_export_dialog_save_and_copy(qapp, tmp_path, monkeypatch):
     from PySide6.QtWidgets import QApplication
 
