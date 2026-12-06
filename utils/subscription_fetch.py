@@ -3,6 +3,7 @@ import http.client
 import ipaddress
 import logging
 import socket
+import ssl
 import time
 import urllib.error
 import urllib.request
@@ -160,10 +161,16 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 def _create_ssl_context():
-    """Create TLS context with verified system CA bundle fallback on Linux."""
+    """Create TLS context with verified system CA bundle fallback and OpenSSL 3 EOF tolerance."""
     import os
-    import ssl
     ctx = ssl.create_default_context()
+    # Many subscription panels/proxies close TCP without TLS close_notify (OpenSSL 3.x SSLEOFError).
+    ctx.options |= getattr(ssl, "OP_IGNORE_UNEXPECTED_EOF", 0)
+    try:
+        import certifi
+        ctx.load_verify_locations(cafile=certifi.where())
+    except (ImportError, ssl.SSLError, OSError):
+        pass
     if os.name == "posix":
         ca_candidates = (
             "/etc/ssl/certs/ca-certificates.crt",
@@ -248,8 +255,13 @@ def format_subscription_error(e: Exception) -> str:
             return tr("sub.http_server").format(code=code, reason=reason or "Server Error")
         return tr("sub.http_generic").format(code=code, reason=reason or "HTTP error")
 
+    if isinstance(e, ssl.SSLError):
+        return tr("sub.net_ssl").format(reason=str(e) or e.__class__.__name__)
+
     if isinstance(e, urllib.error.URLError):
         reason = getattr(e, "reason", None)
+        if isinstance(reason, ssl.SSLError):
+            return tr("sub.net_ssl").format(reason=str(reason) or reason.__class__.__name__)
         if isinstance(reason, TimeoutError) or (reason and "timed out" in str(reason).lower()):
             return tr("sub.net_timeout")
         if isinstance(reason, OSError):
