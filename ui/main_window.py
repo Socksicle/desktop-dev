@@ -7,7 +7,7 @@ from threading import Event
 
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFrame, QDialog,
-    QApplication, QStackedWidget, QLineEdit, QTextEdit, QPlainTextEdit,
+    QApplication, QLineEdit, QTextEdit, QPlainTextEdit,
 )
 from .message_box import MessageBox
 from PySide6.QtCore import (
@@ -26,6 +26,7 @@ from .screen_main import ScreenMain
 from .screen_settings import SettingsScreen
 from .screen_about import ScreenAbout
 from .edit_subscription_dialog import EditSubscriptionDialog
+from .expressive_stack import EXPERIMENTAL_UI_AVAILABLE, ExpressiveStack
 from .bottom_fade_overlay import BottomFadeOverlay
 
 from utils import twinsock
@@ -141,6 +142,9 @@ class RoundedWindow(QWidget):
             seed=self._custom_theme_seed(),
             spec=self.settings.get("theme_spec", "2021"),
         )
+        self.theme.experimental_ui = EXPERIMENTAL_UI_AVAILABLE and bool(
+            self.settings.get("experimental_ui", False)
+        )
         self._filter_mode = 0
         self._selected_server_key = self.settings.get("selected_server_key", None)
 
@@ -196,9 +200,7 @@ class RoundedWindow(QWidget):
         self.connection_manager.statusChanged.connect(self.on_status_changed)
         self.connection_manager.connectionStateChanged.connect(self.on_connection_state_changed)
         self.connection_manager.logUpdated.connect(self.add_log)
-        self.connection_manager.geoInfoReady.connect(self.update_geo_ui)
-        self.connection_manager.geoError.connect(self.on_geo_error)
-        self.connection_manager.pingResultReady.connect(self.update_ping_ui)
+        self.connection_manager.geoInfoReady.connect(self._on_geo_info_ready)
         self.connection_manager.killSwitchFailed.connect(self._on_killswitch_failed)
         self.subscription_manager.updated.connect(self._on_sub_updated)
         self.subscription_manager.updateFailed.connect(self._on_sub_update_failed)
@@ -243,7 +245,7 @@ class RoundedWindow(QWidget):
         self._shortcut_refresh.activated.connect(self._on_refresh_subscription_shortcut)
         self.inner_layout.addWidget(self.header_bar)
 
-        self.screen_stack = QStackedWidget()
+        self.screen_stack = ExpressiveStack()
 
         self.screen_main = ScreenMain(
             self.theme,
@@ -255,12 +257,6 @@ class RoundedWindow(QWidget):
         self.screen_main.filterChanged.connect(self._on_filter_changed)
         self.header_bar.tunToggled.connect(self._on_tun_toggled)
         self.header_bar.set_tun_mode(self.settings.get("tun_mode", False), animate=False)
-        self.screen_main.card_active.clicked.connect(self._on_card_active_clicked)
-        self.screen_main.set_cards_visibility(
-            self.settings.get("show_active_server_card", False),
-            self.settings.get("show_ip_card", False),
-        )
-        self.screen_main.set_show_flags(self.settings.get("show_flags", False))
         self.screen_main.set_show_traffic_speed(self.settings.get("show_traffic_speed", True))
 
         self.server_panel = self.screen_main.server_panel
@@ -441,10 +437,6 @@ class RoundedWindow(QWidget):
         self._filter_mode = mode
         self._refresh_server_list()
 
-    def _on_card_active_clicked(self):
-        # Tap on the active card scrolls to the server list (Android behavior)
-        self.screen_main.scroll_to_list()
-
     def _custom_theme_seed(self):
         cand = QColor(str(self.settings.get("theme_custom_color", "")))
         return cand if cand.isValid() else None
@@ -535,13 +527,6 @@ class RoundedWindow(QWidget):
             self.screen_about.scroll_area.set_invert_scroll(val)
         elif key == "ping_display":
             self.screen_main.set_ping_display_mode(int(val))
-        elif key in ("show_active_server_card", "show_ip_card"):
-            self.screen_main.set_cards_visibility(
-                self.settings.get("show_active_server_card", False),
-                self.settings.get("show_ip_card", False),
-            )
-        elif key == "show_flags":
-            self.screen_main.set_show_flags(bool(val))
         elif key == "show_traffic_speed":
             self.screen_main.set_show_traffic_speed(bool(val))
         elif key == "language":
@@ -603,16 +588,9 @@ class RoundedWindow(QWidget):
         return True
 
     @Slot(dict)
-    def update_geo_ui(self, info):
+    def _on_geo_info_ready(self, info):
         if self.connection_manager.is_connected:
-            # The card stores the raw flag and applies show_flags itself, so
-            # toggling the setting restores it without waiting for new geo.
             location = f"{info.get('city', '')}, {info.get('country', '')}".strip(" ,")
-            self.screen_main.card_telemetry.set_geo_info(
-                info.get("ip", "-"),
-                location,
-                info.get("flag", "🌐")
-            )
             flag = info.get("flag", "🌐") if self.settings.get("show_flags", False) else ""
             curr = self.connection_manager.current_server
             srv_name = getattr(curr, "name", "") if curr else ""
@@ -626,10 +604,6 @@ class RoundedWindow(QWidget):
             )
 
     @Slot(str)
-    def on_geo_error(self, reason):
-        pass
-
-    @Slot(str)
     def _on_killswitch_failed(self, reason: str):
         """Stop the session when the requested Kill Switch cannot be enabled."""
         self._cancel_pause()
@@ -640,12 +614,6 @@ class RoundedWindow(QWidget):
             self.screen_main.set_status(tr("status.error"), False, is_error=True)
         self.notification_manager.notify_killswitch_failed(reason)
         MessageBox.warning(self, tr("killswitch.title"), message)
-
-    @Slot(object)
-    def update_ping_ui(self, ms):
-        if not self.connection_manager.is_connected:
-            return
-        self.screen_main.card_active.set_latency(ms)
 
     def on_status_changed(self, msg, err):
         if err:
@@ -670,14 +638,6 @@ class RoundedWindow(QWidget):
             self.notification_manager.notify_connection_error(msg)
         elif self.connection_manager.is_connected:
             self.screen_main.set_status(tr("status.connected"), True)
-            self.screen_main.card_telemetry.start_session()
-            if self.connection_manager.current_geo:
-                geo = self.connection_manager.current_geo
-                self.screen_main.card_telemetry.set_geo_info(
-                    geo.get("ip", "-"),
-                    f"{geo.get('city', '')}, {geo.get('country', '')}".strip(" ,"),
-                    geo.get("flag", "🌐")
-                )
         elif self.connection_manager.is_connecting or self.connection_manager.is_reconnecting or "Reconnecting" in msg:
             # A hot-reconnect emits "Disconnected" internally first: it must
             # never reset the hero button mid-handshake (spin would stop).
@@ -686,7 +646,6 @@ class RoundedWindow(QWidget):
             self.screen_main.set_status(msg or tr("status.connecting"), False, is_connecting=True)
         else:
             self.screen_main.set_status(tr("status.disconnected"), False)
-            self.screen_main.card_telemetry.stop_session()
         self._sync_pause_tray()
 
     def on_connection_state_changed(self, conn):
@@ -718,57 +677,43 @@ class RoundedWindow(QWidget):
             self.tray_manager.set_selected_server(key)
 
     def _on_server_selected(self, idx):
-        servers = self._current_servers()
-        if 0 <= idx < len(servers):
-            self._cancel_pause()
-            self._cancel_wake_reconnect()
-            selected = servers[idx]
-            if self.connection_manager.is_connected or self.connection_manager.is_connecting:
-                curr = self.connection_manager.current_server
-                if selected.is_expired:
-                    restore_key = server_identity(curr) if curr else self._selected_server_key
-                    restore_idx = next((i for i, s in enumerate(servers) if server_identity(s) == restore_key), -1)
-                    if restore_idx >= 0:
-                        self.server_panel.set_selected_index(restore_idx)
-                    self._warn_expired_server(selected)
-                    return
-                if curr and curr.key == selected.key:
-                    return
-                from utils.engines.common import needs_xray_bridge
-                selected_needs_bridge = needs_xray_bridge(selected)
-                curr_needs_bridge = needs_xray_bridge(curr) if curr else False
-                if selected_needs_bridge or curr_needs_bridge:
-                    if curr:
-                        curr_target = server_identity(curr)
-                        curr_idx = next((i for i, s in enumerate(servers) if server_identity(s) == curr_target), -1)
-                        if curr_idx >= 0:
-                            self.server_panel.set_selected_index(curr_idx)
-                        self._save_selected_server_key(curr_target)
-                        self.screen_main.card_active.set_server({
-                            "name": curr.name,
-                            "server": curr.host,
-                            "server_port": curr.port,
-                            "flag": curr.flag_emoji,
-                            "proto": curr.protocol.value,
-                        })
-                    MessageBox.information(
-                        self,
-                        tr("dlg.hotswap_unsupported_title"),
-                        tr("dlg.hotswap_xhttp_text"),
-                        theme=self.theme,
-                    )
-                    return
+        selected = self.server_panel.server_at(idx)
+        if selected is None:
+            return
+        self._cancel_pause()
+        self._cancel_wake_reconnect()
+        if self.connection_manager.is_connected or self.connection_manager.is_connecting:
+            curr = self.connection_manager.current_server
+            if selected.is_expired:
+                restore_key = server_identity(curr) if curr else self._selected_server_key
+                restore_idx = self.server_panel.index_for_identity(restore_key)
+                if restore_idx >= 0:
+                    self.server_panel.set_selected_index(restore_idx)
+                self._warn_expired_server(selected)
+                return
+            if curr and curr.key == selected.key:
+                return
+            from utils.engines.common import needs_xray_bridge
+            selected_needs_bridge = needs_xray_bridge(selected)
+            curr_needs_bridge = needs_xray_bridge(curr) if curr else False
+            if selected_needs_bridge or curr_needs_bridge:
+                if curr:
+                    curr_target = server_identity(curr)
+                    curr_idx = self.server_panel.index_for_identity(curr_target)
+                    if curr_idx >= 0:
+                        self.server_panel.set_selected_index(curr_idx)
+                    self._save_selected_server_key(curr_target)
+                MessageBox.information(
+                    self,
+                    tr("dlg.hotswap_unsupported_title"),
+                    tr("dlg.hotswap_xhttp_text"),
+                    theme=self.theme,
+                )
+                return
 
-            self._save_selected_server_key(server_identity(selected))
-            self.screen_main.card_active.set_server({
-                "name": selected.name,
-                "server": selected.host,
-                "server_port": selected.port,
-                "flag": selected.flag_emoji,
-                "proto": selected.protocol.value,
-            })
-            if self.connection_manager.is_connected or self.connection_manager.is_connecting:
-                self.toggle_connection(True)
+        self._save_selected_server_key(server_identity(selected))
+        if self.connection_manager.is_connected or self.connection_manager.is_connecting:
+            self.toggle_connection(True)
 
     def _warn_expired_server(self, server):
         MessageBox.warning(
@@ -840,13 +785,6 @@ class RoundedWindow(QWidget):
                             if curr_idx >= 0:
                                 self.server_panel.set_selected_index(curr_idx)
                             self._save_selected_server_key(curr_target)
-                            self.screen_main.card_active.set_server({
-                                "name": curr.name,
-                                "server": curr.host,
-                                "server_port": curr.port,
-                                "flag": curr.flag_emoji,
-                                "proto": curr.protocol.value,
-                            })
                             MessageBox.information(
                                 self,
                                 tr("dlg.hotswap_unsupported_title"),
@@ -1083,18 +1021,9 @@ class RoundedWindow(QWidget):
                     self._save_selected_server_key(server_identity(servers[0]))
             else:
                 self._save_selected_server_key(server_identity(servers[0]))
-            target_srv = servers[target_idx]
             self.server_panel.set_selected_index(target_idx)
-            self.screen_main.card_active.set_server({
-                "name": target_srv.name,
-                "server": target_srv.host,
-                "server_port": target_srv.port,
-                "flag": target_srv.flag_emoji,
-                "proto": target_srv.protocol.value,
-            })
         else:
             self._selected_server_key = None
-            self.screen_main.card_active.set_server(None)
 
         self.tray_manager.rebuild_menu_if_changed(
             self.manual_servers, self.subscription_manager.subscriptions)
@@ -1113,9 +1042,10 @@ class RoundedWindow(QWidget):
             collapsed.remove(key)
         else:
             collapsed.append(key)
-        self.settings["collapsed_groups"] = collapsed
-        self.server_manager.save_settings()
-        self._refresh_server_list()
+        with self.server_panel.animate_group_change(key, expanding=key not in collapsed):
+            self.settings["collapsed_groups"] = collapsed
+            self.server_manager.save_settings()
+            self._refresh_server_list()
 
     def _ping_all_on_startup(self):
         servers = self._current_servers()

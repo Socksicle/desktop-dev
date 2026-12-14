@@ -18,6 +18,7 @@ from PySide6.QtCore import Qt, Signal, Property, QPropertyAnimation, QEasingCurv
 from utils.i18n import tr
 from .floating_button import FloatingButton, FloatingAddButton, FloatingSearchButton
 from .taskbar_capsule import TaskbarCapsule
+from .anim_utils import motion_enabled
 
 
 class TaskbarView(QWidget):
@@ -66,7 +67,7 @@ class TaskbarView(QWidget):
         self.lay.addWidget(self.fab, 0, Qt.AlignVCenter)
 
         self._buttons_progress = 1.0
-        self._buttons_anim = QPropertyAnimation(self, b"buttons_progress")
+        self._buttons_anim = QPropertyAnimation(self, b"buttons_progress", self)
         self._buttons_anim.setDuration(220)
         self._buttons_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._buttons_anim.finished.connect(self._on_buttons_anim_finished)
@@ -99,6 +100,12 @@ class TaskbarView(QWidget):
 
     buttons_progress = Property(float, get_buttons_progress, set_buttons_progress)
 
+    def hideEvent(self, event):
+        if self._buttons_anim.state() == QPropertyAnimation.Running:
+            self._buttons_anim.stop()
+            self.set_buttons_progress(float(self._current_tab == 0))
+        super().hideEvent(event)
+
     def _on_buttons_anim_finished(self):
         if self._buttons_progress <= 0.001:
             self.search_btn.setVisible(False)
@@ -121,6 +128,7 @@ class TaskbarView(QWidget):
             self.addClicked.emit()
 
     def select_tab(self, index: int, animated: bool = True):
+        animated = animated and self.isVisible() and motion_enabled(self)
         index = max(0, min(2, int(index)))
         if self._current_tab == index and not self.is_search_open():
             return
@@ -130,8 +138,8 @@ class TaskbarView(QWidget):
         self.capsule.select_screen(index, animated=animated)
 
         target_p = 1.0 if index == 0 else 0.0
-        if not animated:
-            self._buttons_anim.stop()
+        self._buttons_anim.stop()
+        if not animated or abs(self._buttons_progress - target_p) <= 0.001:
             self.set_buttons_progress(target_p)
         else:
             if target_p == 1.0 and self._buttons_progress <= 0.001:
@@ -142,15 +150,14 @@ class TaskbarView(QWidget):
                 self.fab.set_anim_opacity(0.0)
                 self.search_btn.setVisible(True)
                 self.fab.setVisible(True)
-            if abs(self._buttons_progress - target_p) > 0.001:
-                self._buttons_anim.stop()
-                self._buttons_anim.setStartValue(self._buttons_progress)
-                self._buttons_anim.setEndValue(target_p)
-                self._buttons_anim.start()
+            self._buttons_anim.setStartValue(self._buttons_progress)
+            self._buttons_anim.setEndValue(target_p)
+            self._buttons_anim.start()
 
         self.tabChanged.emit(index)
 
     def set_search_open(self, open_: bool, animated: bool = True):
+        animated = animated and self.isVisible() and motion_enabled(self)
         if self.capsule._search_open == open_:
             return
         if open_ and self._current_tab != 0:
@@ -210,7 +217,10 @@ class TaskbarView(QWidget):
         self.capsule.search_input.setPlaceholderText(tr("header.search_placeholder"))
         self.search_btn.setToolTip(tr("header.search_tooltip"))
         self.fab.setToolTip(tr("header.add_tooltip"))
-        self.capsule.update()
+        if getattr(self.theme, 'experimental_ui', False):
+            self.capsule.retranslate_tabs()
+        else:
+            self.capsule.update()
 
 
 __all__ = ["FloatingButton", "FloatingAddButton", "FloatingSearchButton", "TaskbarCapsule", "TaskbarView"]

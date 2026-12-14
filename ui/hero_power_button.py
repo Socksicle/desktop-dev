@@ -2,6 +2,8 @@ from PySide6.QtWidgets import QWidget
 from PySide6.QtCore import Qt, Signal, QPropertyAnimation, QEasingCurve, Property, QRectF, QPointF, QTimer
 from PySide6.QtGui import QPainter, QColor, QBrush, QPen
 
+from .anim_utils import motion_enabled
+
 
 class HeroPowerButton(QWidget):
     """Custom 120 FPS Hero Power Button for Socksicle.
@@ -42,7 +44,7 @@ class HeroPowerButton(QWidget):
         self.setFixedSize(150, 150)
         self.setCursor(Qt.PointingHandCursor)
 
-        self._anim = QPropertyAnimation(self, b"progress")
+        self._anim = QPropertyAnimation(self, b"progress", self)
         self._anim.setDuration(340)
         self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
 
@@ -53,6 +55,17 @@ class HeroPowerButton(QWidget):
 
         if theme:
             self.apply_theme(theme)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._is_connecting and motion_enabled(self):
+            self._spin_timer.start()
+
+    def hideEvent(self, event):
+        self._spin_timer.stop()
+        self._anim.stop()
+        self.set_progress(0.4 if self._is_connecting else float(self._is_connected))
+        super().hideEvent(event)
 
     def _on_spin_tick(self):
         # Decreasing angle: Qt arcs run counter-clockwise, so this spins
@@ -132,6 +145,9 @@ class HeroPowerButton(QWidget):
         if connecting:
             self._is_connected = False
             self._anim.stop()
+            if not self.isVisible() or not motion_enabled(self):
+                self.set_progress(0.4)
+                return
             self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
             self._anim.setDuration(240)
             self._anim.setStartValue(self._progress)
@@ -148,14 +164,18 @@ class HeroPowerButton(QWidget):
     def set_connected(self, connected: bool, animated: bool = True):
         if self._is_connecting:
             self.set_connecting(False)
-        if self._is_connected == connected and not self._anim.state() == QPropertyAnimation.Running:
-            return
         self._is_connected = connected
         target = 1.0 if connected else 0.0
 
-        if not animated:
+        if not animated or not self.isVisible() or not motion_enabled(self):
             self._anim.stop()
             self.set_progress(target)
+            return
+
+        if self._anim.state() == QPropertyAnimation.Running:
+            if self._anim.endValue() == target:
+                return
+        elif self._progress == target:
             return
 
         if not connected:
@@ -254,7 +274,9 @@ class HeroPowerButton(QWidget):
         icon_stroke = 3.8
         icon_radius = 22.0
 
-        cur_color = self._blend_color(self._color_on_accent, self._color_on_container, progress)
+        # Keep the symbol legible while waiting at the 0.4 connecting state.
+        icon_mix = (progress - 0.4) / 0.6
+        cur_color = self._blend_color(self._color_on_accent, self._color_on_container, icon_mix)
         icon_pen = QPen(cur_color, icon_stroke)
         icon_pen.setCapStyle(Qt.RoundCap)
         painter.setPen(icon_pen)

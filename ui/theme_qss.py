@@ -32,7 +32,7 @@ def build_app_stylesheet(theme) -> str:
     warning = getattr(theme, "warning", "#FFC107")
     error = getattr(theme, "error", "#F2B8B5")
 
-    return f"""
+    base = f"""
 QWidget {{
     font-family: "Google Sans", "Segoe UI", "Noto Sans", "Liberation Sans", sans-serif;
 }}
@@ -228,5 +228,47 @@ QLabel[role="ping-bad"] {{
     font-weight: bold;
     color: {error};
     background: transparent;
+}}
+"""
+
+    if not getattr(theme, "experimental_ui", False):
+        return base
+
+    primary_box = getattr(theme, "primary_container", "#4F378B")
+    on_primary_box = getattr(theme, "on_primary_container", "#EADDFF")
+    secondary_box = getattr(theme, "secondary_container", "#4A4458")
+    on_secondary_box = getattr(theme, "on_secondary_container", "#E8DEF8")
+    error_box = getattr(theme, "error_container", "#601410")
+    on_error_box = getattr(theme, "on_error_container", "#F9DEDC")
+    divider = getattr(theme, "outline_variant", "#49454F")
+    return base + f"""
+QFrame#experimentConnectionPanel {{
+    background-color: {surface_container};
+    border: 1px solid {divider};
+    border-radius: 17px;
+}}
+QFrame#experimentConnectionPanel[role="experiment-ok"] {{ border-color: {primary_box}; }}
+QFrame#experimentConnectionPanel[role="experiment-working"] {{ border-color: {secondary_box}; }}
+QFrame#experimentConnectionPanel[role="experiment-error"] {{ border-color: {error_box}; }}
+QLabel[role="experiment-kicker"], QLabel[role="experiment-hint"] {{
+    color: {on_surface_variant}; background: transparent; font-size: 11px;
+}}
+QLabel[role="experiment-kicker"] {{ font-weight: 600; }}
+QLabel[role^="experiment-state-"] {{
+    color: {on_surface}; background: transparent; font-size: 21px; font-weight: 700;
+}}
+QLabel[role="experiment-state-ok"] {{ color: {on_primary_box}; }}
+QLabel[role="experiment-state-working"] {{ color: {on_secondary_box}; }}
+QLabel[role="experiment-state-error"] {{ color: {on_error_box}; }}
+QFrame[role="active-server-card"], QFrame[role="telemetry-card"] {{
+    background-color: {surface_container};
+    border: none;
+    border-radius: 14px;
+}}
+QFrame[role="active-server-card"]:hover {{ background-color: {surface_high}; border: none; }}
+QFrame[role="traffic-pill"] {{
+    background-color: {surface_container};
+    border: none;
+    border-radius: 11px;
 }}
 """

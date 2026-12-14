@@ -316,6 +316,8 @@ STRINGS = {
     "set.hub_system_sub": "Автозапуск, трей, журнал событий",
     "set.amoled": "Чистый чёрный (AMOLED)",
     "set.amoled_sub": "Абсолютно чёрный фон (#000000)",
+    "set.experimental_ui": "Экспериментальный интерфейс",
+    "set.experimental_ui_sub": "Компактная панель и новые переходы. Для применения перезапустите Socksicle.",
     "set.theme_spec": "Спецификация цвета Material",
     "set.invert": "Инвертировать прокрутку",
     "set.invert_sub": "Альтернативное направление колеса мыши",

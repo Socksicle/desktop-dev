@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QWidget, QHBoxLayout, QLineEdit, QPushButton, QLabel, QGraphicsOpacityEffect
 )
 from PySide6.QtCore import (
-    Qt, Signal, Property, QPropertyAnimation, QEasingCurve, QRectF, QPointF
+    Qt, Signal, Property, QPropertyAnimation, QRectF, QPointF
 )
 from PySide6.QtGui import (
     QPainter, QColor, QBrush, QIcon, QPen
@@ -19,7 +19,7 @@ from PySide6.QtGui import (
 
 from utils import icons as _icons
 from utils.i18n import tr
-from .anim_utils import fluid_easing
+from .anim_utils import fluid_easing, motion_enabled, spatial_easing
 
 
 class TaskbarCapsule(QWidget):
@@ -38,6 +38,9 @@ class TaskbarCapsule(QWidget):
     def __init__(self, theme=None, parent=None):
         super().__init__(parent)
         self.theme = theme
+        self._experimental_ui = bool(getattr(theme, "experimental_ui", False))
+        if self._experimental_ui:
+            self._INDICATOR_SIZE = 44.0
         self._selected_screen = 0  # 0: Home, 1: Settings, 2: About
         self._indicator_x = self._calc_indicator_x_for_screen(0)
         self._search_open = False
@@ -47,14 +50,23 @@ class TaskbarCapsule(QWidget):
         self.setFixedWidth(self._NORMAL_WIDTH)
         self.setCursor(Qt.PointingHandCursor)
 
-        self._indicator_anim = QPropertyAnimation(self, b"indicator_x")
-        self._indicator_anim.setDuration(220)
-        self._indicator_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._indicator_anim = QPropertyAnimation(self, b"indicator_x", self)
+        self._indicator_anim.setDuration(310)
+        self._indicator_anim.setEasingCurve(spatial_easing())
 
-        self._search_anim = QPropertyAnimation(self, b"search_progress")
+        self._search_anim = QPropertyAnimation(self, b"search_progress", self)
         self._search_anim.setDuration(240)
         self._search_anim.setEasingCurve(fluid_easing())
         self._search_anim.finished.connect(self._on_search_anim_finished)
+
+        self._tabs = []
+        for index in range(3 if self._experimental_ui else 0):
+            tab = QPushButton(self)
+            tab.setGeometry(int(self._PAD_H + index * self._SLOT_WIDTH), 3, int(self._SLOT_WIDTH), 58)
+            tab.setCursor(Qt.PointingHandCursor)
+            tab.clicked.connect(lambda _checked=False, i=index: self.tabSelected.emit(i))
+            self._tabs.append(tab)
+        self.retranslate_tabs()
 
         # Embedded search UI (shown when search is open)
         self.search_widget = QWidget(self)
@@ -146,7 +158,7 @@ class TaskbarCapsule(QWidget):
         screen_idx = max(0, min(2, int(screen_idx)))
         self._selected_screen = screen_idx
         target_x = self._calc_indicator_x_for_screen(screen_idx)
-        if not animated:
+        if not animated or not self.isVisible() or not motion_enabled(self):
             self._indicator_anim.stop()
             self.set_indicator_x(target_x)
         else:
@@ -163,7 +175,9 @@ class TaskbarCapsule(QWidget):
             self.search_input.clearFocus()
             self.search_input.clear()
 
-        if animated:
+        for button in self._tabs:
+            button.setVisible(not self._search_open)
+        if animated and self.isVisible() and motion_enabled(self):
             if self._search_open:
                 self.search_widget.show()
             self._search_anim.stop()
@@ -178,6 +192,12 @@ class TaskbarCapsule(QWidget):
                 self.search_input.setFocus()
             else:
                 self.search_widget.hide()
+
+    def hideEvent(self, event):
+        self.select_screen(self._selected_screen, animated=False)
+        self._search_anim.stop()
+        self.set_search_progress(float(self._search_open))
+        super().hideEvent(event)
 
     def _on_search_anim_finished(self):
         if self._search_open:
@@ -211,6 +231,78 @@ class TaskbarCapsule(QWidget):
             super().mousePressEvent(event)
 
     def paintEvent(self, event):
+        if not self._experimental_ui:
+            self._paint_legacy(event)
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform)
+
+        w = float(self.width())
+        h = float(self.height())
+        radius = h / 2.0  # 32px
+
+        bg_hex = getattr(self.theme, "surface_container_high", getattr(self.theme, "surface", "#171005"))
+        border_hex = getattr(self.theme, "outline_variant", "#52443d")
+        border_color = QColor(border_hex)
+        border_color.setAlpha(120)
+
+        painter.setPen(QPen(border_color, 1.0))
+        painter.setBrush(QBrush(QColor(bg_hex)))
+        painter.drawRoundedRect(QRectF(0.5, 0.5, w - 1.0, h - 1.0), radius - 0.5, radius - 0.5)
+
+        if self._search_progress >= self._FADE_SPLIT:
+            return
+        t_icon = self._search_progress / self._FADE_SPLIT
+        icons_alpha = max(0.0, 1.0 - t_icon * t_icon * (3.0 - 2.0 * t_icon))
+        if icons_alpha <= 0.01:
+            return
+        if icons_alpha < 0.999:
+            painter.setOpacity(icons_alpha)
+
+        # Active indicator circle/pill (48x48px, radius 24px)
+        ind_bg = getattr(self.theme, "primary_container", "#40331e")
+        ind_rect = QRectF(self._indicator_x, 7.0, self._INDICATOR_SIZE, 31.0)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QBrush(QColor(ind_bg)))
+        painter.drawRoundedRect(ind_rect, 13.0, 13.0)
+
+        icons_info = [
+            (0, "tab_main", 24),
+            (1, "tab_settings", 24),
+            (2, "tab_about", 24),
+        ]
+        active_fg = getattr(self.theme, "on_primary_container", "#F5D47A")
+        label_active = getattr(self.theme, "on_surface", "#F5D47A")
+        inactive_fg = getattr(self.theme, "on_surface_variant", "#938F99")
+        font = painter.font()
+        font.setPixelSize(10)
+        painter.setFont(font)
+
+        for slot_idx, icon_name, icon_size in icons_info:
+            is_active = (slot_idx == self._selected_screen)
+            color_hex = active_fg if is_active else inactive_fg
+            slot_cx = self._PAD_H + (slot_idx * self._SLOT_WIDTH) + (self._SLOT_WIDTH / 2.0)
+            slot_cy = 23.0
+
+            pm = _icons.pixmap(icon_name, color_hex, icon_size)
+            if pm and not pm.isNull():
+                logical = pm.width() / max(1.0, pm.devicePixelRatio())
+                painter.drawPixmap(QPointF(slot_cx - logical / 2.0, slot_cy - logical / 2.0), pm)
+
+            painter.setPen(QColor(label_active if is_active else inactive_fg))
+            label_width = self._SLOT_WIDTH - 4.0
+            text = painter.fontMetrics().elidedText(self._tabs[slot_idx].accessibleName(), Qt.ElideRight, int(label_width))
+            painter.drawText(QRectF(slot_cx - label_width / 2, 39.0, label_width, 16.0), Qt.AlignCenter, text)
+
+    def retranslate_tabs(self):
+        for button, key in zip(self._tabs, ("nav.main", "nav.settings", "nav.about")):
+            button.setAccessibleName(tr(key))
+            button.setToolTip(tr(key))
+        self.update()
+
+
+    def _paint_legacy(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setRenderHint(QPainter.SmoothPixmapTransform)
@@ -242,6 +334,12 @@ class TaskbarCapsule(QWidget):
         ind_border = getattr(self.theme, "primary", "#f5d47a")
         ind_y = (h - self._INDICATOR_SIZE) / 2.0
         ind_rect = QRectF(self._indicator_x, ind_y, self._INDICATOR_SIZE, self._INDICATOR_SIZE)
+        # Stretch midway between slots. Derive it from position, not elapsed
+        # time, so a quick reversal continues from the exact painted shape.
+        offset = (self._indicator_x - self._calc_indicator_x_for_screen(0)) / self._SLOT_WIDTH
+        phase = offset - round(offset)
+        stretch = 8.0 * (1.0 - (1.0 - 4.0 * phase * phase) ** 2)
+        ind_rect.adjust(-stretch, stretch * 0.32, stretch, -stretch * 0.32)
 
         ind_border_c = QColor(ind_border)
         ind_border_c.setAlpha(70)
@@ -269,6 +367,44 @@ class TaskbarCapsule(QWidget):
                 painter.drawPixmap(QPointF(slot_cx - logical / 2.0, slot_cy - logical / 2.0), pm)
 
     def apply_theme(self, theme):
+        if not self._experimental_ui:
+            self._apply_legacy_theme(theme)
+            return
+        self.theme = theme
+        text_hex = getattr(theme, "on_surface", "#E6E0E9")
+        muted_hex = getattr(theme, "on_surface_variant", "#938F99")
+        accent = getattr(theme, "primary", "#D0BCFF")
+        selection = getattr(theme, "secondary_container", "#40331E")
+        on_selection = getattr(theme, "on_secondary_container", "#E8DEF8")
+        tab_style = (
+            "QPushButton { background: transparent; border: 2px solid transparent; border-radius: 17px; } "
+            f"QPushButton:focus {{ border-color: {accent}; }}"
+        )
+        for button in self._tabs:
+            button.setStyleSheet(tab_style)
+        self.search_input.setStyleSheet(f"""
+            QLineEdit {{
+                color: {text_hex};
+                background: transparent;
+                border: none;
+                font-size: 13.5px;
+                font-weight: 500;
+                padding: 0px;
+                selection-background-color: {selection};
+                selection-color: {on_selection};
+            }}
+        """)
+        self.search_input.setAccessibleName(tr("header.search_placeholder"))
+        pm = _icons.pixmap("search", muted_hex, 18)
+        if pm:
+            self.search_icon_lbl.setPixmap(pm)
+        pm_close = _icons.pixmap("close", muted_hex, 14)
+        if pm_close:
+            self.search_clear_btn.setIcon(QIcon(pm_close))
+            self.search_clear_btn.setStyleSheet("background: transparent; border: none;")
+        self.update()
+
+    def _apply_legacy_theme(self, theme):
         self.theme = theme
         text_hex = getattr(theme, "on_surface", "#E6E0E9")
         muted_hex = getattr(theme, "outline", "#938F99")

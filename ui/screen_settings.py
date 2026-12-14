@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, Signal, QPointF, QSize, Property, QPropertyAnimation, QTimer
 from PySide6.QtGui import QPainter, QColor, QBrush, QPen, QPalette, QPainterPath
 
+from .expressive_stack import EXPERIMENTAL_UI_AVAILABLE
 from .toggle_switch import AnimatedToggleSwitch
 from .m3_scroll_area import M3ScrollArea
 from .chevron_view import ChevronView
@@ -608,8 +609,6 @@ class SettingsScreen(QWidget):
         self.theme_spec_combo = None
         self.sw_amoled = None
         self.sw_invert_scroll = None
-        self.sw_show_server_card = None
-        self.sw_show_ip_card = None
         self.sw_show_traffic_speed = None
         self.sw_show_flags = None
         self.engine_combo = None
@@ -973,6 +972,17 @@ class SettingsScreen(QWidget):
         )
         self.sw_amoled.toggled.connect(self._on_amoled_toggled)
 
+        if EXPERIMENTAL_UI_AVAILABLE:
+            self.sw_experimental_ui = self._add_toggle_row(
+                app_layout,
+                tr("set.experimental_ui"),
+                tr("set.experimental_ui_sub"),
+                bool(self.settings.get("experimental_ui", False)),
+            )
+            self.sw_experimental_ui.toggled.connect(
+                lambda enabled: self._emit_setting("experimental_ui", bool(enabled))
+            )
+
         self.sw_invert_scroll = self._add_toggle_row(
             app_layout,
             tr("set.invert"),
@@ -988,24 +998,6 @@ class SettingsScreen(QWidget):
             self.settings.get("show_traffic_speed", True),
         )
         self.sw_show_traffic_speed.toggled.connect(lambda s: self._emit_setting("show_traffic_speed", s))
-
-        self.sw_show_server_card = self._add_toggle_row(
-            app_layout,
-            tr("set.card_server"),
-            tr("set.card_server_sub"),
-            self.settings.get("show_active_server_card", False),
-            visible=False,
-        )
-        self.sw_show_server_card.toggled.connect(lambda s: self._emit_setting("show_active_server_card", s))
-
-        self.sw_show_ip_card = self._add_toggle_row(
-            app_layout,
-            tr("set.card_ip"),
-            tr("set.card_ip_sub"),
-            self.settings.get("show_ip_card", False),
-            visible=False,
-        )
-        self.sw_show_ip_card.toggled.connect(lambda s: self._emit_setting("show_ip_card", s))
 
         self.sw_show_flags = self._add_toggle_row(
             app_layout,
@@ -2637,7 +2629,7 @@ class SettingsScreen(QWidget):
             if group is not None:
                 group.apply_theme(theme)
 
-        for sw in [self.sw_amoled, self.sw_invert_scroll, self.sw_show_traffic_speed, self.sw_show_server_card, self.sw_show_ip_card, self.sw_show_flags, self.sw_hy2_insecure, self.sw_bypass_lan, self.sw_bypass_torrents, self.sw_tls_fragment, self.sw_mux, self.sw_lan_enabled, self.sw_lan_auth, self.sw_autostart, self.sw_run_as_admin, self.sw_tray, self.sw_auto_update_subs, self.sw_update_subs_on_startup, self.sw_ping_on_startup, self.sw_fake_hwid, self.sw_notif_master, self.sw_notif_connecting, self.sw_notif_connected, self.sw_notif_disconnected, self.sw_notif_connection_error, self.sw_notif_sub_updated, self.sw_notif_sub_error, self.sw_notif_tray_minimized]:
+        for sw in [self.sw_amoled, self.sw_invert_scroll, self.sw_show_traffic_speed, self.sw_show_flags, self.sw_hy2_insecure, self.sw_bypass_lan, self.sw_bypass_torrents, self.sw_tls_fragment, self.sw_mux, self.sw_lan_enabled, self.sw_lan_auth, self.sw_autostart, self.sw_run_as_admin, self.sw_tray, self.sw_auto_update_subs, self.sw_update_subs_on_startup, self.sw_ping_on_startup, self.sw_fake_hwid, self.sw_notif_master, self.sw_notif_connecting, self.sw_notif_connected, self.sw_notif_disconnected, self.sw_notif_connection_error, self.sw_notif_sub_updated, self.sw_notif_sub_error, self.sw_notif_tray_minimized]:
             if sw is not None:
                 sw.apply_theme(theme)
 

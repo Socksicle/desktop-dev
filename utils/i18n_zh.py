@@ -314,6 +314,8 @@ STRINGS = {
     "set.hub_system_sub": "自启动、托盘、事件日志",
     "set.amoled": "AMOLED 纯黑",
     "set.amoled_sub": "纯黑背景 (#000000)",
+    "set.experimental_ui": "实验性桌面布局",
+    "set.experimental_ui_sub": "预览紧凑的控制面板和新过渡动画。重启 Socksicle 后生效。",
     "set.theme_spec": "Material 配色规范",
     "set.invert": "反转滚动",
     "set.invert_sub": "反转鼠标滚轮方向",

@@ -1,6 +1,8 @@
 from PySide6.QtWidgets import QWidget
-from PySide6.QtCore import Qt, QPropertyAnimation, QEasingCurve, Property, QRectF, Slot, Signal
+from PySide6.QtCore import Qt, QPropertyAnimation, Property, QRectF, Slot, Signal
 from PySide6.QtGui import QPainter, QBrush, QColor, QPen, QPainterPath
+
+from .anim_utils import motion_enabled, spatial_easing
 
 
 def _lerp_color(c1: QColor, c2: QColor, t: float) -> QColor:
@@ -30,9 +32,9 @@ class AnimatedToggleSwitch(QWidget):
         self._hovered = False
         self._thumb_position = 8.0
 
-        self._animation = QPropertyAnimation(self, b"thumbPosition")
-        self._animation.setDuration(220)
-        self._animation.setEasingCurve(QEasingCurve.OutCubic)
+        self._animation = QPropertyAnimation(self, b"thumbPosition", self)
+        self._animation.setDuration(260)
+        self._animation.setEasingCurve(spatial_easing())
 
     def set_theme(self, theme):
         self.theme = theme
@@ -100,7 +102,10 @@ class AnimatedToggleSwitch(QWidget):
 
         p.setPen(Qt.NoPen)
         p.setBrush(QBrush(cur_thumb))
-        p.drawEllipse(QRectF(self._thumb_position, thumb_y, thumb_size, thumb_size))
+        # Stretch only in transit; keep both resting shapes and the hit box intact.
+        stretch = 12.0 * ratio * (1.0 - ratio)
+        thumb = QRectF(self._thumb_position - stretch, thumb_y, thumb_size + 2 * stretch, thumb_size)
+        p.drawRoundedRect(thumb, thumb_size / 2, thumb_size / 2)
 
         # 3. Draw Checkmark inside active thumb (fades in smoothly)
         check_alpha = max(0.0, min(1.0, (ratio - 0.25) / 0.75))
@@ -133,7 +138,7 @@ class AnimatedToggleSwitch(QWidget):
 
         end_pos = 24.0 if self._enabled else 8.0
 
-        if not animated:
+        if not animated or not self.isVisible() or not motion_enabled(self):
             self._animation.stop()
             self._thumb_position = end_pos
             self.update()
@@ -146,6 +151,10 @@ class AnimatedToggleSwitch(QWidget):
         self._animation.setStartValue(self._thumb_position)
         self._animation.setEndValue(end_pos)
         self._animation.start()
+
+    def hideEvent(self, event):
+        self.toggle(self._enabled, animated=False)
+        super().hideEvent(event)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:

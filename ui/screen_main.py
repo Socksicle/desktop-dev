@@ -1,12 +1,12 @@
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QSizePolicy, QSpacerItem
+    QWidget, QFrame, QGridLayout, QVBoxLayout, QHBoxLayout, QLabel, QSizePolicy, QSpacerItem
 )
-from PySide6.QtCore import Qt, Signal, QPoint
+from PySide6.QtCore import Qt, Signal
 
 from .hero_power_button import HeroPowerButton
+from .experimental_power_button import ExperimentalPowerButton
+from .theme_qss import set_role
 from .traffic_speed_widget import TrafficSpeedWidget
-from .card_active_server import CardActiveServer
-from .bento_telemetry_card import BentoTelemetryCard
 from .server_filter_bar import ServerFilterBar
 from .server_list_panel import ServerListPanel
 from .m3_scroll_area import M3ScrollArea
@@ -25,8 +25,7 @@ class ScreenMain(QWidget):
 
     Hero vertical rhythm (layoutMainHero children):
       power button mt14, status mt14, status hint mt3 (only while
-      connecting), active server card mt18, telemetry card mt10, filter bar
-      mt20.
+      connecting), then traffic if enabled and the server filter bar.
     """
 
     connectClicked = Signal()
@@ -36,6 +35,7 @@ class ScreenMain(QWidget):
     def __init__(self, theme, parent=None, invert_scroll: bool = False, ping_display_mode: int = 0):
         super().__init__(parent)
         self.theme = theme
+        self._experimental_ui = bool(getattr(theme, "experimental_ui", False))
         self._invert_scroll = bool(invert_scroll)
         self._ping_display_mode = int(ping_display_mode)
         self._is_split_mode = None
@@ -45,10 +45,7 @@ class ScreenMain(QWidget):
         self.set_status(tr("status.disconnected"), False)
 
     def _setup_ui(self):
-        self._show_active_card = False
-        self._show_ip_card = False
         self._show_traffic_speed = True
-        self._telemetry_connected = False
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
@@ -71,7 +68,10 @@ class ScreenMain(QWidget):
         split_layout.setSpacing(20)
         self._split_left_host = QVBoxLayout()
         self._split_left_host.setContentsMargins(0, 0, 0, 0)
-        self._split_left_host.addStretch(1)
+        if self._experimental_ui:
+            self._split_left_host.addSpacing(6)
+        else:
+            self._split_left_host.addStretch(1)
         self._split_left_host.addStretch(1)
         split_layout.addLayout(self._split_left_host, 0)
 
@@ -91,52 +91,40 @@ class ScreenMain(QWidget):
         hero.setContentsMargins(0, 0, 0, 14)  # 14 + first card top 6 = 20
         hero.setSpacing(0)
         self._hero_layout = hero
+        if self._experimental_ui:
+            self._add_experimental_connection_panel(hero)
+        else:
+            self.hero_btn = HeroPowerButton(theme=self.theme)
+            self.hero_btn.clicked.connect(self.connectClicked.emit)
+            hero.addSpacing(14)
+            hero.addWidget(self.hero_btn, 0, Qt.AlignCenter)
 
-        self.hero_btn = HeroPowerButton(theme=self.theme)
-        self.hero_btn.clicked.connect(self.connectClicked.emit)
-        hero.addSpacing(14)
-        hero.addWidget(self.hero_btn, 0, Qt.AlignCenter)
+            status_box = QVBoxLayout()
+            status_box.setContentsMargins(0, 0, 0, 0)
+            status_box.setSpacing(3)
+            self.status_label = QLabel(tr("status.disconnected"))
+            self.status_label.setAlignment(Qt.AlignCenter)
+            self.status_label.setTextFormat(Qt.PlainText)
+            status_box.addWidget(self.status_label, 0, Qt.AlignCenter)
 
-        status_box = QVBoxLayout()
-        status_box.setContentsMargins(0, 0, 0, 0)
-        status_box.setSpacing(3)
-        self.status_label = QLabel(tr("status.disconnected"))
-        self.status_label.setAlignment(Qt.AlignCenter)
-        self.status_label.setTextFormat(Qt.PlainText)
-        status_box.addWidget(self.status_label, 0, Qt.AlignCenter)
+            self.status_hint = QLabel(tr("status.tunnel"))
+            self.status_hint.setAlignment(Qt.AlignCenter)
+            self.status_hint.setTextFormat(Qt.PlainText)
+            self.status_hint.hide()
+            status_box.addWidget(self.status_hint, 0, Qt.AlignCenter)
 
-        self.status_hint = QLabel(tr("status.tunnel"))
-        self.status_hint.setAlignment(Qt.AlignCenter)
-        self.status_hint.setTextFormat(Qt.PlainText)
-        self.status_hint.hide()
-        status_box.addWidget(self.status_hint, 0, Qt.AlignCenter)
-
-        status_wrapper = QWidget()
-        sw_lay = QVBoxLayout(status_wrapper)
-        sw_lay.setContentsMargins(0, 0, 0, 0)
-        sw_lay.addLayout(status_box)
-        hero.addSpacing(14)
-        hero.addWidget(status_wrapper)
+            status_wrapper = QWidget()
+            sw_lay = QVBoxLayout(status_wrapper)
+            sw_lay.setContentsMargins(0, 0, 0, 0)
+            sw_lay.addLayout(status_box)
+            hero.addSpacing(14)
+            hero.addWidget(status_wrapper)
 
         self.traffic_widget = TrafficSpeedWidget(theme=self.theme, parent=self)
         self._traffic_top_spacer = QSpacerItem(1, 0, QSizePolicy.Minimum, QSizePolicy.Fixed)
         hero.addItem(self._traffic_top_spacer)
         hero.addWidget(self.traffic_widget, 0, Qt.AlignCenter)
         self.traffic_widget.hide()
-
-        self.card_active = CardActiveServer(theme=self.theme, ping_display_mode=self._ping_display_mode)
-        self._active_spacer = QSpacerItem(1, 18, QSizePolicy.Minimum, QSizePolicy.Fixed)
-        hero.addItem(self._active_spacer)
-        hero.addWidget(self.card_active)
-        self.card_active.hide()
-        self._active_spacer.changeSize(1, 0, QSizePolicy.Minimum, QSizePolicy.Fixed)
-
-        self.card_telemetry = BentoTelemetryCard(theme=self.theme)
-        self._telemetry_spacer = QSpacerItem(1, 10, QSizePolicy.Minimum, QSizePolicy.Fixed)
-        hero.addItem(self._telemetry_spacer)
-        hero.addWidget(self.card_telemetry)
-        self.card_telemetry.hide()
-        self._telemetry_spacer.changeSize(1, 0, QSizePolicy.Minimum, QSizePolicy.Fixed)
 
         self._list_pane = QWidget()
         list_lay = QVBoxLayout(self._list_pane)
@@ -158,6 +146,33 @@ class ScreenMain(QWidget):
 
         self._apply_responsive_layout(force=True)
         self._apply_status_style()
+
+    def _add_experimental_connection_panel(self, hero):
+        self._connection_panel = QFrame(self._hero_pane)
+        self._connection_panel.setObjectName("experimentConnectionPanel")
+        grid = QGridLayout(self._connection_panel)
+        grid.setContentsMargins(15, 11, 12, 11)
+        grid.setHorizontalSpacing(8)
+        grid.setVerticalSpacing(2)
+        grid.setColumnStretch(0, 1)
+        self._connection_kicker = QLabel(tr("set.group_network"), self._connection_panel)
+        set_role(self._connection_kicker, "experiment-kicker")
+        grid.addWidget(self._connection_kicker, 0, 0)
+        self.status_label = QLabel(tr("status.disconnected"), self._connection_panel)
+        self.status_label.setTextFormat(Qt.PlainText)
+        self.status_label.setWordWrap(True)
+        grid.addWidget(self.status_label, 1, 0)
+
+        self.hero_btn = ExperimentalPowerButton(theme=self.theme)
+        self.hero_btn.clicked.connect(self.connectClicked.emit)
+        grid.addWidget(self.hero_btn, 0, 1, 2, 1, Qt.AlignRight | Qt.AlignVCenter)
+
+        self.status_hint = QLabel(tr("status.tunnel"), self._connection_panel)
+        self.status_hint.setTextFormat(Qt.PlainText)
+        self.status_hint.setWordWrap(True)
+        self.status_hint.hide()
+        grid.addWidget(self.status_hint, 3, 0, 1, 2)
+        hero.addWidget(self._connection_panel)
 
     def _apply_responsive_layout(self, force: bool = False):
         split = self.width() >= self.SPLIT_VIEW_BREAKPOINT
@@ -192,13 +207,7 @@ class ScreenMain(QWidget):
 
     def set_ping_display_mode(self, mode: int):
         self._ping_display_mode = int(mode)
-        self.card_active.set_ping_display_mode(mode)
         self.server_panel.set_ping_display_mode(mode)
-
-    def set_show_flags(self, show: bool):
-        """Show or hide country flags (mobile showFlags parity)."""
-        self.card_active.set_show_flags(show)
-        self.card_telemetry.set_show_flags(show)
 
     def set_status(self, text: str, is_connected: bool,
                    is_connecting: bool = False, is_error: bool = False):
@@ -216,23 +225,19 @@ class ScreenMain(QWidget):
             self.status_hint.setText(tr("status.error_hint"))
             self.status_hint.show()
             self._set_traffic_visible(False)
-            self._set_telemetry(False, stop=True)
         elif is_connected:
             self.status_label.setText(text or tr("status.connected"))
             self.status_hint.hide()
             self._set_traffic_visible(self._show_traffic_speed)
-            self._set_telemetry(True)
         elif is_connecting:
             self.status_label.setText(text or tr("status.connecting_alt"))
             self.status_hint.setText(tr("status.tunnel"))
             self.status_hint.show()
             self._set_traffic_visible(False)
-            self._set_telemetry(False)
         else:
             self.status_label.setText(tr("status.disconnected"))
             self.status_hint.hide()
             self._set_traffic_visible(False)
-            self._set_telemetry(False, stop=True)
 
         self._apply_status_style()
 
@@ -252,28 +257,6 @@ class ScreenMain(QWidget):
     def update_traffic_speed(self, up_bps: int, down_bps: int):
         self.traffic_widget.set_speed(up_bps, down_bps)
 
-    def _set_telemetry(self, visible: bool, stop: bool = False):
-        self._telemetry_connected = bool(visible)
-        shown = bool(visible and self._show_ip_card)
-        self.card_telemetry.setVisible(shown)
-        self._telemetry_spacer.changeSize(1, 10 if shown else 0, QSizePolicy.Minimum, QSizePolicy.Fixed)
-        self._hero_layout.invalidate()
-        if not visible and stop:
-            self.card_telemetry.stop_session()
-
-    def set_cards_visibility(self, show_active: bool = False, show_ip: bool = False):
-        """Apply Settings toggles for the main-screen cards visibility."""
-        self._show_active_card = bool(show_active)
-        self._show_ip_card = bool(show_ip)
-        self.card_active.setVisible(self._show_active_card)
-        self._active_spacer.changeSize(
-            1, 18 if self._show_active_card else 0, QSizePolicy.Minimum, QSizePolicy.Fixed)
-        telem_shown = bool(self._telemetry_connected and self._show_ip_card)
-        self.card_telemetry.setVisible(telem_shown)
-        self._telemetry_spacer.changeSize(
-            1, 10 if telem_shown else 0, QSizePolicy.Minimum, QSizePolicy.Fixed)
-        self._hero_layout.invalidate()
-
     def _apply_status_style(self):
         from ui.theme_qss import set_role
         state = self._status_state
@@ -283,19 +266,20 @@ class ScreenMain(QWidget):
             role = "status-ok"
         else:
             role = "status-idle"
+        if self._experimental_ui:
+            visual_state = "working" if state["connecting"] else role.removeprefix("status-")
+            set_role(self._connection_panel, f"experiment-{visual_state}", repolish=True)
+            set_role(self.status_label, f"experiment-state-{visual_state}", repolish=True)
+            set_role(self.status_hint, "experiment-hint", repolish=True)
+            action = tr("tray.disconnect" if state["connected"] or state["connecting"] else "tray.connect")
+            self.hero_btn.setText(action)
+            self.hero_btn.setAccessibleName(action)
+            self.hero_btn.update()
+            return
         set_role(self.status_label, role, repolish=True)
         set_role(self.status_hint, "status-hint")
 
 
-
-    def scroll_to_list(self):
-        """Jump so the first server-list row sits at the top of the view."""
-        if self._is_split_mode:
-            self._split_scroll.verticalScrollBar().setValue(0)
-            return
-        target = self._list_pane.mapTo(self.content, QPoint(0, 0)).y()
-        bar = self.scroll.verticalScrollBar()
-        bar.setValue(max(bar.minimum(), min(target, bar.maximum())))
 
     def retranslate_ui(self):
         state = self._status_state
@@ -308,9 +292,10 @@ class ScreenMain(QWidget):
             self.status_label.setText(tr("status.connected"))
         else:
             self.status_label.setText(tr("status.disconnected"))
-        self.card_active.retranslate_ui()
-        self.card_telemetry.retranslate_ui()
         self.filter_bar.retranslate_ui()
+        if self._experimental_ui:
+            self._connection_kicker.setText(tr("set.group_network"))
+            self._apply_status_style()
 
     def apply_theme_fast(self, theme):
         self.theme = theme
@@ -326,8 +311,6 @@ class ScreenMain(QWidget):
         self._split_scroll.apply_theme(theme)
         self.hero_btn.apply_theme(theme)
         self.traffic_widget.apply_theme(theme)
-        self.card_active.apply_theme(theme)
-        self.card_telemetry.apply_theme(theme)
         self.filter_bar.apply_theme(theme)
         self.server_panel.apply_theme(theme)
         self._apply_status_style()

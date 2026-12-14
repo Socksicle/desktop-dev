@@ -1,15 +1,18 @@
 import logging
+from contextlib import contextmanager
 
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QGraphicsOpacityEffect, QButtonGroup, QLabel,
     QSpacerItem, QSizePolicy, QScrollArea,
 )
-from PySide6.QtCore import Qt, Signal, Slot, QPropertyAnimation, QThreadPool, QPoint
+from PySide6.QtCore import Qt, Signal, Slot, QPropertyAnimation, QThreadPool, QPoint, QRect
 
 try:
     import shiboken6
 except ImportError:
     shiboken6 = None
+from .anim_utils import motion_enabled
+from .group_reveal import GroupReveal
 from .server_item import ServerItem
 from .group_header_card import GroupHeaderCard
 from .virtual_server_group import VirtualGroup
@@ -49,6 +52,7 @@ class ServerListPanel(QWidget):
         self._ping_display_mode = int(ping_display_mode)
         self._server_items = []
         self._group_cards = []
+        self._group_reveal = None
         self._virtualizer = ServerListVirtualizer(self)
         self._selected_index: int = -1
         self._selected_key: str | None = None
@@ -149,6 +153,46 @@ class ServerListPanel(QWidget):
                     self._selected_key = server_identity(self._last_servers[idx])
                 self.serverSelected.emit(idx)
 
+    @contextmanager
+    def animate_group_change(self, key: str, *, expanding: bool):
+        # The committed layout stays live throughout: only the old viewport
+        # pixels below the clicked header animate, even for thousands of rows.
+        if self._group_reveal:
+            self._group_reveal.reset()
+        snapshot = None
+        card = next((card for card in self._group_cards if card.key == key), None)
+        if self.isVisible() and not self._query.strip() and card and motion_enabled(self):
+            scroll = self.parentWidget()
+            while scroll is not None and not isinstance(scroll, QScrollArea):
+                scroll = scroll.parentWidget()
+            if scroll is not None:
+                viewport = scroll.viewport()
+                top = card.mapTo(viewport, QPoint(0, card.height())).y()
+                if 0 < top < viewport.height():
+                    rect = QRect(0, top, viewport.width(), viewport.height() - top)
+                    scroll_value = scroll.verticalScrollBar().value()
+                    snapshot = viewport.grab(rect)
+                    if self._group_reveal is None:
+                        self._group_reveal = GroupReveal(viewport)
+                        scroll.verticalScrollBar().valueChanged.connect(self._group_reveal.reset)
+        try:
+            yield
+        finally:
+            if snapshot is not None and not snapshot.isNull():
+                # Activate the fresh layout before recording its scroll anchor.
+                # If the range clamps on collapse, skip the stale snapshot.
+                self.layout().activate()
+                y = card.mapTo(viewport, QPoint(0, card.height())).y()
+                if 0 < y < viewport.height() and scroll.verticalScrollBar().value() == scroll_value:
+                    rect.setTop(y)
+                    self._group_reveal.play(rect, snapshot, expanding)
+
+    def server_at(self, index):
+        return self._last_servers[index] if 0 <= index < len(self._last_servers) else None
+
+    def index_for_identity(self, identity):
+        return next((i for i, srv in enumerate(self._last_servers) if server_identity(srv) == identity), -1)
+
     def refresh(self, servers, connected_server_key=None, groups=None):
         """Rebuild the list, reusing existing rows and cards when possible.
 
@@ -165,6 +209,10 @@ class ServerListPanel(QWidget):
         """
         self._last_servers = list(servers)
         self._last_groups = groups
+        if self._selected_key is not None:
+            self._selected_index = next(
+                (i for i, server in enumerate(servers) if server_identity(server) == self._selected_key), -1,
+            )
         self._last_connected_key = connected_server_key
 
         layout = self.layout()

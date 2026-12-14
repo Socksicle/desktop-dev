@@ -26,19 +26,17 @@ def test_selection_survives_group_collapse_and_connect(main_win, monkeypatch):
     # Select "Sub B" (flat index 2)
     win.server_panel._server_items[2].radio.setChecked(True)
     assert win.server_panel.get_selected_index() == 2
-    assert "Sub B" in win.screen_main.card_active.server_name_label.text()
+    assert win._current_servers()[2].name == "Sub B"
 
     # Collapse other group: selection stays on Sub B
     win._on_group_collapsed("__manual__")
     assert _flat_names(win) == ["Sub A", "Sub B"]
     assert win._selected_server_key == "sub-b"
-    assert "Sub B" in win.screen_main.card_active.server_name_label.text()
     assert win.server_panel.get_selected_index() == 2
 
-    # Collapse own group: card keeps showing it, radio is -1
+    # Collapse own group: identity is persisted even without a visible radio
     win._on_group_collapsed("TestSub")
     assert win._selected_server_key == "sub-b"
-    assert "Sub B" in win.screen_main.card_active.server_name_label.text()
     assert win.server_panel.get_selected_index() == -1
 
     # Connect while collapsed: uses hidden selection
@@ -55,7 +53,7 @@ def test_selection_survives_group_collapse_and_connect(main_win, monkeypatch):
     # Expanding restores checked radio
     win._on_group_collapsed("TestSub")
     assert win.server_panel.get_selected_index() == 2
-    assert "Sub B" in win.screen_main.card_active.server_name_label.text()
+    assert win._current_servers()[2].name == "Sub B"
 
 
 def test_selection_subscription_update_and_fallback(main_win):
@@ -72,7 +70,7 @@ def test_selection_subscription_update_and_fallback(main_win):
     ]
     win._refresh_server_list()
     assert win._selected_server_key == "sub-a"
-    assert "Sub A renamed" in win.screen_main.card_active.server_name_label.text()
+    assert win._current_servers()[win.server_panel.get_selected_index()].name == "Sub A renamed"
     assert win.server_panel.get_selected_index() == 2
 
     # Server disappears: falls back to default first server
@@ -81,7 +79,7 @@ def test_selection_subscription_update_and_fallback(main_win):
                password="pw3", protocol=ProxyProtocol.SHADOWSOCKS),
     ]
     win._refresh_server_list()
-    assert "Manual One" in win.screen_main.card_active.server_name_label.text()
+    assert win._current_servers()[win.server_panel.get_selected_index()].name == "Manual One"
     assert win.server_panel.get_selected_index() == 0
 
 
@@ -254,7 +252,6 @@ def test_hotswap_xhttp_shows_info_dialog(main_win, monkeypatch):
 
     # UI selection must NOT fall on xhttp_server; it must remain on curr_server
     assert win._selected_server_key == server_identity(curr_server)
-    assert "Normal Server" in win.screen_main.card_active.server_name_label.text()
     curr_idx = next(i for i, s in enumerate(servers) if s.key == "s1")
     assert win.server_panel.get_selected_index() == curr_idx
     assert "Xray" in infos[0][2]

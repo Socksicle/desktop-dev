@@ -314,6 +314,8 @@ STRINGS = {
     "set.hub_system_sub": "Autostart, tray, event log",
     "set.amoled": "AMOLED Pure Dark",
     "set.amoled_sub": "Pure black background (#000000)",
+    "set.experimental_ui": "Experimental desktop layout",
+    "set.experimental_ui_sub": "Preview a compact dashboard and new transitions. Restart Socksicle to apply.",
     "set.theme_spec": "Material color spec",
     "set.invert": "Invert scrolling",
     "set.invert_sub": "Alternative mouse wheel direction",
