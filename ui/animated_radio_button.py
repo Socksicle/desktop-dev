@@ -24,10 +24,6 @@ def _get_shared_fonts() -> dict[str, QFont]:
         fs.setFamilies(UI_FONT_FAMILIES)
         fs.setPointSize(8)
 
-        ff = QFont()
-        ff.setFamilies(["Segoe UI Emoji", "Noto Color Emoji"])
-        ff.setPointSize(11)
-
         fbadge = QFont()
         fbadge.setFamilies(UI_FONT_FAMILIES)
         fbadge.setPixelSize(10)
@@ -36,13 +32,12 @@ def _get_shared_fonts() -> dict[str, QFont]:
         _SHARED_FONTS["normal"] = fn
         _SHARED_FONTS["bold"] = fb
         _SHARED_FONTS["sub"] = fs
-        _SHARED_FONTS["flag"] = ff
         _SHARED_FONTS["badge"] = fbadge
     return _SHARED_FONTS
 
 
 class AnimatedRadioButton(QRadioButton):
-    """Material 3 Card Radio Button with flag squircle, active indicator dot, and host subtitle.
+    """Material 3 Card Radio Button with an active indicator dot, and host subtitle.
 
     Ported 1-to-1 from mobile item_server_node.xml & ServerNodeBinder.kt.
     """
@@ -50,7 +45,6 @@ class AnimatedRadioButton(QRadioButton):
     def __init__(self, theme, parent=None):
         super().__init__(parent)
         self.theme = theme
-        self._show_flags = False
         self._bg_color = self._compute_bg(checked=False, hovered=False)
         self._bg_anim: Optional[QPropertyAnimation] = None
 
@@ -59,10 +53,8 @@ class AnimatedRadioButton(QRadioButton):
         self._font_normal = fonts["normal"]
         self._font_bold = fonts["bold"]
         self._font_sub = fonts["sub"]
-        self._font_flag = fonts["flag"]
         self._font_badge = fonts["badge"]
 
-        self.flag_emoji = "🌐"
         self.host_text = ""
         self.badge_text = ""
 
@@ -171,22 +163,7 @@ class AnimatedRadioButton(QRadioButton):
             p.setBrush(QBrush(QColor(255, 255, 255, 30)))
             p.drawEllipse(QPointF(dot_cx, dot_cy), 4.0, 4.0)
 
-        if self._show_flags:
-            flag_x = 28.0
-            flag_y = (h - 28.0) / 2.0
-            flag_rect = QRectF(flag_x, flag_y, 28.0, 28.0)
-
-            p.setPen(QPen(QColor(147, 143, 153, 40), 1.0))
-            p.setBrush(QBrush(QColor(255, 255, 255, 12)))
-            p.drawRoundedRect(flag_rect, 9, 9)
-
-            p.setFont(self._font_flag)
-            p.setPen(QColor(255, 255, 255))
-            p.drawText(flag_rect, Qt.AlignCenter, self.flag_emoji)
-            text_x = 64.0
-        else:
-            text_x = 28.0
-
+        text_x = 28.0
         text_avail_w = max(40.0, w - text_x - self._actions_width - 8.0)
 
         badge_text = getattr(self, "badge_text", "")

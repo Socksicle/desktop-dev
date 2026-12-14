@@ -43,11 +43,10 @@ class ServerListPanel(QWidget):
     pingResultReceived = Signal(object, float)
     pingFinished = Signal(str)
 
-    def __init__(self, theme, parent=None, ping_display_mode: int = 0, show_flags: bool = False):
+    def __init__(self, theme, parent=None, ping_display_mode: int = 0):
         super().__init__(parent)
         self.theme = theme
         self._ping_display_mode = int(ping_display_mode)
-        self._show_flags = bool(show_flags)
         self._server_items = []
         self._group_cards = []
         self._virtualizer = ServerListVirtualizer(self)
@@ -293,8 +292,7 @@ class ServerListPanel(QWidget):
         """Add a row for ``server``, reusing a detached row when available."""
         item = take_fn(server)
         if item is None:
-            item = ServerItem(server.name, server, self.theme, ping_display_mode=self._ping_display_mode,
-                              show_flags=self._show_flags)
+            item = ServerItem(server.name, server, self.theme, ping_display_mode=self._ping_display_mode)
         else:
             # A rebound row must not keep the previous row's checked state;
             # the connected marker / selection restore below decide it.
@@ -361,7 +359,7 @@ class ServerListPanel(QWidget):
 
     def _setup_virtual_item(self, item, srv, flat_idx):
         item.radio.setChecked(False)
-        item.update_server(srv.name, srv, show_flags=self._show_flags)
+        item.update_server(srv.name, srv)
         self._wire_delete_button(item, srv)
         if flat_idx >= 0:
             self._button_group.addButton(item.radio, flat_idx)
@@ -386,14 +384,6 @@ class ServerListPanel(QWidget):
             item.set_ping_display_mode(self._ping_display_mode)
         for item in self._item_pool:
             item.set_ping_display_mode(self._ping_display_mode)
-
-    def set_show_flags(self, show: bool):
-        """Show or hide country flags in all rows (mobile showFlags parity)."""
-        self._show_flags = bool(show)
-        for item in self._server_items:
-            item.set_show_flags(self._show_flags)
-        for item in self._item_pool:
-            item.set_show_flags(self._show_flags)
 
     def _emit_deleted(self, server):
         # The row owns its server object: emit it directly instead of a

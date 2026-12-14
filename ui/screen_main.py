@@ -199,7 +199,6 @@ class ScreenMain(QWidget):
         """Show or hide country flags (mobile showFlags parity)."""
         self.card_active.set_show_flags(show)
         self.card_telemetry.set_show_flags(show)
-        self.server_panel.set_show_flags(show)
 
     def set_status(self, text: str, is_connected: bool,
                    is_connecting: bool = False, is_error: bool = False):

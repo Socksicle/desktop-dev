@@ -15,12 +15,11 @@ from .config_tag_badge import ConfigTagBadge, build_badge_texts
 from .animated_radio_button import AnimatedRadioButton
 from .qr_overlay_dialog import show_server_qr_dialog
 
-_FLAG_RE = re.compile(r"[\U0001F1E6-\U0001F1FF]{2}")
+_FLAG_PREFIX_RE = re.compile(r"^\s*[\U0001F1E6-\U0001F1FF]{2}[\s|·:–—-]*")
 
 
 class ServerItem(QFrame):
-    def __init__(self, text, server=None, theme=None, parent=None, ping_display_mode: int = 0,
-                 show_flags: bool = False):
+    def __init__(self, text, server=None, theme=None, parent=None, ping_display_mode: int = 0):
         super().__init__(parent)
         self.server = server
         self.theme = theme
@@ -92,15 +91,13 @@ class ServerItem(QFrame):
         self.share_button.hide()
         self.delete_button.hide()
         self._style_actions()
-        self._raw_name = text or ""
-        self._clean_name = text or ""
-        self.update_server(text, server, show_flags=show_flags)
+        self.update_server(text, server)
         self.setFixedHeight(48)
 
     def _on_badge_width_changed(self, _width: int):
         self._recompute_actions_width()
 
-    def update_server(self, text, server=None, show_flags: bool | None = None):
+    def update_server(self, text, server=None):
         """Rebind the row to (possibly new) server data without recreating widgets.
 
         Lets ServerListPanel.refresh() reuse rows across rebuilds instead of
@@ -109,28 +106,16 @@ class ServerItem(QFrame):
         changes go through apply_theme().
         """
         self.server = server
-        if show_flags is not None:
-            self.radio._show_flags = bool(show_flags)
-
-        self._raw_name = text or ""
-        flag = getattr(server, "flag_emoji", None) if server else None
-        if not flag or flag == "🌐":
-            from utils.geo_utils import detect_flag, extract_name_and_emoji
-            host = getattr(server, "host", "") if server else ""
-            detected_flag, _ = detect_flag(text, host)
-            clean_text, flag = extract_name_and_emoji(text, detected_flag)
-        else:
-            from utils.geo_utils import extract_name_and_emoji
-            clean_text, _ = extract_name_and_emoji(text, flag)
-
-        self._clean_name = clean_text
-        self.radio.flag_emoji = flag
+        # Region flag emoji at the start of imported node names can render
+        # as two letters on Windows. Remove just that display prefix; keep
+        # the model name and geographic metadata intact for filtering.
+        label = _FLAG_PREFIX_RE.sub("", text or "", count=1)
+        self.radio.setText(label or getattr(server, "host", "") or "")
         if server:
             from utils.engines.common import needs_xray_bridge
             self.radio.badge_text = "xray" if needs_xray_bridge(server) else ""
         else:
             self.radio.badge_text = ""
-        self._apply_display_name()
 
         if server:
             host = getattr(server, "host", "") or getattr(server, "server", "")
@@ -396,17 +381,6 @@ class ServerItem(QFrame):
         else:
             self._apply_ping_visibility()
         self._recompute_actions_width()
-
-    def _apply_display_name(self):
-        """Use clean name when the flag tile is visible; keep full name with emoji otherwise."""
-        display_name = self._clean_name if self.radio._show_flags else self._raw_name
-        self.radio.setText(display_name)
-
-    def set_show_flags(self, show: bool):
-        """Show or hide the country flag tile (mobile showFlags parity)."""
-        self.radio._show_flags = bool(show)
-        self._apply_display_name()
-        self.radio.update()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

@@ -120,7 +120,6 @@ class ServerListVirtualizer:
         return ServerItem(
             srv.name, srv, self.panel.theme,
             ping_display_mode=self.panel._ping_display_mode,
-            show_flags=self.panel._show_flags
         )
 
     def sync_group_widgets(self, vg: VirtualGroup, new_first: int, new_last: int, take_fn: Optional[Callable] = None):

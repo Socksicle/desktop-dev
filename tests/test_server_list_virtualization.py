@@ -23,7 +23,6 @@ def test_shared_fonts_across_animated_radio_buttons():
     assert r1._font_normal is r2._font_normal
     assert r1._font_bold is r2._font_bold
     assert r1._font_sub is r2._font_sub
-    assert r1._font_flag is r2._font_flag
 
 
 def test_lazy_timer_and_animation_allocation():
@@ -181,3 +180,32 @@ def test_grouped_search_filters_each_group_once(monkeypatch):
     assert calls == [[first], [second]]
     assert [item.server for item in panel._server_items] == [first]
     assert len(panel._group_cards) == 1
+
+def test_server_row_reuses_text_without_country_tiles(qapp):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    first = Server(
+        name="🇩🇪 · Frankfurt", host="frankfurt.example", port=443,
+        protocol=ProxyProtocol.VLESS, country_code="DE", flag_emoji="🇩🇪",
+    )
+    second = Server(
+        name="FI · Helsinki", host="helsinki.example", port=443,
+        protocol=ProxyProtocol.TROJAN, country_code="FI", flag_emoji="🇫🇮",
+    )
+    panel = ServerListPanel(M3Theme())
+    panel.refresh([first, second])
+    panel.show()
+    first_item, second_item = panel._server_items
+    assert first_item.radio.text() == "Frankfurt"
+    assert second_item.radio.text() == second.name  # Real text in the name is preserved.
+    assert first.name == "🇩🇪 · Frankfurt" and first.flag_emoji == "🇩🇪"
+    assert first_item.radio.host_text == "frankfurt.example:443"
+    assert not hasattr(first_item.radio, "flag_emoji")
+    first_item.set_ping(27)
+    assert "27ms" in first_item.ping_label.text()
+    first_item.radio.setFocus()
+    QTest.keyClick(first_item.radio, Qt.Key_Space)
+    assert panel.get_selected_index() == 0
+    panel.set_query("country:FI")
+    assert [item.server for item in panel._server_items] == [second]
