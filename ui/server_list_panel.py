@@ -13,6 +13,7 @@ except ImportError:
     shiboken6 = None
 from .anim_utils import motion_enabled
 from .group_reveal import GroupReveal
+from .ping_reorder import PingReorder, row_identity
 from .server_item import ServerItem
 from .group_header_card import GroupHeaderCard
 from .virtual_server_group import VirtualGroup
@@ -45,6 +46,7 @@ class ServerListPanel(QWidget):
     groupDeleteRequested = Signal(str)
     pingResultReceived = Signal(object, float)
     pingFinished = Signal(str)
+    pingApplied = Signal(object)
 
     def __init__(self, theme, parent=None, ping_display_mode: int = 0):
         super().__init__(parent)
@@ -53,6 +55,8 @@ class ServerListPanel(QWidget):
         self._server_items = []
         self._group_cards = []
         self._group_reveal = None
+        self._ping_reorder = None
+        self._live_reorder = False
         self._virtualizer = ServerListVirtualizer(self)
         self._selected_index: int = -1
         self._selected_key: str | None = None
@@ -187,6 +191,173 @@ class ServerListPanel(QWidget):
                     rect.setTop(y)
                     self._group_reveal.play(rect, snapshot, expanding)
 
+    def _row_locations(self, viewport, rank):
+        rows = {}
+        for item in self._server_items:
+            key = row_identity(item)
+            if id(item.server) not in rank or not item.isVisible():
+                continue
+            rect = QRect(item.mapTo(viewport, QPoint()), item.size())
+            if rect.bottom() >= -60 and rect.top() <= viewport.height() + 60:
+                rows[key] = (item, rect)
+        return rows
+
+    def _sync_offscreen_ranks(self, servers, groups):
+        if not self._virtual_groups:
+            return False
+        sources = {group["key"]: group["servers"] for group in groups}
+        if any(
+            vg.items and any(item.server is not srv for item, srv in zip(
+                vg.items, sources[vg.key][vg.first_idx:vg.last_idx],
+            )) for vg in self._virtual_groups
+        ):
+            return False
+        # The scrolling window sees the same rows; update model order and IDs
+        # without touching the widget pool, geometry, snapshots, or the timer.
+        indices = {id(srv): index for index, srv in enumerate(servers)}
+        self._last_servers = servers
+        self._last_groups = groups
+        self._selected_index = self.index_for_identity(self._selected_key)
+        for vg in self._virtual_groups:
+            vg.servers = sources[vg.key]
+            vg.flat_indices = indices
+            for item in vg.items:
+                self._button_group.setId(item.radio, indices[id(item.server)])
+        return True
+
+    def refresh_ping_order(self, servers, groups, changed_groups):
+        """Apply one GUI turn of measurements, animating only visible changed rows."""
+        if not self._query.strip() and self._sync_offscreen_ranks(servers, groups):
+            return
+        scroll = self._virtualizer.get_scroll_area()
+        if scroll is None or not self.isVisible() or self._query.strip():
+            self.refresh(servers, self._last_connected_key, groups)
+            return
+        viewport = scroll.viewport()
+        old_rank = {
+            id(server): (group["key"], i)
+            for group in self._last_groups
+            if group["key"] in changed_groups and not group.get("collapsed")
+            for i, server in enumerate(group["servers"])
+        }
+        new_rank = {
+            id(server): (group["key"], i)
+            for group in groups
+            if group["key"] in changed_groups and not group.get("collapsed")
+            for i, server in enumerate(group["servers"])
+        }
+        # The top of the list stays pinned to its start. Below the top, use
+        # the first stationary visible row, or the top visible identity.
+        scroll_bar = scroll.verticalScrollBar()
+        scroll_before = scroll_bar.value()
+        anchors = self._row_locations(
+            viewport, {id(item.server) for item in self._server_items},
+        ) if scroll_before else {}
+        visible = sorted(
+            ((rect.top(), id(item.server)) for item, rect in anchors.values() if rect.top() >= 0),
+        )
+        anchor = min(visible, default=None, key=lambda a: (
+            old_rank.get(a[1]) != new_rank.get(a[1]), a[0],
+        ))
+        offset = 0
+        if anchor and anchor[1] in old_rank and anchor[1] in new_rank:
+            offset = (new_rank[anchor[1]][1] - old_rank[anchor[1]][1]) * VirtualGroup.ROW_STEP
+
+        moving = motion_enabled(self) and any(
+            old_rank[key] != new_rank.get(key) for key in old_rank
+        )
+        positions = self._ping_reorder.positions() if self._ping_reorder and moving else {}
+        old_rows = self._row_locations(viewport, old_rank) if moving else {}
+        previous_focus = next(
+            (row_identity(item) for item in self._server_items if item.radio.hasFocus()), None,
+        )
+        self._live_reorder = True
+        try:
+            if self._virtual_groups:
+                self._last_servers, self._last_groups = servers, groups
+                self._selected_index = self.index_for_identity(self._selected_key)
+                sources = {group["key"]: group["servers"] for group in groups}
+                indices = {id(srv): index for index, srv in enumerate(servers)}
+                blocked = self._button_group.blockSignals(True)
+                self.setUpdatesEnabled(False)
+                try:
+                    self._virtualizer.apply_sorted_groups(sources, indices)
+                finally:
+                    self.setUpdatesEnabled(True)
+                    self._button_group.blockSignals(blocked)
+            else:
+                self.refresh(servers, self._last_connected_key, groups)
+            self.layout().activate()
+            if offset:
+                scroll_bar.setValue(scroll_before + offset)
+        finally:
+            self._live_reorder = False
+
+        self._restore_row_navigation(previous_focus)
+        if not moving:
+            if self._ping_reorder:
+                self._ping_reorder.cancel()
+            return
+        actual_offset = scroll_bar.value() - scroll_before
+        all_visible = {group["key"] for group in groups if not group.get("collapsed")}
+        active_ids = {address for _, address in positions}
+        if active_ids:
+            # Other groups already in motion retain their trajectories, too.
+            for group in groups:
+                if (group["key"] in all_visible and group["key"] not in changed_groups
+                        and any(id(srv) in active_ids for srv in group["servers"])):
+                    for i, srv in enumerate(group["servers"]):
+                        new_rank[id(srv)] = old_rank[id(srv)] = (group["key"], i)
+
+        by_group = {}
+        for key, (item, rect) in self._row_locations(viewport, new_rank).items():
+            group, i = new_rank[id(item.server)]
+            x, target = rect.x(), rect.y()
+            if key in positions:
+                y, v = positions[key]
+                y -= actual_offset
+            elif key in old_rows:
+                y, v = old_rows[key][1].y() - actual_offset, 0.0
+            elif id(item.server) in old_rank:
+                # The row's old position is outside the materialized window.
+                # Enter from its previous direction without an unbounded flight.
+                shift = (old_rank[id(item.server)][1] - i) * VirtualGroup.ROW_STEP
+                y, v = max(-VirtualGroup.ROW_STEP, min(viewport.height(), target + shift)), 0.0
+            else:
+                y, v = target, 0.0
+            by_group.setdefault(group, []).append((item, x, float(y), float(target), v))
+
+        entries = []
+        cards = {card.key: card for card in self._group_cards}
+        for key, group_entries in by_group.items():
+            if not any(abs(e[2] - e[3]) > 0.1 for e in group_entries):
+                continue
+            x = min(e[1] for e in group_entries)
+            lo = max(0, min(int(e[3]) for e in group_entries) - 6)
+            hi = min(viewport.height(), max(int(e[3]) + e[0].height() for e in group_entries) + 6)
+            if key in cards:
+                card = cards[key]
+                lo = max(lo, card.mapTo(viewport, QPoint(0, card.height())).y())
+            if hi > lo:
+                band = QRect(x, lo, max(e[0].width() for e in group_entries), hi - lo)
+                entries.extend((*entry, band) for entry in group_entries)
+        if entries:
+            if self._group_reveal:
+                self._group_reveal.reset()
+            if self._ping_reorder is None:
+                self._ping_reorder = PingReorder(viewport)
+            self._ping_reorder.play(entries, self.theme.surface)
+        elif self._ping_reorder:
+            self._ping_reorder.cancel()
+
+    def _restore_row_navigation(self, focus):
+        for left, right in zip(self._server_items, self._server_items[1:]):
+            QWidget.setTabOrder(left.radio, right.radio)
+        if focus is not None:
+            current = next((item for item in self._server_items if row_identity(item) == focus), None)
+            if current is not None:
+                current.radio.setFocus(Qt.OtherFocusReason)
+
     def server_at(self, index):
         return self._last_servers[index] if 0 <= index < len(self._last_servers) else None
 
@@ -207,6 +378,8 @@ class ServerListPanel(QWidget):
         holds the old list and the new list at once (no ~2x memory peak) and
         avoids re-rendering icons/styles for unchanged rows.
         """
+        if self._ping_reorder and not self._live_reorder:
+            self._ping_reorder.cancel()
         self._last_servers = list(servers)
         self._last_groups = groups
         if self._selected_key is not None:
@@ -309,8 +482,8 @@ class ServerListPanel(QWidget):
                 if id(it) in placed_items:
                     continue
                 it.stop_ping_animation()
+                it.hide()
                 if total_visible > 30 and len(self._item_pool) < 25:
-                    it.hide()
                     self._item_pool.append(it)
                 else:
                     it.deleteLater()
@@ -397,6 +570,8 @@ class ServerListPanel(QWidget):
         self._virtualizer.sync_group_widgets(vg, new_first, new_last, take_fn)
 
     def _on_viewport_scrolled(self, _val=None):
+        if self._ping_reorder and not self._live_reorder:
+            self._ping_reorder.cancel()
         if not self._virtualizer.virtual_groups:
             return
         was_blocked = self._button_group.blockSignals(True)
@@ -462,6 +637,9 @@ class ServerListPanel(QWidget):
                 try:
                     setattr(item.server, "_last_ping", val)
                     item.set_ping(val)
+                    if self._ping_reorder:
+                        self._ping_reorder.update_item(item)
+                    self.pingApplied.emit(item.server)
                 except RuntimeError:
                     pass
                 return
@@ -473,6 +651,9 @@ class ServerListPanel(QWidget):
                     try:
                         setattr(item.server, "_last_ping", val)
                         item.set_ping(val)
+                        if self._ping_reorder:
+                            self._ping_reorder.update_item(item)
+                        self.pingApplied.emit(item.server)
                     except RuntimeError:
                         pass
                     return
@@ -483,6 +664,7 @@ class ServerListPanel(QWidget):
             if id(srv) == server_id:
                 try:
                     setattr(srv, "_last_ping", val)
+                    self.pingApplied.emit(srv)
                 except (AttributeError, TypeError):
                     pass
                 return
@@ -492,6 +674,7 @@ class ServerListPanel(QWidget):
                 if server_identity(srv) == ident:
                     try:
                         setattr(srv, "_last_ping", val)
+                        self.pingApplied.emit(srv)
                     except (AttributeError, TypeError):
                         pass
                     return

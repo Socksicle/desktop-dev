@@ -112,7 +112,7 @@ class ServerListVirtualizer:
             return 0, 1500
         viewport = sa.viewport()
         top_in_panel = self.panel.mapFromGlobal(viewport.mapToGlobal(QPoint(0, 0))).y()
-        visible_top = max(0, -top_in_panel)
+        visible_top = max(0, top_in_panel)
         visible_bottom = visible_top + viewport.height()
         return visible_top, visible_bottom
 
@@ -164,6 +164,37 @@ class ServerListVirtualizer:
                 item.show()
             new_items.append(item)
         vg.items[:] = new_items
+
+    def apply_sorted_groups(self, sources, indices):
+        """Keep virtual spacers and item ownership; only rebind entering rows."""
+        layout = self.panel.layout()
+        for vg in self.virtual_groups:
+            incoming = sources[vg.key]
+            wanted = incoming[vg.first_idx:vg.last_idx]
+            if any(item.server is not srv for item, srv in zip(vg.items, wanted)):
+                current = {id(item.server): item for item in vg.items}
+                wanted_ids = {id(srv) for srv in wanted}
+                for item in vg.items:
+                    layout.removeWidget(item)
+                    if id(item.server) not in wanted_ids:
+                        self.panel._button_group.removeButton(item.radio)
+                        item.stop_ping_animation()
+                        item.hide()
+                        self.item_pool.append(item)
+                vg.items = []
+                index = layout.indexOf(vg.bottom_spacer)
+                for offset, srv in enumerate(wanted):
+                    item = current.get(id(srv))
+                    if item is None:
+                        item = self.pop_item(srv)
+                        self.panel._setup_virtual_item(item, srv, indices[id(srv)])
+                    layout.insertWidget(index + offset, item)
+                    item.show()
+                    vg.items.append(item)
+            vg.servers, vg.flat_indices = incoming, indices
+            for item in vg.items:
+                self.panel._button_group.setId(item.radio, indices[id(item.server)])
+        self.panel._server_items = [item for vg in self.virtual_groups for item in vg.items]
 
     def update_virtual_window(self, take_fn: Optional[Callable] = None):
         if not self.virtual_groups:

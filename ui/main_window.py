@@ -278,6 +278,11 @@ class RoundedWindow(QWidget):
         self.server_panel.groupPinToggled.connect(self._toggle_group_pin)
         self.server_panel.groupDeleteRequested.connect(self._delete_subscription)
         self.server_panel.pingFinished.connect(self._on_group_ping_finished)
+        self._ping_sort_pending = set()
+        self._ping_sort_timer = QTimer(self)
+        self._ping_sort_timer.setSingleShot(True)
+        self._ping_sort_timer.timeout.connect(self._apply_live_ping_sort)
+        self.server_panel.pingApplied.connect(self._schedule_live_ping_sort)
 
         self.screen_stack.addWidget(self.screen_main)
 
@@ -1087,8 +1092,37 @@ class RoundedWindow(QWidget):
     def _on_group_ping_finished(self, key: str):
         self._pinging_keys.discard(key)
         self._set_card_pinging(key, False)
-        if self.settings.get("server_sort", "default") == "ping":
-            self._refresh_server_list()
+
+    def _schedule_live_ping_sort(self, server):
+        if self.settings.get("server_sort", "default") != "ping":
+            return
+        self._ping_sort_pending.add(id(server))
+        if not self._ping_sort_timer.isActive():
+            # Results already delivered in the same GUI turn share a single
+            # layout commit, without waiting for a network batch or a debounce.
+            self._ping_sort_timer.start(0)
+
+    def _apply_live_ping_sort(self):
+        updated, self._ping_sort_pending = self._ping_sort_pending, set()
+        if not updated or self.settings.get("server_sort", "default") != "ping":
+            return
+        previous = self.server_panel._last_groups
+        if not previous:
+            return
+        groups = [
+            dict(group, servers=sort_servers(group["servers"], "ping"))
+            if any(id(server) in updated for server in group["servers"])
+            else group
+            for group in previous
+        ]
+        changed = {
+            new["key"] for old, new in zip(previous, groups)
+            if any(a is not b for a, b in zip(old["servers"], new["servers"]))
+        }
+        if not changed and not self.server_panel._query.strip():
+            return
+        servers = [server for group in groups for server in group["servers"]]
+        self.server_panel.refresh_ping_order(servers, groups, changed)
 
     def _set_group_refresh_enabled(self, enabled: bool):
         for card in self.server_panel._group_cards:
