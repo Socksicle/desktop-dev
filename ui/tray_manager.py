@@ -1,5 +1,5 @@
 from typing import Any
-from PySide6.QtCore import QObject, Signal, Qt
+from PySide6.QtCore import QDateTime, QLocale, QObject, Signal, Qt
 from PySide6.QtGui import QIcon, QColor, QActionGroup, QAction
 from PySide6.QtWidgets import QSystemTrayIcon, QMenu
 
@@ -15,6 +15,11 @@ class TrayManager(QObject):
     showHideRequested = Signal()
     quitRequested = Signal()
     tunModeRequested = Signal(bool)
+    pauseRequested = Signal(int)
+    resumePauseRequested = Signal()
+    cancelPauseRequested = Signal()
+
+    PAUSE_MINUTES = (5, 15, 60)
 
     def __init__(self, theme, icon_path, parent=None):
         super().__init__(parent)
@@ -26,6 +31,9 @@ class TrayManager(QObject):
         self._is_connected = False
         self._is_connecting = False
         self._disconnect_enabled = False
+        self._pause_blocked = False
+        self._pause_pending = False
+        self._pause_until = None
         self._connected_server_name = None
         self._selected_server = None
         self._server_actions: list[tuple[QAction, Any]] = []
@@ -87,6 +95,20 @@ class TrayManager(QObject):
         self.disconnect_action.triggered.connect(self._on_toggle_connect_triggered)
         self.disconnect_action.setEnabled(True)
 
+        self.pause_menu = self.tray_menu.addMenu("")
+        self.pause_note = self.pause_menu.addAction("")
+        self.pause_note.setEnabled(False)
+        self.pause_duration_actions = {}
+        for minutes in self.PAUSE_MINUTES:
+            action = self.pause_menu.addAction("")
+            action.triggered.connect(lambda _checked=False, duration=minutes: self.pauseRequested.emit(duration))
+            self.pause_duration_actions[minutes] = action
+        self.resume_pause_action = self.tray_menu.addAction("")
+        self.resume_pause_action.triggered.connect(self.resumePauseRequested)
+        self.cancel_pause_action = self.tray_menu.addAction("")
+        self.cancel_pause_action.triggered.connect(self.cancelPauseRequested)
+        self._refresh_pause_controls()
+
         # 6. Quit
         self.quit_action = self.tray_menu.addAction(tr("tray.quit"))
         self.quit_action.triggered.connect(self.quitRequested)
@@ -147,11 +169,43 @@ class TrayManager(QObject):
         self._is_connecting = bool(is_connecting)
         self._connected_server_name = server_name
         self._refresh_status_action()
+        self._refresh_pause_controls()
+
+    def set_pause_state(self, *, blocked=False, pending=False, until=None):
+        self._pause_blocked = blocked
+        self._pause_pending = pending
+        self._pause_until = until
+        self._refresh_pause_controls()
+        self._refresh_status_action()
+
+    def _refresh_pause_controls(self):
+        if not hasattr(self, "pause_menu"):
+            return
+        paused = self._pause_until is not None
+        connected = self._is_connected and not self._is_connecting
+        self.pause_menu.menuAction().setVisible(connected and not self._pause_pending and not paused)
+        self.pause_menu.setEnabled(connected and not self._pause_blocked and not paused and not self._pause_pending)
+        self.pause_menu.setTitle(tr("tray.pause_blocked" if self._pause_blocked else "tray.pause"))
+        self.pause_note.setText(tr("tray.pause_note"))
+        for minutes, action in self.pause_duration_actions.items():
+            action.setText(tr("tray.pause_minutes").format(minutes=minutes))
+        self.resume_pause_action.setText(tr("tray.pause_resume"))
+        self.resume_pause_action.setVisible(paused)
+        self.cancel_pause_action.setText(tr("tray.pause_cancel"))
+        self.cancel_pause_action.setVisible(paused or self._pause_pending)
 
     def _refresh_status_action(self):
         if not hasattr(self, "status_action") or not self.status_action:
             return
-        if self._is_connected and self._connected_server_name:
+        if self._pause_until is not None:
+            local = QDateTime.fromSecsSinceEpoch(int(self._pause_until)).time()
+            end = QLocale().toString(local, QLocale.FormatType.ShortFormat)
+            self.status_action.setText(tr("tray.pause_until").format(time=end))
+            ic = self._make_action_icon("msg_info", self._muted_hex, 14)
+        elif self._pause_pending:
+            self.status_action.setText(tr("tray.pause_pending"))
+            ic = self._make_action_icon("msg_info", self._muted_hex, 14)
+        elif self._is_connected and self._connected_server_name:
             self.status_action.setText(f"{tr('status.connected')}: {self._connected_server_name}")
             ic = self._make_action_icon("msg_info", self._accent_hex, 14)
         elif self._is_connecting:
@@ -376,6 +430,7 @@ class TrayManager(QObject):
         """
 
         self._style_menu(self.tray_menu)
+        self._style_menu(self.pause_menu)
         if hasattr(self, "mode_menu") and self.mode_menu:
             self._style_menu(self.mode_menu)
         if hasattr(self, "servers_menu") and self.servers_menu:
@@ -400,3 +455,4 @@ class TrayManager(QObject):
             self.quit_action.setText(tr("tray.quit"))
         self._refresh_status_action()
         self._update_mode_menu_title()
+        self._refresh_pause_controls()

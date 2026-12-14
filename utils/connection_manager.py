@@ -27,6 +27,8 @@ from .engines.singbox_config import (
     MUX_MAX_CONNECTIONS_DEFAULT,
 )
 
+from .server_model import server_identity
+
 log = logging.getLogger("connection_manager")
 
 PROBE_INTERVAL_MS = 250
@@ -271,6 +273,36 @@ class ConnectionManager(QObject):
         if hasattr(self._engine, "set_available_servers"):
             self._engine.set_available_servers(self._available_servers)
 
+    @property
+    def pause_blocked(self):
+        """Pausing must never remove configured or active firewall protection."""
+        from .killswitch import KillSwitchManager
+        return self.kill_switch_enabled or KillSwitchManager.get_instance().is_active
+
+    def pause_connection(self, identity, cancel_event):
+        with self._toggle_lock:
+            active = self.current_server
+            if (cancel_event.is_set() or self.state != CONNECTED or self.pause_blocked
+                    or active is None or active.is_expired or server_identity(active) != identity):
+                return False
+            self._last_connected_server = None
+            self._auto_reconnect_attempts = 0
+            self.disconnect(preserve_kill_switch=True)
+            return not self._engine.is_running()
+
+    def resume_paused_connection(self, identity, cancel_event):
+        with self._toggle_lock:
+            if (cancel_event.is_set() or self.state != DISCONNECTED or self.is_connecting
+                    or self._engine.is_running() or self.pause_blocked):
+                return False
+            matches = [
+                s for s in getattr(self, "_available_servers", [])
+                if server_identity(s) == identity
+            ]
+            if len(matches) != 1 or matches[0].is_expired:
+                return False
+            return self._toggle_locked(matches[0], True)
+
     def toggle(self, server, connect=None):
         """Start or stop the proxy. Returns True when a connect was initiated.
 
@@ -430,10 +462,11 @@ class ConnectionManager(QObject):
         except Exception as e:
             log.debug("Kill switch disable failed: %s", e)
 
-    def disconnect(self):
+    def disconnect(self, *, preserve_kill_switch=False):
         """Disconnect at any stage: failed start, crash, or mid-connect."""
         self._probing_in_flight = False
-        self._disable_killswitch()
+        if not preserve_kill_switch:
+            self._disable_killswitch()
         self._run_on_owner_thread(self._stop_timers)
         self.state = DISCONNECTED
         self.is_connecting = False

@@ -236,11 +236,11 @@ class ConnectionManagerToggleTest(unittest.TestCase):
             mgr.toggle(None, connect=False)
             self.assertEqual(mgr.state, DISCONNECTED)
 
-        # Current server property
-        mgr._engine.current_server = None
-        self.assertIsNone(mgr.current_server)
-        mgr._engine.current_server = "fake"
-        self.assertEqual(mgr.current_server, "fake")
+        # The engine is shared by managers; do not leak stub state to UI tests.
+        with mock.patch.object(mgr._engine, "current_server", None):
+            self.assertIsNone(mgr.current_server)
+            mgr._engine.current_server = "fake"
+            self.assertEqual(mgr.current_server, "fake")
 
     def test_toggle_failure_and_autoswitch(self):
         mgr = ConnectionManager()

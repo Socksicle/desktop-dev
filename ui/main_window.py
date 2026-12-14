@@ -1,6 +1,9 @@
 import logging
+import math
 import sys
 import time
+from dataclasses import dataclass, field
+from threading import Event
 
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFrame, QDialog,
@@ -73,6 +76,33 @@ class _ToggleJob(QRunnable):
             log.exception("Toggle job failed")
 
 
+@dataclass
+class _PauseRequest:
+    server_key: str
+    seconds: int
+    cancelled: Event = field(default_factory=Event)
+    wall_end: float = 0.0
+    mono_end: float = 0.0
+    resuming: bool = False
+
+
+class _PauseJob(QRunnable):
+    def __init__(self, request, apply, done, *, resume=False):
+        super().__init__()
+        self._request = request
+        self._apply = apply
+        self._done = done
+        self._resume = resume
+
+    def run(self):
+        try:
+            ok = self._apply(self._request.server_key, self._request.cancelled)
+        except Exception:
+            log.exception("Pause transition failed")
+            ok = False
+        self._done.emit(self._request, self._resume, ok)
+
+
 class _ShutdownJob(QRunnable):
     """Disconnect active tunnel and clean up killswitch off the GUI thread."""
 
@@ -96,6 +126,7 @@ class _ShutdownJob(QRunnable):
 class RoundedWindow(QWidget):
 
     _shutdownFinished = Signal()
+    _pauseFinished = Signal(object, bool, bool)
 
     def __init__(self):
         super().__init__()
@@ -143,6 +174,19 @@ class RoundedWindow(QWidget):
         self.subscription_manager = SubscriptionManager(self.settings)
         self.connection_manager = ConnectionManager(self.settings)
         self.connection_manager.apply_settings(self.settings)
+        self._pause = None
+        self._pause_timer = QTimer(self)
+        self._pause_timer.setSingleShot(True)
+        self._pause_timer.timeout.connect(self._check_pause_deadline)
+        self._pauseFinished.connect(self._on_pause_job_finished, Qt.QueuedConnection)
+        self._wake_reconnect_key = None
+        self._wake_reconnect_timer = QTimer(self)
+        self._wake_reconnect_timer.setSingleShot(True)
+        self._wake_reconnect_timer.timeout.connect(self._reconnect_after_wake)
+        self.tray_manager.pauseRequested.connect(self._request_pause)
+        self.tray_manager.resumePauseRequested.connect(self._resume_paused)
+        self.tray_manager.cancelPauseRequested.connect(self._cancel_pause)
+        self.tray_manager.tray_menu.aboutToShow.connect(self._sync_pause_tray)
 
         if self.settings.get("update_subs_on_startup", True):
             QTimer.singleShot(3000, self.subscription_manager.update_all)
@@ -479,6 +523,9 @@ class RoundedWindow(QWidget):
         self.apply_theme_styles()
 
     def _on_setting_value_changed(self, key: str, val):
+        if key in ("engine", "tun_mode"):
+            self._cancel_pause()
+            self._cancel_wake_reconnect()
         self.settings[key] = val
         self.server_manager.save_settings()
 
@@ -522,6 +569,8 @@ class RoundedWindow(QWidget):
         self.connection_manager.switch_engine(engine)
 
     def _on_tun_toggled(self, on: bool):
+        self._cancel_pause()
+        self._cancel_wake_reconnect()
         self.settings["tun_mode"] = bool(on)
         self.server_manager.save_settings()
         self.header_bar.set_tun_mode(bool(on), animate=True)
@@ -583,6 +632,7 @@ class RoundedWindow(QWidget):
     @Slot(str)
     def _on_killswitch_failed(self, reason: str):
         """Stop the session when the requested Kill Switch cannot be enabled."""
+        self._cancel_pause()
         message = tr("killswitch.failed").format(reason=reason)
         log.warning("Kill Switch failed: %s", reason)
         if self.connection_manager.is_connected:
@@ -598,6 +648,8 @@ class RoundedWindow(QWidget):
         self.screen_main.card_active.set_latency(ms)
 
     def on_status_changed(self, msg, err):
+        if err:
+            self._cancel_pause()
         if not self.connection_manager.is_connected and not self.connection_manager.is_connecting:
             self._ping_all_generation += 1
         is_conn = self.connection_manager.is_connected
@@ -635,6 +687,7 @@ class RoundedWindow(QWidget):
         else:
             self.screen_main.set_status(tr("status.disconnected"), False)
             self.screen_main.card_telemetry.stop_session()
+        self._sync_pause_tray()
 
     def on_connection_state_changed(self, conn):
         if conn:
@@ -652,6 +705,7 @@ class RoundedWindow(QWidget):
             )
             if curr_srv:
                 self.tray_manager.set_selected_server(curr_srv)
+        self._sync_pause_tray()
         for item in self.server_panel._server_items:
             item.radio.update()
 
@@ -666,6 +720,8 @@ class RoundedWindow(QWidget):
     def _on_server_selected(self, idx):
         servers = self._current_servers()
         if 0 <= idx < len(servers):
+            self._cancel_pause()
+            self._cancel_wake_reconnect()
             selected = servers[idx]
             if self.connection_manager.is_connected or self.connection_manager.is_connecting:
                 curr = self.connection_manager.current_server
@@ -719,7 +775,12 @@ class RoundedWindow(QWidget):
             self, tr("dlg.server_expired_title"),
             tr("dlg.server_expired_text").format(name=server.name))
 
-    def toggle_connection(self, connect=None):
+    def toggle_connection(self, connect=None, *, target_identity=None, pause_request=None):
+        if pause_request is None:
+            self._cancel_pause()
+        self._cancel_wake_reconnect()
+        if getattr(self, "_quitting", False):
+            return False
         if connect is None:
             connect = not (self.connection_manager.is_connected or self.connection_manager.is_connecting)
         if connect:
@@ -752,7 +813,12 @@ class RoundedWindow(QWidget):
                         return
             idx = self.server_panel.get_selected_index()
             servers = self._current_servers()
-            if idx < 0 and self._selected_server_key is not None:
+            if target_identity is not None:
+                exact_matches = [i for i, s in enumerate(servers) if server_identity(s) == target_identity]
+                if len(exact_matches) != 1 or servers[exact_matches[0]].is_expired:
+                    return False
+                idx = exact_matches[0]
+            elif idx < 0 and self._selected_server_key is not None:
                 # The chosen row is hidden inside a collapsed group: the radio
                 # has no button, but the stored identity still points at it.
                 idx = next((i for i, s in enumerate(servers)
@@ -794,8 +860,13 @@ class RoundedWindow(QWidget):
                 is_tun = self.settings.get("tun_mode", False)
                 self.notification_manager.notify_connecting(server.name, is_tun=is_tun)
 
-                QThreadPool.globalInstance().start(
-                    _ToggleJob(self.connection_manager, server, True))
+                if pause_request is not None:
+                    job = _PauseJob(pause_request, self.connection_manager.resume_paused_connection,
+                                    self._pauseFinished, resume=True)
+                else:
+                    job = _ToggleJob(self.connection_manager, server, True)
+                QThreadPool.globalInstance().start(job)
+                return True
             else:
                 MessageBox.warning(self, tr("dlg.error"), tr("dlg.no_server"))
         else:
@@ -855,19 +926,144 @@ class RoundedWindow(QWidget):
                 return g["servers"]
         return []
 
-    def reconnect_after_resume(self):
-        log.info("System resumed or network restored, reconnecting proxy...")
-        if not self.connection_manager.is_connected:
+    @staticmethod
+    def _pause_clock():
+        # The wall clock advances during sleep; monotonic caps the delay if
+        # the wall clock is set backwards while the computer is awake.
+        return time.time(), time.monotonic()
+
+    def _pause_target(self, key, servers=None):
+        rows = self._current_servers() if servers is None else servers
+        matches = [server for server in rows if server_identity(server) == key]
+        return matches[0] if len(matches) == 1 and not matches[0].is_expired else None
+
+    def _sync_pause_tray(self):
+        request = self._pause
+        blocked = self.connection_manager.pause_blocked
+        if blocked and request is not None:
+            self._cancel_pause()
             return
+        self.tray_manager.set_pause_state(
+            blocked=blocked,
+            pending=bool(request and not request.wall_end),
+            until=(request.wall_end if request and request.wall_end and not request.resuming else None),
+        )
+
+    @Slot(int)
+    def _request_pause(self, minutes):
+        if (minutes not in self.tray_manager.PAUSE_MINUTES or self._pause is not None
+                or self._quitting or not self.connection_manager.is_connected
+                or self.connection_manager.pause_blocked):
+            self._sync_pause_tray()
+            return
+        active = self.connection_manager.current_server
+        key = server_identity(active)
+        if active is None or self._pause_target(key) is None:
+            return
+        self._cancel_wake_reconnect()
+        request = _PauseRequest(key, minutes * 60)
+        self._pause = request
+        self._sync_pause_tray()
+        QThreadPool.globalInstance().start(
+            _PauseJob(request, self.connection_manager.pause_connection, self._pauseFinished))
+
+    @Slot(object, bool, bool)
+    def _on_pause_job_finished(self, request, resume, ok):
+        if request is not self._pause:
+            return
+        if resume or not ok or self.connection_manager.is_connected:
+            self._cancel_pause()
+            if resume and not ok and self.screen_main._status_state["connecting"]:
+                self.screen_main.set_status(tr("status.disconnected"), False)
+            return
+        wall, mono = self._pause_clock()
+        request.wall_end = wall + request.seconds
+        request.mono_end = mono + request.seconds
+        self.screen_main.set_status(tr("status.disconnected"), False)
+        self._sync_pause_tray()
+        self._check_pause_deadline()
+
+    @Slot()
+    def _check_pause_deadline(self):
+        request = self._pause
+        if request is None or not request.wall_end or request.resuming:
+            return
+        target = self._pause_target(request.server_key)
+        if target is None or self.connection_manager.pause_blocked:
+            self._cancel_pause()
+            return
+        wall, mono = self._pause_clock()
+        remaining = min(request.wall_end - wall, request.mono_end - mono)
+        expiry = target.expires_at
+        if expiry and 0 < expiry <= wall:
+            self._cancel_pause()
+        elif remaining <= 0:
+            self._resume_paused()
+        else:
+            if expiry and expiry > 0:
+                remaining = min(remaining, expiry - wall)
+            self._pause_timer.start(max(1, math.ceil(remaining * 1000)))
+
+    @Slot()
+    def _resume_paused(self):
+        request = self._pause
+        if request is None or not request.wall_end or request.resuming:
+            return
+        if (self._quitting or self.connection_manager.pause_blocked
+                or self.connection_manager.is_connected or self.connection_manager.is_connecting
+                or self._pause_target(request.server_key) is None):
+            self._cancel_pause()
+            return
+        request.resuming = True
+        self._pause_timer.stop()
+        self._sync_pause_tray()
+        if not self.toggle_connection(True, target_identity=request.server_key, pause_request=request):
+            self._cancel_pause()
+
+    @Slot()
+    def _cancel_pause(self):
+        if self._pause is not None:
+            self._pause.cancelled.set()
+            self._pause = None
+            self._pause_timer.stop()
+            self._sync_pause_tray()
+
+    def _cancel_wake_reconnect(self):
+        self._wake_reconnect_key = None
+        self._wake_reconnect_timer.stop()
+
+    def reconnect_after_resume(self):
+        if self._pause is not None:
+            self._check_pause_deadline()
+            return
+        if self._quitting or not self.connection_manager.is_connected:
+            return
+        active = self.connection_manager.current_server
+        key = server_identity(active)
+        if active is None or self._pause_target(key) is None:
+            return
+        log.info("System resumed or network restored, reconnecting proxy...")
         self.connection_manager.disconnect()
         self.screen_main.set_status(tr("status.disconnected"), False)
-        QTimer.singleShot(1500, lambda: self.toggle_connection(True))
+        self._wake_reconnect_key = key
+        self._wake_reconnect_timer.start(1500)
+
+    def _reconnect_after_wake(self):
+        key = self._wake_reconnect_key
+        self._cancel_wake_reconnect()
+        if (key and self._pause is None and not self._quitting
+                and not self.connection_manager.is_connected
+                and not self.connection_manager.is_connecting
+                and self._pause_target(key) is not None):
+            self.toggle_connection(True, target_identity=key)
 
     def _refresh_server_list(self):
         self.manual_servers = self.server_manager.manual_servers
         groups = self._build_groups()
         servers = [s for g in groups for s in g["servers"]]
         self.connection_manager.set_available_servers(servers)
+        if self._pause is not None and self._pause_target(self._pause.server_key, servers) is None:
+            self._cancel_pause()
         connected_key = None
         curr = self.connection_manager.current_server
         if self.connection_manager.is_connected and curr:
@@ -1050,6 +1246,8 @@ class RoundedWindow(QWidget):
                     self._refresh_subscription(current_sub.get("name", ""))
 
     def _on_connect_from_tray(self, server):
+        self._cancel_pause()
+        self._cancel_wake_reconnect()
         # The tray menu and the panel list share the same server objects,
         # but group-local menu positions mean nothing to the flat panel
         # list: resolve by identity. Syncing _selected_server_key first
@@ -1063,7 +1261,7 @@ class RoundedWindow(QWidget):
                     return
                 self._save_selected_server_key(target)
                 self.server_panel.set_selected_index(i)
-                QTimer.singleShot(100, lambda: self.toggle_connection(True))
+                self.toggle_connection(True, target_identity=target)
                 return
 
     def _on_disconnect_from_tray(self):
@@ -1298,6 +1496,8 @@ class RoundedWindow(QWidget):
         if getattr(self, "_quitting", False):
             return
         self._quitting = True
+        self._cancel_pause()
+        self._cancel_wake_reconnect()
         if hasattr(self, "_geometry_save_timer"):
             self._geometry_save_timer.stop()
         self._persist_window_geometry()
