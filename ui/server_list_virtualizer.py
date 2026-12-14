@@ -73,6 +73,8 @@ def create_or_update_group_card(group: dict, card: Optional[GroupHeaderCard], th
             bool(group.get("is_direct", False)),
             is_pinned=is_pinned,
         )
+    card.set_refresh_status(group.get("subtitle", ""), group.get("refresh_details", ""),
+                            group.get("refresh_tone", ""))
     return card
 
 

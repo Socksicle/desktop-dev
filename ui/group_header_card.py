@@ -1,11 +1,12 @@
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout, QLabel, QPushButton, QWidget
-from PySide6.QtCore import Qt, QPointF, QTimer, Signal
+from PySide6.QtCore import QEvent, Qt, QPointF, QTimer, Signal
 from PySide6.QtGui import QIcon, QPainter, QPixmap, QColor
 
 from utils.icons import pixmap, resolve_group_icon, set_button_icon, set_label_icon
 
 from .chevron_view import ChevronView
 from .elided_label import ElidedLabel
+from .message_box import MessageBox
 from utils.i18n import tr
 
 _SPIN_FRAME_COUNT = 45
@@ -47,6 +48,8 @@ class GroupHeaderCard(QFrame):
         self._expanded = True
         self._refreshing = False
         self._refresh_base_subtitle = ""
+        self._refresh_details = ""
+        self._refresh_tone = ""
         self._refresh_pixmap: QPixmap | None = None
         self._spin_frames: list[QIcon] = []
         self._spin_frame_index = 0
@@ -92,6 +95,7 @@ class GroupHeaderCard(QFrame):
         self.sub_label = ElidedLabel(subtitle)
         self.sub_label.setStyleSheet("font-size: 11.5px; background: transparent;")
         self.sub_label.setVisible(bool(subtitle))
+        self.sub_label.installEventFilter(self)
         text_box.addWidget(self.sub_label)
 
         layout.addLayout(text_box, 1)
@@ -133,6 +137,16 @@ class GroupHeaderCard(QFrame):
         else:
             super().mousePressEvent(event)
 
+    def eventFilter(self, watched, event):
+        if watched is self.sub_label and self._refresh_tone == "error" and not self._refreshing:
+            clicked = event.type() == QEvent.MouseButtonPress and event.button() == Qt.LeftButton
+            keyed = event.type() == QEvent.KeyPress and event.key() in (
+                Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter)
+            if clicked or keyed:
+                MessageBox.information(self, tr("group.refresh_details"), self._refresh_details)
+                return True
+        return super().eventFilter(watched, event)
+
     def set_pinging(self, busy: bool):
         """Disable the ping action while this group's batch runs off-thread."""
         self.btn_ping.setEnabled(not busy)
@@ -153,6 +167,7 @@ class GroupHeaderCard(QFrame):
             if self._refresh_pixmap is not None and not self._refresh_pixmap.isNull():
                 self.btn_refresh.setIcon(_solid_icon(self._refresh_pixmap))
             self.set_subtitle(self._refresh_base_subtitle)
+        self._apply_refresh_status()
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -282,6 +297,30 @@ class GroupHeaderCard(QFrame):
         self.sub_label.setText(text)
         self.sub_label.setVisible(bool(text))
 
+    def set_refresh_status(self, text: str, details: str, tone: str):
+        self._refresh_base_subtitle = text
+        self._refresh_details = details
+        self._refresh_tone = tone
+        if not self._refreshing:
+            self.set_subtitle(text)
+        self._apply_refresh_status()
+
+    def _apply_refresh_status(self):
+        tone = "" if self._refreshing else self._refresh_tone
+        actionable = tone == "error"
+        color = {
+            "error": getattr(self.theme, "error", "#F2B8B5"),
+            "success": getattr(self.theme, "primary", "#D0BCFF"),
+        }.get(tone, getattr(self.theme, "outline", "#938F99"))
+        self.sub_label.setStyleSheet(
+            f"QLabel {{ color: {color}; font-size: 11.5px; background: transparent; }}"
+            f"QLabel:focus {{ text-decoration: underline; }}")
+        self.sub_label.setToolTip(self._refresh_details if not self._refreshing else "")
+        self.sub_label.setAccessibleName(self.sub_label.text())
+        self.sub_label.setAccessibleDescription(self.sub_label.toolTip())
+        self.sub_label.setFocusPolicy(Qt.StrongFocus if actionable else Qt.NoFocus)
+        self.sub_label.setCursor(Qt.PointingHandCursor if actionable else Qt.ArrowCursor)
+
     def _apply_group_icon(self):
         accent_hex = getattr(self.theme, "primary", "#D0BCFF") if self.theme else "#D0BCFF"
         set_label_icon(self.icon_label, self._icon_name, accent_hex, 22)
@@ -323,8 +362,7 @@ class GroupHeaderCard(QFrame):
         self._apply_group_icon()
         self.name_label.setStyleSheet(
             f"color: {text_hex}; font-size: 14.5px; font-weight: bold; background: transparent;")
-        self.sub_label.setStyleSheet(
-            f"color: {muted_hex}; font-size: 11.5px; background: transparent;")
+        self._apply_refresh_status()
 
         btn_style = f"""
             QPushButton {{

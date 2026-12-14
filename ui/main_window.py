@@ -899,11 +899,14 @@ class RoundedWindow(QWidget):
             subs.sort(key=lambda s: not bool(s.get("is_pinned", False)))
             for sub in subs:
                 name = sub.get("name", "")
+                subtitle, details, tone = self._group_refresh_status(sub)
                 groups.append({
                     "key": name,
                     "title": name,
                     "icon": sub.get("icon_emoji", "sub_public"),
-                    "subtitle": self._group_subtitle(sub),
+                    "subtitle": subtitle,
+                    "refresh_details": details,
+                    "refresh_tone": tone,
                     "is_direct": False,
                     "is_pinned": bool(sub.get("is_pinned", False)),
                     "collapsed": name in collapsed,
@@ -912,10 +915,9 @@ class RoundedWindow(QWidget):
         return groups
 
     @staticmethod
-    def _group_subtitle(sub: dict) -> str:
-        """Expiry line for a subscription group card (display-time formatting)."""
-        from utils.locale import format_subscription_subtitle
-        return format_subscription_subtitle(sub.get("expires_at"))
+    def _group_refresh_status(sub: dict) -> tuple[str, str, str]:
+        from utils.locale import subscription_refresh_status
+        return subscription_refresh_status(sub)
 
     def _current_servers(self):
         return [s for g in self._build_groups() for s in g["servers"]]
@@ -1283,12 +1285,19 @@ class RoundedWindow(QWidget):
     def _on_sub_update_failed(self, sub_name, url, err_msg):
         is_manual = self._refreshing_key is not None
         self._clear_refresh_state()
-        self.notification_manager.notify_sub_error(sub_name, err_msg)
+        sub = self.subscription_manager.get(sub_name)
+        card = self._card_for_key(sub_name)
+        if sub is not None and sub.get("url") == url:
+            line, details, tone = self._group_refresh_status(sub)
+            if card is not None:
+                card.set_refresh_status(line, details, tone)
+        else:
+            details = tr("group.refresh_fetch_error")
+        self.notification_manager.notify_sub_error(sub_name, tr("group.refresh_fetch_error"))
         if is_manual:
             MessageBox.warning(
-                self,
-                tr("dlg.sub_failed_title"),
-                tr("dlg.sub_failed_text").format(sub=sub_name, err=err_msg, url=url)
+                self, tr("dlg.sub_failed_title"),
+                tr("dlg.sub_failed_text").format(sub=sub_name, err=details),
             )
 
     @Slot(bool, int)

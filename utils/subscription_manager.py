@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 from PySide6.QtCore import QObject, Signal, QTimer
 
 from .i18n import tr
-from .server_model import Server
+from .server_model import Server, server_identity
 from .subscription_store import (
     get_installation_id, get_last_fetch_error, load_subscriptions,
     parse_subscription, save_subscriptions,
@@ -110,10 +110,12 @@ class SubscriptionManager(QObject):
                     s.lock_export = True
                 if expires_at is not None:
                     s.expires_at = expires_at
-                dedup_key = s.key.strip() if s.key else s.unique_key
+                dedup_key = server_identity(s)
                 if dedup_key not in seen_keys:
                     servers.append(s)
                     seen_keys.add(dedup_key)
+        if not servers:
+            return False
         remote_title = (meta.get('profile_title') or '').strip()
         display_name = remote_title if (use_remote_title and remote_title) else name
         dropped_insecure = _drop_untrusted_insecure(servers)
@@ -121,6 +123,7 @@ class SubscriptionManager(QObject):
             log.info("Dropped insecure TLS flag from %d node(s) of subscription %s",
                      dropped_insecure, display_name)
         with self._lock:
+            now = time.time()
             sub_dict = {
                 "name": display_name,
                 "url": url,
@@ -132,7 +135,8 @@ class SubscriptionManager(QObject):
                 "announce": meta.get('announce', ''),
                 "description": meta.get('description', ''),
                 "profile_update_interval": meta.get('profile_update_interval', 0),
-                "last_updated": time.time(),
+                "last_updated": now,
+                "last_successful_update": now,
             }
             if lock_export:
                 sub_dict["lock_export"] = True
@@ -170,20 +174,13 @@ class SubscriptionManager(QObject):
         """Refresh a subscription; emits `updated` only when emit_signal is True."""
         links, meta = parse_subscription(sub['url'], self._get_sub_settings())
         if not links:
-            err_msg = meta.get('error') or get_last_fetch_error(sub.get('url')) or tr("sub.fetch_failed")
-            with self._lock:
-                sub['last_updated'] = time.time()
-                if persist:
-                    save_subscriptions(self._serialize_unlocked())
-            self.updateFailed.emit(sub.get('name', 'Subscription'), sub.get('url', ''), err_msg)
-            if emit_signal:
-                self.updated.emit(False, 0)
+            err_msg = meta.get('error') or get_last_fetch_error(sub.get('url'))
+            self._record_failure(sub, "fetch_failed" if err_msg else "no_nodes",
+                                 err_msg or tr("sub.fetch_failed"), emit_signal, persist)
             return
 
-        old_keys = {s.key.strip() if s.key else s.unique_key for s in sub.get('servers', [])}
         new_servers = []
         seen_keys = set()
-        new_count = 0
 
         sub_lock_export = bool(sub.get('lock_export', False))
         sub_expires_at = sub.get('expires_at')
@@ -195,12 +192,14 @@ class SubscriptionManager(QObject):
                     s.lock_export = True
                 if sub_expires_at is not None:
                     s.expires_at = sub_expires_at
-                dedup_key = s.key.strip() if s.key else s.unique_key
+                dedup_key = server_identity(s)
                 if dedup_key not in seen_keys:
                     new_servers.append(s)
                     seen_keys.add(dedup_key)
-                    if dedup_key not in old_keys:
-                        new_count += 1
+        if not new_servers:
+            self._record_failure(sub, "no_nodes", tr("group.refresh_no_nodes"),
+                                 emit_signal, persist)
+            return
 
         if sub.get('allow_insecure', False):
             for s in new_servers:
@@ -212,6 +211,9 @@ class SubscriptionManager(QObject):
                          dropped_insecure, sub.get('name', 'Subscription'))
 
         with self._lock:
+            old_keys = {server_identity(s) for s in sub.get('servers', [])}
+            new_count = len(seen_keys - old_keys)
+            removed_count = len(old_keys - seen_keys)
             sub['servers'] = new_servers
 
             # Android parity: latch is_customized for pre-flag manual renames.
@@ -231,12 +233,27 @@ class SubscriptionManager(QObject):
                          'announce', 'description', 'profile_update_interval'):
                 if key in meta:
                     sub[key] = meta[key]
-            sub['last_updated'] = time.time()
+            now = time.time()
+            sub['last_updated'] = now
+            sub['last_successful_update'] = now
+            sub['refresh_added'] = new_count
+            sub['refresh_removed'] = removed_count
+            sub.pop('refresh_error', None)
 
             if persist:
                 save_subscriptions(self._serialize_unlocked())
         if emit_signal:
             self.updated.emit(True, new_count)
+
+    def _record_failure(self, sub, error, message, emit_signal, persist):
+        with self._lock:
+            sub['last_updated'] = time.time()
+            sub['refresh_error'] = error
+            if persist:
+                save_subscriptions(self._serialize_unlocked())
+        self.updateFailed.emit(sub.get('name', 'Subscription'), sub.get('url', ''), message)
+        if emit_signal:
+            self.updated.emit(False, 0)
 
     def delete(self, name):
         with self._lock:
@@ -329,8 +346,9 @@ class SubscriptionManager(QObject):
 
         with self._lock:
             for sub in self.subscriptions:
-                last = sub.get('last_updated', 0)
-                elapsed_hours = (now - last) / 3600
+                # The legacy field tracks attempts (including failures) for retry cadence.
+                last_attempt = sub.get('last_updated', 0)
+                elapsed_hours = (now - last_attempt) / 3600
                 if elapsed_hours >= default_interval:
                     due.append(sub)
         self._start_updates(due)

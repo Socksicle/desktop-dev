@@ -273,6 +273,7 @@ def test_subscription_ui_and_management_flow(qapp, monkeypatch, tmp_path):
 
     assert dlg.edit_name.text() == "Test Provider"
     assert dlg.edit_url.text() == "https://example.com/sub"
+    assert dlg.selected_icon == "sub_bolt"
     assert hasattr(dlg, "bar_traffic")
     assert dlg.bar_traffic.value() == pytest.approx(0.1)
     assert dlg.lbl_tr_val.text() == "10 GB / 100 GB"
