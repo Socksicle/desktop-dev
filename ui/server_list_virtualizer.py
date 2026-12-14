@@ -119,10 +119,7 @@ class ServerListVirtualizer:
     def pop_item(self, srv) -> ServerItem:
         if self.item_pool:
             return self.item_pool.pop()
-        return ServerItem(
-            srv.name, srv, self.panel.theme,
-            ping_display_mode=self.panel._ping_display_mode,
-        )
+        return self.panel._new_server_item(srv)
 
     def sync_group_widgets(self, vg: VirtualGroup, new_first: int, new_last: int, take_fn: Optional[Callable] = None):
         count = len(vg.servers)

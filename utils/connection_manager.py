@@ -11,6 +11,7 @@ actually probing the local proxy, never by waiting a fixed delay and
 assuming success.
 """
 import logging
+import sys
 import threading
 import time
 
@@ -18,9 +19,13 @@ from PySide6.QtCore import QObject, QTimer, Signal, Slot, QThread, QThreadPool, 
 
 from .geo_utils import fetch_ip_info_via_proxy
 from .i18n import tr
-from .ping import socks5_proxy_ready, ProxyPingJob, parse_ping_url, DEFAULT_PING_TIMEOUT
+from .ping import (
+    DEFAULT_PING_TIMEOUT, ProxyPingJob, http_ping_via_socks5_once,
+    parse_ping_url, socks5_proxy_ready,
+)
 from .engines.engine_manager import get_current_engine
-from .engines.base import DEFAULT_LOCAL_PORT, check_local_port
+from .engines.base import DEFAULT_LOCAL_PORT, EngineType, check_local_port
+from .engines.singbox_multihop import valid_multihop_pair
 from .lan_utils import DEFAULT_LAN_PORT
 from .engines.singbox_config import (
     MUX_DEFAULT_PROTOCOL,
@@ -46,16 +51,21 @@ CONNECTED = "connected"
 class _AsyncProbeJob(QRunnable):
     """Probe SOCKS5 proxy readiness in a worker thread without blocking the GUI event loop."""
 
-    def __init__(self, manager, gen: int, port: int):
+    def __init__(self, manager, gen: int, port: int, *, probe_chain: bool = False):
         super().__init__()
         self.manager = manager
         self.gen = gen
         self.port = port
+        self.probe_chain = probe_chain
 
     def run(self):
         ready = False
         try:
             ready = socks5_proxy_ready(self.port, timeout=0.25)
+            if ready and self.probe_chain:
+                url = self.manager._settings.get("ping_url") or None
+                host, _, _, _ = parse_ping_url(url)
+                ready = http_ping_via_socks5_once(host, self.port, timeout=3.0, method="HEAD", url=url) is not None
         except (OSError, ValueError, TypeError):
             ready = False
         self.manager.asyncProbeFinished.emit(self.gen, ready)
@@ -98,6 +108,7 @@ class ConnectionManager(QObject):
         self._probing_in_flight = False
         self._traffic_monitor = None
         self._last_connected_server = None
+        self._multihop_entry = None
         self._auto_reconnect_attempts = 0
         self.MAX_AUTO_RECONNECTS = 3
         # Single automatic retry for a stale wintun adapter (see engine hint):
@@ -274,10 +285,25 @@ class ConnectionManager(QObject):
             self._engine.set_available_servers(self._available_servers)
 
     @property
-    def pause_blocked(self):
-        """Pausing must never remove configured or active firewall protection."""
+    def multihop_entry(self):
+        return self._multihop_entry
+
+    @property
+    def killswitch_blocks_pause(self):
         from .killswitch import KillSwitchManager
         return self.kill_switch_enabled or KillSwitchManager.get_instance().is_active
+
+    @property
+    def pause_blocked(self):
+        """Do not resume a chain as a one-hop tray connection."""
+        return self._multihop_entry is not None or self.killswitch_blocks_pause
+
+    def multihop_unavailable_reason(self):
+        if sys.platform != "win32" or self._settings.get("engine") == "xray":
+            return "multihop.core_required"
+        if self._settings.get("lan_enabled", False) or self.killswitch_blocks_pause:
+            return "multihop.settings_conflict"
+        return ""
 
     def pause_connection(self, identity, cancel_event):
         with self._toggle_lock:
@@ -303,7 +329,7 @@ class ConnectionManager(QObject):
                 return False
             return self._toggle_locked(matches[0], True)
 
-    def toggle(self, server, connect=None):
+    def toggle(self, server, connect=None, *, entry_server=None):
         """Start or stop the proxy. Returns True when a connect was initiated.
 
         The whole operation runs under _toggle_lock, so overlapping calls
@@ -312,9 +338,9 @@ class ConnectionManager(QObject):
         _generation once its successor takes over.
         """
         with self._toggle_lock:
-            return self._toggle_locked(server, connect)
+            return self._toggle_locked(server, connect, entry_server=entry_server)
 
-    def _toggle_locked(self, server, connect=None, *, reset_tun_retries=True):
+    def _toggle_locked(self, server, connect=None, *, entry_server=None, reset_tun_retries=True):
         if connect is None:
             if self.state == CONNECTING:
                 self.disconnect()
@@ -325,9 +351,25 @@ class ConnectionManager(QObject):
             if server is None:
                 return False
 
-            # Hot-switch: if connected and engine can switch servers dynamically without dropping tunnel
+            if entry_server is not None:
+                if self.state != DISCONNECTED:
+                    return False
+                issue = self.multihop_unavailable_reason()
+                if not issue and not valid_multihop_pair(entry_server, server):
+                    issue = "multihop.invalid_pair"
+                if issue:
+                    self._last_connected_server = None
+                    self._multihop_entry = None
+                    self.is_connecting = False
+                    self.statusChanged.emit(tr(issue), True)
+                    return False
+            elif self._multihop_entry is not None:
+                # Any normal/tray request during a chain must not downgrade it.
+                return False
+
+            # Hot-switch is disabled for a chain, which has no selector.
             if (
-                self.state == CONNECTED
+                entry_server is None and self.state == CONNECTED
                 and hasattr(self._engine, "can_switch_server")
                 and self._engine.can_switch_server(server)
             ):
@@ -361,7 +403,8 @@ class ConnectionManager(QObject):
                 self._last_connected_server = server
 
             from .engines.engine_manager import get_engine, resolve_engine_for_server
-            target_engine_type = resolve_engine_for_server(server, self._settings)
+            target_engine_type = (EngineType.SINGBOX if entry_server is not None
+                                  else resolve_engine_for_server(server, self._settings))
             current_engine_type = getattr(self._engine, "engine_type", None)
             if current_engine_type is not None and current_engine_type != target_engine_type:
                 log.info("Auto-switching engine to %s for server %s", target_engine_type.value, getattr(server, "name", server))
@@ -385,6 +428,7 @@ class ConnectionManager(QObject):
                 self._engine.mux_max_connections = self._settings.get(
                     "mux_max_connections", MUX_MAX_CONNECTIONS_DEFAULT)
 
+            self._multihop_entry = entry_server
             self.state = CONNECTING
             self.is_connecting = True
             self.current_geo = None
@@ -393,7 +437,9 @@ class ConnectionManager(QObject):
             curr_gen, _ = self._rotate_cancel_token()
 
             engine = self._engine
-            if engine.start(server):
+            started = (engine.start(server) if entry_server is None
+                       else engine.start(server, entry_server=entry_server))
+            if started:
                 # Verify that no disconnect/new connect happened while start() was executing
                 if self.state == CONNECTING and self._generation == curr_gen:
                     # Re-arm the connecting UI: a hot-reconnect emits
@@ -410,6 +456,9 @@ class ConnectionManager(QObject):
                     return False
             self.state = DISCONNECTED
             self.is_connecting = False
+            if entry_server is not None:
+                self._last_connected_server = None
+                self._multihop_entry = None
         else:
             self._last_connected_server = None
             self._auto_reconnect_attempts = 0
@@ -465,6 +514,7 @@ class ConnectionManager(QObject):
     def disconnect(self, *, preserve_kill_switch=False):
         """Disconnect at any stage: failed start, crash, or mid-connect."""
         self._probing_in_flight = False
+        self._multihop_entry = None
         if not preserve_kill_switch:
             self._disable_killswitch()
         self._run_on_owner_thread(self._stop_timers)
@@ -479,13 +529,14 @@ class ConnectionManager(QObject):
             self._handle_process_stopped()
             return
         if time.monotonic() > self._probe_deadline:
-            self._fail(tr("conn.proxy_not_responding"))
+            self._fail(tr("multihop.unreachable" if self._multihop_entry else "conn.proxy_not_responding"))
             return
         if self._probing_in_flight:
             return
         self._probing_in_flight = True
         QThreadPool.globalInstance().start(
-            _AsyncProbeJob(self, self._generation, int(self.local_port))
+            _AsyncProbeJob(self, self._generation, int(self.local_port),
+                           probe_chain=self._multihop_entry is not None)
         )
 
     @Slot(int, bool)
@@ -499,7 +550,7 @@ class ConnectionManager(QObject):
         if ready:
             self._on_proxy_ready()
         elif time.monotonic() > self._probe_deadline:
-            self._fail(tr("conn.proxy_not_responding"))
+            self._fail(tr("multihop.unreachable" if self._multihop_entry else "conn.proxy_not_responding"))
 
     def _on_proxy_ready(self):
         self._probing_in_flight = False
@@ -560,7 +611,13 @@ class ConnectionManager(QObject):
             except Exception as e:
                 log.warning("Kill Switch rollback failed: %s", e)
 
+    def _clear_multihop(self):
+        if self._multihop_entry is not None:
+            self._last_connected_server = None
+            self._multihop_entry = None
+
     def _fail(self, msg):
+        self._clear_multihop()
         self._probing_in_flight = False
         self._disable_killswitch()
         self._run_on_owner_thread(self._stop_timers)
@@ -573,6 +630,7 @@ class ConnectionManager(QObject):
     def _handle_process_stopped(self):
         self._probing_in_flight = False
         if self.state == CONNECTING:
+            self._clear_multihop()
             self._disable_killswitch()
             self._run_on_owner_thread(self._stop_timers)
             self._engine.teardown()
@@ -607,6 +665,7 @@ class ConnectionManager(QObject):
                 self._disable_killswitch()
                 self.is_connecting = False
                 self._last_connected_server = None
+                self._multihop_entry = None
                 self._auto_reconnect_attempts = 0
                 self.statusChanged.emit(tr("conn.lost"), True)
 
@@ -625,7 +684,10 @@ class ConnectionManager(QObject):
                 self.is_connecting = False
                 self._rotate_cancel_token()
                 self._engine.teardown()
-                self._maybe_retry_tun_adapter()
+                if self._multihop_entry is None:
+                    self._maybe_retry_tun_adapter()
+                else:
+                    self._clear_multihop()
         self.statusChanged.emit(msg, err)
 
     def _maybe_retry_tun_adapter(self):
@@ -657,7 +719,18 @@ class ConnectionManager(QObject):
                 return
             if self._last_connected_server is not server:
                 return
-            self._toggle_locked(server, True, reset_tun_retries=reset_tun_retries)
+            entry = self._multihop_entry
+            if entry is not None:
+                # Never auto-resume with a missing, replaced, or expired hop.
+                keys = {server_identity(entry), server_identity(server)}
+                candidates = [s for s in getattr(self, "_available_servers", ()) if server_identity(s) in keys]
+                if (len(candidates) != 2 or not any(s is entry for s in candidates)
+                        or not any(s is server for s in candidates)):
+                    self._clear_multihop()
+                    self.is_connecting = False
+                    self.statusChanged.emit(tr("multihop.invalid_pair"), True)
+                    return
+            self._toggle_locked(server, True, entry_server=entry, reset_tun_retries=reset_tun_retries)
 
     def _fetch_geo(self, gen=None, cancel_event=None):
         if gen is None:

@@ -296,6 +296,22 @@ def _apply_tunnel_options(outbound: dict, tls_fragment: bool,
     outbound["multiplex"] = dict(mux)
 
 
+def _windows_tun_inbound(exclude_cidrs: list[str] | None = None) -> dict:
+    inbound = {
+        "type": "tun",
+        "tag": "tun-in",
+        "interface_name": TUN_ADAPTER_NAME,
+        "address": [TUN_ADDRESS],
+        "dns_mode": "hijack",
+        "auto_route": True,
+        "strict_route": True,
+        "stack": "mixed",
+    }
+    if exclude_cidrs:
+        inbound["route_exclude_address"] = list(exclude_cidrs)
+    return inbound
+
+
 def _generate_config(
     server,
     local_port,
@@ -481,19 +497,7 @@ def _generate_config(
             tun_inbound = linux_tun.build_tun_inbound(
                 exclude_cidrs=exclude_cidrs if exclude_cidrs else None)
         else:
-            tun_inbound = {
-                "type": "tun",
-                "tag": "tun-in",
-                "interface_name": TUN_ADAPTER_NAME,
-                "address": [TUN_ADDRESS],
-                "dns_mode": "hijack",
-                "auto_route": True,
-                "strict_route": True,
-                "stack": "mixed",
-            }
-            if exclude_cidrs:
-                # Keep direct connections to the proxy endpoints outside the tunnel.
-                tun_inbound["route_exclude_address"] = list(exclude_cidrs)
+            tun_inbound = _windows_tun_inbound(exclude_cidrs)
         inbounds.append(tun_inbound)
     inbounds.append({
         "type": "mixed",

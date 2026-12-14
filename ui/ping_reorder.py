@@ -8,6 +8,7 @@ from PySide6.QtGui import QColor, QContextMenuEvent, QPainter, QPixmap, QRegion
 from PySide6.QtWidgets import QApplication, QWidget
 
 from utils.server_model import server_identity
+from .animated_radio_button import is_multihop_gesture
 
 
 def row_identity(item):
@@ -136,7 +137,8 @@ class PingReorder(QWidget):
 
     def mousePressEvent(self, event):
         row = self.row_at(event.position())
-        self._pressed = (row_identity(row), event.button(), event.position()) if row else None
+        self._pressed = (row_identity(row), event.button(), event.position(),
+                         is_multihop_gesture(event.modifiers())) if row else None
         event.accept()
 
     def mouseReleaseEvent(self, event):
@@ -148,8 +150,11 @@ class PingReorder(QWidget):
                 row = sprite.item if sprite else None
         if row and event.button() == Qt.LeftButton:
             self.cancel()
-            row.radio.setFocus(Qt.MouseFocusReason)
-            row.radio.click()
+            if pressed[3]:
+                row.radio.altActivated.emit()
+            else:
+                row.radio.setFocus(Qt.MouseFocusReason)
+                row.radio.click()
         elif row and event.button() == Qt.RightButton:
             point = event.globalPosition().toPoint()
             self.cancel()

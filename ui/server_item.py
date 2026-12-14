@@ -26,6 +26,7 @@ class ServerItem(QFrame):
         self._ping_display_mode = int(ping_display_mode)
         self._last_ping_ms = None
         self._delete_handler = None
+        self.multihop_actions = ()
         self._ping_anim: Optional[QTimer] = None
         self._ping_anim_frame = 0
         self.setStyleSheet("border: none; background: transparent;")
@@ -105,6 +106,8 @@ class ServerItem(QFrame):
         old + new at once). Styling/icons are intentionally untouched: theme
         changes go through apply_theme().
         """
+        if self.server is not server:
+            self.radio.cancel_alt_gesture()
         self.server = server
         # Region flag emoji at the start of imported node names can render
         # as two letters on Windows. Remove just that display prefix; keep
@@ -275,6 +278,11 @@ class ServerItem(QFrame):
         act_delete = QAction(tr("item.menu_delete"), self)
         act_delete.triggered.connect(lambda: self.delete_button.click())
         menu.addAction(act_delete)
+
+        chain_actions = [action for action in self.multihop_actions if action.isVisible()]
+        if chain_actions:
+            menu.addSeparator()
+            menu.addActions(chain_actions)
 
         menu.exec(event.globalPos())
 

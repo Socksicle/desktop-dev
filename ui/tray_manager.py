@@ -32,6 +32,7 @@ class TrayManager(QObject):
         self._is_connecting = False
         self._disconnect_enabled = False
         self._pause_blocked = False
+        self._pause_blocked_reason = "tray.pause_blocked"
         self._pause_pending = False
         self._pause_until = None
         self._connected_server_name = None
@@ -171,8 +172,9 @@ class TrayManager(QObject):
         self._refresh_status_action()
         self._refresh_pause_controls()
 
-    def set_pause_state(self, *, blocked=False, pending=False, until=None):
+    def set_pause_state(self, *, blocked=False, pending=False, until=None, blocked_reason="tray.pause_blocked"):
         self._pause_blocked = blocked
+        self._pause_blocked_reason = blocked_reason
         self._pause_pending = pending
         self._pause_until = until
         self._refresh_pause_controls()
@@ -185,7 +187,7 @@ class TrayManager(QObject):
         connected = self._is_connected and not self._is_connecting
         self.pause_menu.menuAction().setVisible(connected and not self._pause_pending and not paused)
         self.pause_menu.setEnabled(connected and not self._pause_blocked and not paused and not self._pause_pending)
-        self.pause_menu.setTitle(tr("tray.pause_blocked" if self._pause_blocked else "tray.pause"))
+        self.pause_menu.setTitle(tr(self._pause_blocked_reason if self._pause_blocked else "tray.pause"))
         self.pause_note.setText(tr("tray.pause_note"))
         for minutes, action in self.pause_duration_actions.items():
             action.setText(tr("tray.pause_minutes").format(minutes=minutes))

@@ -1,10 +1,13 @@
 import math
+import sys
 from typing import Optional
 from PySide6.QtWidgets import QRadioButton, QSizePolicy
-from PySide6.QtCore import Qt, QPropertyAnimation, QEasingCurve, Property, QRectF, QPointF
+from PySide6.QtCore import Qt, QPropertyAnimation, QEasingCurve, Property, QRectF, QPointF, Signal
 from PySide6.QtGui import QColor, QPainter, QBrush, QFont, QFontMetricsF, QPen
 
 from utils.font_utils import UI_FONT_FAMILIES
+from utils.i18n import tr
+from .multihop_colors import role_colors
 
 _SHARED_FONTS: dict[str, QFont] = {}
 
@@ -36,15 +39,24 @@ def _get_shared_fonts() -> dict[str, QFont]:
     return _SHARED_FONTS
 
 
+def is_multihop_gesture(modifiers) -> bool:
+    keys = Qt.AltModifier | Qt.ControlModifier | Qt.ShiftModifier | Qt.MetaModifier
+    return sys.platform == "win32" and (modifiers & keys) == Qt.AltModifier
+
+
 class AnimatedRadioButton(QRadioButton):
     """Material 3 Card Radio Button with an active indicator dot, and host subtitle.
 
     Ported 1-to-1 from mobile item_server_node.xml & ServerNodeBinder.kt.
     """
 
+    altActivated = Signal()
+
     def __init__(self, theme, parent=None):
         super().__init__(parent)
         self.theme = theme
+        self.multihop_role = ""
+        self._alt_pressed = False
         self._bg_color = self._compute_bg(checked=False, hovered=False)
         self._bg_anim: Optional[QPropertyAnimation] = None
 
@@ -70,6 +82,36 @@ class AnimatedRadioButton(QRadioButton):
         self._pulse_anim: Optional[QPropertyAnimation] = None
         self.toggled.connect(self._on_toggled)
 
+    def set_multihop_role(self, role: str):
+        self.setAccessibleDescription(tr(f"multihop.{role}") if role else "")
+        if self.multihop_role == role:
+            return
+        self.multihop_role = role
+        if self._bg_anim is not None:
+            self._bg_anim.stop()
+        # A recycled row must never animate from the previous item's role.
+        self.setBgColor(self._compute_bg(self.isChecked(), False))
+
+    def cancel_alt_gesture(self):
+        self._alt_pressed = False
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._alt_pressed = is_multihop_gesture(event.modifiers())
+            if self._alt_pressed:
+                event.accept()
+                return
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton and self._alt_pressed:
+            self._alt_pressed = False
+            if self.rect().contains(event.position().toPoint()):
+                self.altActivated.emit()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
     def _on_toggled(self, checked: bool):
         self.refresh_bg()
         self.update()
@@ -90,6 +132,9 @@ class AnimatedRadioButton(QRadioButton):
 
     def _compute_bg(self, checked: bool, hovered: bool) -> QColor:
         theme = self.theme
+        if self.multihop_role:
+            _, fill = role_colors(theme, self.multihop_role)
+            return fill.lighter(106) if hovered else fill
         base = QColor(getattr(theme, "surface_container_high",
                               getattr(theme, "surface_variant", "#2A2018")))
         if not checked:
@@ -148,15 +193,25 @@ class AnimatedRadioButton(QRadioButton):
         muted_color = QColor(getattr(self.theme, "outline", "#938F99"))
         border_color = accent_color if is_active else QColor(
             muted_color.red(), muted_color.green(), muted_color.blue(), 0x3C)
+        role = self.multihop_role
+        marker = None
+        if role:
+            marker, _ = role_colors(self.theme, role)
+            border_color = QColor(marker)
+            border_color.setAlpha(96)
         p.setPen(QPen(border_color, 1.0))
         p.setBrush(Qt.NoBrush)
         p.drawRoundedRect(QRectF(0.5, 0.5, w - 1.0, h - 1.0), 14, 14)
 
         dot_cx = 16.0
         dot_cy = h / 2.0
-        if is_active:
+        if role == "exit":
+            p.setPen(QPen(marker, 1.8))
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(QPointF(dot_cx, dot_cy), 4.1, 4.1)
+        elif role == "entry" or is_active:
             p.setPen(Qt.NoPen)
-            p.setBrush(QBrush(accent_color))
+            p.setBrush(QBrush(marker if marker is not None else accent_color))
             p.drawEllipse(QPointF(dot_cx, dot_cy), 5.0, 5.0)
         else:
             p.setPen(Qt.NoPen)
@@ -176,8 +231,8 @@ class AnimatedRadioButton(QRadioButton):
             name_avail_w = text_avail_w
 
         name_text = self.text()
-        p.setFont(self._font_bold if is_active else self._font_normal)
-        p.setPen(accent_color if is_active else QColor(self.theme.on_surface))
+        p.setFont(self._font_bold if is_active or role else self._font_normal)
+        p.setPen(accent_color if is_active and not role else QColor(self.theme.on_surface))
 
         elided_name = p.fontMetrics().elidedText(name_text, Qt.ElideRight, int(name_avail_w))
 
@@ -185,7 +240,7 @@ class AnimatedRadioButton(QRadioButton):
             p.drawText(int(text_x), 5, int(name_avail_w), 20, Qt.AlignVCenter | Qt.AlignLeft, elided_name)
 
             p.setFont(self._font_sub)
-            muted_color = QColor(getattr(self.theme, "outline", "#938F99"))
+            muted_color = QColor(self.theme.on_surface_variant) if role else muted_color
             p.setPen(muted_color)
             elided_host = p.fontMetrics().elidedText(self.host_text, Qt.ElideRight, int(text_avail_w))
             p.drawText(int(text_x), 23, int(text_avail_w), 18, Qt.AlignVCenter | Qt.AlignLeft, elided_host)

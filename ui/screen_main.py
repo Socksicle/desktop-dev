@@ -1,3 +1,6 @@
+import sys
+from html import escape
+
 from PySide6.QtWidgets import (
     QWidget, QFrame, QGridLayout, QVBoxLayout, QHBoxLayout, QLabel, QSizePolicy, QSpacerItem
 )
@@ -41,6 +44,8 @@ class ScreenMain(QWidget):
         self._is_split_mode = None
         self._status_state = {"text": tr("status.disconnected"), "connected": False,
                               "connecting": False, "error": False}
+        self._multihop_names: tuple[str, str] | None = None
+        self._multihop_active = False
         self._setup_ui()
         self.set_status(tr("status.disconnected"), False)
 
@@ -91,6 +96,13 @@ class ScreenMain(QWidget):
         hero.setContentsMargins(0, 0, 0, 14)  # 14 + first card top 6 = 20
         hero.setSpacing(0)
         self._hero_layout = hero
+        self.multihop_badge = QLabel("Multi-Hop", self._hero_pane)
+        self.multihop_badge.setObjectName("multiHopBadge")
+        self.multihop_badge.setTextFormat(Qt.PlainText)
+        self.multihop_badge.setFixedHeight(17)
+        self.multihop_badge.hide()
+        self._style_multihop_badge()
+
         if self._experimental_ui:
             self._add_experimental_connection_panel(hero)
         else:
@@ -106,6 +118,7 @@ class ScreenMain(QWidget):
             self.status_label.setAlignment(Qt.AlignCenter)
             self.status_label.setTextFormat(Qt.PlainText)
             status_box.addWidget(self.status_label, 0, Qt.AlignCenter)
+            status_box.addWidget(self.multihop_badge, 0, Qt.AlignCenter)
 
             self.status_hint = QLabel(tr("status.tunnel"))
             self.status_hint.setAlignment(Qt.AlignCenter)
@@ -171,6 +184,7 @@ class ScreenMain(QWidget):
         self.status_hint.setTextFormat(Qt.PlainText)
         self.status_hint.setWordWrap(True)
         self.status_hint.hide()
+        grid.addWidget(self.multihop_badge, 2, 0, 1, 2, Qt.AlignLeft)
         grid.addWidget(self.status_hint, 3, 0, 1, 2)
         hero.addWidget(self._connection_panel)
 
@@ -204,6 +218,49 @@ class ScreenMain(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         self._apply_responsive_layout()
+
+    def set_multihop_pair(self, names: tuple[str, str] | None):
+        self._multihop_names = names
+        self._sync_multihop_badge()
+
+    def set_multihop_state(self, active: bool):
+        self._multihop_active = active
+        self._sync_multihop_badge()
+
+    def _sync_multihop_badge(self):
+        names = self._multihop_names
+        connected = self._status_state["connected"]
+        live_chain = connected and self._multihop_active
+        stable_status = not (self._status_state["connecting"] or self._status_state["error"])
+        visible = sys.platform == "win32" and stable_status and (names is not None or live_chain)
+        label = tr("multihop.ready") if connected and not live_chain else "Multi-Hop"
+        if live_chain:
+            description = tr("multihop.active")
+        elif connected:
+            description = tr("multihop.prepared_only")
+        else:
+            description = tr("multihop.ready")
+        if names is not None:
+            description = tr("multihop.pair_tip").format(entry=names[0], exit=names[1]) + "\n" + description
+        self.multihop_badge.setText(label)
+        self.multihop_badge.setAccessibleName(label)
+        self.multihop_badge.setAccessibleDescription(description)
+        self.multihop_badge.setToolTip("<qt>" + escape(description).replace("\n", "<br>") + "</qt>")
+        self.multihop_badge.setVisible(visible)
+
+    def _style_multihop_badge(self):
+        theme = self.theme
+        self.multihop_badge.setStyleSheet(f"""
+            QLabel#multiHopBadge {{
+                color: {theme.on_secondary_container};
+                background: {theme.secondary_container};
+                border: 1px solid transparent;
+                border-radius: 7px;
+                padding: 0 6px;
+                font-size: 10px;
+                font-weight: 600;
+            }}
+        """)
 
     def set_ping_display_mode(self, mode: int):
         self._ping_display_mode = int(mode)
@@ -239,6 +296,7 @@ class ScreenMain(QWidget):
             self.status_hint.hide()
             self._set_traffic_visible(False)
 
+        self._sync_multihop_badge()
         self._apply_status_style()
 
     def set_show_traffic_speed(self, show: bool):
@@ -293,6 +351,7 @@ class ScreenMain(QWidget):
         else:
             self.status_label.setText(tr("status.disconnected"))
         self.filter_bar.retranslate_ui()
+        self._sync_multihop_badge()
         if self._experimental_ui:
             self._connection_kicker.setText(tr("set.group_network"))
             self._apply_status_style()
@@ -313,4 +372,5 @@ class ScreenMain(QWidget):
         self.traffic_widget.apply_theme(theme)
         self.filter_bar.apply_theme(theme)
         self.server_panel.apply_theme(theme)
+        self._style_multihop_badge()
         self._apply_status_style()

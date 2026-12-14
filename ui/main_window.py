@@ -13,7 +13,7 @@ from .message_box import MessageBox
 from PySide6.QtCore import (
     Qt, QTimer, Slot, Signal, QRunnable, QThreadPool,
 )
-from PySide6.QtGui import QKeySequence, QShortcut, QRegion, QPainterPath, QColor
+from PySide6.QtGui import QAction, QKeySequence, QShortcut, QRegion, QPainterPath, QColor
 from urllib.parse import urlparse
 
 from .header_bar import HeaderBar
@@ -66,15 +66,19 @@ log = logging.getLogger("main_window")
 class _ToggleJob(QRunnable):
     """Run one ConnectionManager.toggle() off the GUI thread."""
 
-    def __init__(self, manager, server, connect):
+    def __init__(self, manager, server, connect, *, entry_server=None):
         super().__init__()
         self._manager = manager
         self._server = server
         self._connect = connect
+        self._entry_server = entry_server
 
     def run(self):
         try:
-            self._manager.toggle(self._server, self._connect)
+            if self._entry_server is None:
+                self._manager.toggle(self._server, self._connect)
+            else:
+                self._manager.toggle(self._server, self._connect, entry_server=self._entry_server)
         except Exception:
             log.exception("Toggle job failed")
 
@@ -150,6 +154,7 @@ class RoundedWindow(QWidget):
         )
         self._filter_mode = 0
         self._selected_server_key = self.settings.get("selected_server_key", None)
+        self._multihop_pair: tuple[str, str] | None = None
 
         self.setWindowTitle("Socksicle")
         if not restore_window_geometry(self, self.settings):
@@ -187,6 +192,7 @@ class RoundedWindow(QWidget):
         self._pause_timer.timeout.connect(self._check_pause_deadline)
         self._pauseFinished.connect(self._on_pause_job_finished, Qt.QueuedConnection)
         self._wake_reconnect_key = None
+        self._wake_entry_key = None
         self._wake_reconnect_timer = QTimer(self)
         self._wake_reconnect_timer.setSingleShot(True)
         self._wake_reconnect_timer.timeout.connect(self._reconnect_after_wake)
@@ -269,7 +275,9 @@ class RoundedWindow(QWidget):
         self.screen_main.set_show_traffic_speed(self.settings.get("show_traffic_speed", True))
 
         self.server_panel = self.screen_main.server_panel
+        self._setup_multihop_actions()
         self.server_panel.serverSelected.connect(self._on_server_selected)
+        self.server_panel.multiHopExitSelected.connect(self._on_multihop_exit_selected)
         self.server_panel.serverDeleted.connect(self._on_server_deleted)
         self.server_panel.groupCollapseToggled.connect(self._on_group_collapsed)
         self.server_panel.groupPingRequested.connect(self._on_ping_group)
@@ -565,8 +573,8 @@ class RoundedWindow(QWidget):
     def on_vpn_switch_clicked(self):
         self.toggle_connection()
 
-    def _ensure_backend(self):
-        engine = self.connection_manager.engine
+    def _ensure_backend(self, engine=None):
+        engine = engine or self.connection_manager.engine
         binary = engine.find_binary()
         if binary is None or not binary.exists():
             show_backend_missing(parent=self)
@@ -620,7 +628,11 @@ class RoundedWindow(QWidget):
         is_conn = self.connection_manager.is_connected
         is_connecting = self.connection_manager.is_connecting or self.connection_manager.is_reconnecting or "Reconnecting" in msg
         curr_srv = self.connection_manager.current_server
+        entry = self.connection_manager.multihop_entry
+        self._set_multihop_active(entry is not None)
         srv_name = curr_srv.name if curr_srv else None
+        if entry is not None and curr_srv is not None:
+            srv_name = f"{entry.name} \u2192 {curr_srv.name}"
         if hasattr(self, "tray_manager") and self.tray_manager:
             self.tray_manager.set_disconnect_enabled(is_conn or is_connecting)
             self.tray_manager.update_status(
@@ -652,8 +664,11 @@ class RoundedWindow(QWidget):
             self.screen_main.set_status(tr("status.disconnected"), False)
         if hasattr(self, "tray_manager") and self.tray_manager:
             curr_srv = self.connection_manager.current_server
-            srv_name = curr_srv.name if curr_srv else None
+            entry = self.connection_manager.multihop_entry
+            srv_name = f"{entry.name} \u2192 {curr_srv.name}" if entry and curr_srv else (
+                curr_srv.name if curr_srv else None)
             is_connecting = self.connection_manager.is_connecting or self.connection_manager.is_reconnecting
+            self._set_multihop_active(entry is not None)
             self.tray_manager.update_status(
                 is_connected=bool(conn),
                 server_name=srv_name,
@@ -690,6 +705,12 @@ class RoundedWindow(QWidget):
                 return
             if curr and curr.key == selected.key:
                 return
+            if self.connection_manager.multihop_entry is not None:
+                previous = self.server_panel.index_for_identity(server_identity(curr))
+                if previous >= 0:
+                    self.server_panel.set_selected_index(previous)
+                self._multihop_message("multihop.disconnect_first")
+                return
             from utils.engines.common import needs_xray_bridge
             selected_needs_bridge = needs_xray_bridge(selected)
             curr_needs_bridge = needs_xray_bridge(curr) if curr else False
@@ -717,16 +738,130 @@ class RoundedWindow(QWidget):
             self, tr("dlg.server_expired_title"),
             tr("dlg.server_expired_text").format(name=server.name))
 
-    def toggle_connection(self, connect=None, *, target_identity=None, pause_request=None):
+    def _setup_multihop_actions(self):
+        self.multihop_config_action = QAction(tr("multihop.configure"), self)
+        self.multihop_config_action.setVisible(sys.platform == "win32")
+        self.multihop_config_action.triggered.connect(self._open_multihop_dialog)
+        self.multihop_reset_action = QAction(tr("multihop.clear"), self)
+        self.multihop_reset_action.setVisible(False)
+        self.multihop_reset_action.triggered.connect(self._clear_multihop_selection)
+        self.server_panel.multihop_actions = (self.multihop_config_action, self.multihop_reset_action)
+
+    def _set_multihop_active(self, active: bool):
+        self.screen_main.set_multihop_state(active)
+        self.multihop_config_action.setEnabled(not active)
+        self.multihop_reset_action.setEnabled(not active)
+
+    def _all_connection_servers(self):
+        return [*self.manual_servers,
+                *(s for sub in self.subscription_manager.subscriptions for s in sub.get("servers", []))]
+
+    def _multihop_message(self, key):
+        MessageBox.information(self, "Multi-Hop", tr(key), theme=self.theme)
+
+    def _sync_multihop_selection(self):
+        from utils.engines.singbox_multihop import valid_multihop_pair
+
+        names = None
+        if self._multihop_pair is not None:
+            servers = self._all_connection_servers()
+            entry, exit_node = (self._pause_target(key, servers) for key in self._multihop_pair)
+            if entry is None or exit_node is None or not valid_multihop_pair(entry, exit_node):
+                self._multihop_pair = None
+            else:
+                names = (entry.name, exit_node.name)
+        self.server_panel.set_multihop_pair(self._multihop_pair)
+        self.screen_main.set_multihop_pair(names)
+        self.multihop_reset_action.setVisible(names is not None and sys.platform == "win32")
+
+    @Slot()
+    def _clear_multihop_selection(self):
+        if self.connection_manager.multihop_entry is not None:
+            return
+        self._multihop_pair = None
+        self._sync_multihop_selection()
+
+    @Slot(object)
+    def _on_multihop_exit_selected(self, exit_node):
+        if self._quitting:
+            return
+        if self.connection_manager.multihop_entry is not None:
+            self._multihop_message("multihop.disconnect_first")
+            return
+        issue = self.connection_manager.multihop_unavailable_reason()
+        if issue:
+            self._multihop_message(issue)
+            return
+        self._prepare_multihop_pair(self._selected_server_key, server_identity(exit_node))
+
+    def _prepare_multihop_pair(self, entry_key, exit_key) -> bool:
+        from utils.engines.singbox_multihop import valid_multihop_pair
+
+        servers = self._all_connection_servers()
+        entry = self._pause_target(entry_key, servers)
+        exit_node = self._pause_target(exit_key, servers)
+        if entry is None or exit_node is None or not valid_multihop_pair(entry, exit_node):
+            self._multihop_message("multihop.invalid_pair")
+            return False
+        self._multihop_pair = (entry_key, exit_key)
+        self._sync_multihop_selection()
+        return True
+
+    @Slot()
+    def _open_multihop_dialog(self):
+        from collections import Counter
+
+        from .multihop_dialog import MultiHopDialog
+        from utils.engines.singbox_multihop import supported_multihop_server
+        issue = self.connection_manager.multihop_unavailable_reason()
+        if issue:
+            self._multihop_message(issue)
+            return
+        servers = self._all_connection_servers()
+        counts = Counter(map(server_identity, servers))
+        choices = [s for s in servers if counts[server_identity(s)] == 1 and supported_multihop_server(s)]
+        if len(choices) < 2:
+            self._multihop_message("multihop.not_enough")
+            return
+        entry_key, exit_key = self._multihop_pair or (self._selected_server_key, None)
+        can_connect = not (self.connection_manager.is_connected or self.connection_manager.is_connecting)
+        dialog = MultiHopDialog(choices, exit_key, self, self.theme, entry_key, can_connect)
+        dialog.exec()
+        if dialog.clickedButton() is dialog.confirm_button:
+            entry, exit_node = dialog.pair()
+            entry_key, exit_key = server_identity(entry), server_identity(exit_node)
+            if self._prepare_multihop_pair(entry_key, exit_key) and can_connect:
+                self.toggle_connection(True, target_identity=exit_key, entry_identity=entry_key)
+
+    def toggle_connection(self, connect=None, *, target_identity=None, pause_request=None, entry_identity=None):
+        if getattr(self, "_quitting", False):
+            return False
+        busy = self.connection_manager.is_connected or self.connection_manager.is_connecting
+        if connect is None:
+            connect = not busy
+        if (connect and not busy and self._multihop_pair is not None
+                and target_identity is None and entry_identity is None and pause_request is None):
+            self._multihop_message("multihop.confirm_in_menu")
+            return False
         if pause_request is None:
             self._cancel_pause()
         self._cancel_wake_reconnect()
-        if getattr(self, "_quitting", False):
-            return False
-        if connect is None:
-            connect = not (self.connection_manager.is_connected or self.connection_manager.is_connecting)
         if connect:
-            if not self._ensure_backend():
+            entry_server = None
+            if entry_identity is not None:
+                issue = self.connection_manager.multihop_unavailable_reason()
+                if issue:
+                    self._multihop_message(issue)
+                    return False
+                if self.connection_manager.is_connected or self.connection_manager.is_connecting:
+                    self._multihop_message("multihop.disconnect_first")
+                    return False
+                if not self._ensure_backend(get_engine(EngineType.SINGBOX)):
+                    return False
+            elif self.connection_manager.multihop_entry is not None:
+                self._multihop_message("multihop.disconnect_first")
+                return False
+            elif not self._ensure_backend():
                 return
             tun_mode = bool(self.settings.get("tun_mode", False))
             if tun_mode:
@@ -753,8 +888,16 @@ class RoundedWindow(QWidget):
                             tr("dlg.tun_text").format(binary=binary)
                         )
                         return
-            idx = self.server_panel.get_selected_index()
-            servers = self._current_servers()
+            visible_selection = self.server_panel.server_at(self.server_panel.get_selected_index())
+            servers = self._current_servers() if entry_identity is None else self._all_connection_servers()
+            if entry_identity is not None:
+                from utils.engines.singbox_multihop import valid_multihop_pair
+                entry_server = self._pause_target(entry_identity, servers)
+                exit_node = self._pause_target(target_identity, servers)
+                if entry_server is None or exit_node is None or not valid_multihop_pair(entry_server, exit_node):
+                    self._multihop_message("multihop.invalid_pair")
+                    return False
+            idx = next((i for i, srv in enumerate(servers) if srv is visible_selection), -1)
             if target_identity is not None:
                 exact_matches = [i for i, s in enumerate(servers) if server_identity(s) == target_identity]
                 if len(exact_matches) != 1 or servers[exact_matches[0]].is_expired:
@@ -792,14 +935,16 @@ class RoundedWindow(QWidget):
                 self.connection_manager.set_available_servers(servers)
                 log.info("Connecting to server index %d...", idx)
                 self.screen_main.set_status(tr("status.connecting"), False, is_connecting=True)
+                self._set_multihop_active(entry_server is not None)
                 is_tun = self.settings.get("tun_mode", False)
-                self.notification_manager.notify_connecting(server.name, is_tun=is_tun)
+                name = (f"{entry_server.name} \u2192 {server.name}" if entry_server else server.name)
+                self.notification_manager.notify_connecting(name, is_tun=is_tun)
 
                 if pause_request is not None:
                     job = _PauseJob(pause_request, self.connection_manager.resume_paused_connection,
                                     self._pauseFinished, resume=True)
                 else:
-                    job = _ToggleJob(self.connection_manager, server, True)
+                    job = _ToggleJob(self.connection_manager, server, True, entry_server=entry_server)
                 QThreadPool.globalInstance().start(job)
                 return True
             else:
@@ -880,8 +1025,10 @@ class RoundedWindow(QWidget):
         if blocked and request is not None:
             self._cancel_pause()
             return
+        pause_reason = ("multihop.pause_blocked" if self.connection_manager.multihop_entry is not None
+                        else "tray.pause_blocked")
         self.tray_manager.set_pause_state(
-            blocked=blocked,
+            blocked=blocked, blocked_reason=pause_reason,
             pending=bool(request and not request.wall_end),
             until=(request.wall_end if request and request.wall_end and not request.resuming else None),
         )
@@ -967,6 +1114,7 @@ class RoundedWindow(QWidget):
 
     def _cancel_wake_reconnect(self):
         self._wake_reconnect_key = None
+        self._wake_entry_key = None
         self._wake_reconnect_timer.stop()
 
     def reconnect_after_resume(self):
@@ -976,29 +1124,42 @@ class RoundedWindow(QWidget):
         if self._quitting or not self.connection_manager.is_connected:
             return
         active = self.connection_manager.current_server
+        entry = self.connection_manager.multihop_entry
         key = server_identity(active)
-        if active is None or self._pause_target(key) is None:
+        candidates = None if entry is None else self._all_connection_servers()
+        if active is None or self._pause_target(key, candidates) is None:
+            return
+        if entry is not None and self._pause_target(server_identity(entry), candidates) is None:
             return
         log.info("System resumed or network restored, reconnecting proxy...")
         self.connection_manager.disconnect()
         self.screen_main.set_status(tr("status.disconnected"), False)
         self._wake_reconnect_key = key
+        self._wake_entry_key = server_identity(entry) if entry is not None else None
         self._wake_reconnect_timer.start(1500)
 
     def _reconnect_after_wake(self):
         key = self._wake_reconnect_key
+        entry = self._wake_entry_key
         self._cancel_wake_reconnect()
+        candidates = None if entry is None else self._all_connection_servers()
         if (key and self._pause is None and not self._quitting
                 and not self.connection_manager.is_connected
                 and not self.connection_manager.is_connecting
-                and self._pause_target(key) is not None):
-            self.toggle_connection(True, target_identity=key)
+                and self._pause_target(key, candidates) is not None):
+            if entry is None:
+                self.toggle_connection(True, target_identity=key)
+            elif self._pause_target(entry, candidates) is not None:
+                self.toggle_connection(True, target_identity=key, entry_identity=entry)
 
     def _refresh_server_list(self):
         self.manual_servers = self.server_manager.manual_servers
+        if self._multihop_pair is not None:
+            self._sync_multihop_selection()
         groups = self._build_groups()
         servers = [s for g in groups for s in g["servers"]]
-        self.connection_manager.set_available_servers(servers)
+        self.connection_manager.set_available_servers(
+            self._all_connection_servers() if self.connection_manager.multihop_entry is not None else servers)
         if self._pause is not None and self._pause_target(self._pause.server_key, servers) is None:
             self._cancel_pause()
         connected_key = None
@@ -1204,6 +1365,9 @@ class RoundedWindow(QWidget):
                     self._refresh_subscription(current_sub.get("name", ""))
 
     def _on_connect_from_tray(self, server):
+        if self.connection_manager.multihop_entry is not None:
+            self._multihop_message("multihop.disconnect_first")
+            return
         self._cancel_pause()
         self._cancel_wake_reconnect()
         # The tray menu and the panel list share the same server objects,
@@ -1450,6 +1614,8 @@ class RoundedWindow(QWidget):
             self.header_bar.retranslate_ui()
         if hasattr(self, "screen_main") and self.screen_main:
             self.screen_main.retranslate_ui()
+            self.multihop_config_action.setText(tr("multihop.configure"))
+            self.multihop_reset_action.setText(tr("multihop.clear"))
         if hasattr(self, "screen_settings") and self.screen_settings:
             self.screen_settings.retranslate_ui()
         if hasattr(self, "screen_about") and self.screen_about:

@@ -37,6 +37,7 @@ class ServerListPanel(QWidget):
 
     """
     serverSelected = Signal(int)
+    multiHopExitSelected = Signal(object)
     serverDeleted = Signal(object)
     groupCollapseToggled = Signal(str)
     groupPingRequested = Signal(str)
@@ -60,6 +61,8 @@ class ServerListPanel(QWidget):
         self._virtualizer = ServerListVirtualizer(self)
         self._selected_index: int = -1
         self._selected_key: str | None = None
+        self._multihop_pair: tuple[str, str] | None = None
+        self.multihop_actions = ()
         self._fade_out_cb = None
         self._query = ""
         self._last_servers = []
@@ -509,17 +512,39 @@ class ServerListPanel(QWidget):
             return list(servers)
         return filter_servers(servers, query)
 
+    def set_multihop_pair(self, pair: tuple[str, str] | None):
+        self._multihop_pair = pair
+        for item in self._server_items:
+            self._sync_multihop_role(item)
+
+    def _sync_multihop_role(self, item):
+        role = ""
+        if self._multihop_pair is not None:
+            key = server_identity(item.server)
+            if key == self._multihop_pair[0]:
+                role = "entry"
+            elif key == self._multihop_pair[1]:
+                role = "exit"
+        item.radio.set_multihop_role(role)
+
+    def _new_server_item(self, server):
+        item = ServerItem(server.name, server, self.theme, ping_display_mode=self._ping_display_mode)
+        item.multihop_actions = self.multihop_actions
+        item.radio.altActivated.connect(lambda: self.multiHopExitSelected.emit(item.server))
+        return item
+
     def _place_server_item(self, server, connected_server_key, flat_index, take_fn):
         """Add a row for ``server``, reusing a detached row when available."""
         item = take_fn(server)
         if item is None:
-            item = ServerItem(server.name, server, self.theme, ping_display_mode=self._ping_display_mode)
+            item = self._new_server_item(server)
         else:
             # A rebound row must not keep the previous row's checked state;
             # the connected marker / selection restore below decide it.
             item.radio.setChecked(False)
             item.update_server(server.name, server)
         self._wire_delete_button(item, server)
+        self._sync_multihop_role(item)
         idx = flat_index.get(id(server), -1)
         if idx >= 0:
             self._button_group.addButton(item.radio, idx)
@@ -584,6 +609,7 @@ class ServerListPanel(QWidget):
         item.radio.setChecked(False)
         item.update_server(srv.name, srv)
         self._wire_delete_button(item, srv)
+        self._sync_multihop_role(item)
         if flat_idx >= 0:
             self._button_group.addButton(item.radio, flat_idx)
         last_ms = getattr(srv, "_last_ping", None)

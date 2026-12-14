@@ -45,6 +45,8 @@ from .singbox_config import (
     _generate_config,
 )
 
+from .singbox_multihop import build_multihop_config, valid_multihop_pair
+
 log = logging.getLogger("engine.singbox")
 
 
@@ -195,6 +197,7 @@ class SingBoxEngine(ProxyEngine):
         self._xray_death_guard: LinuxDeathGuard | None = None
         self._xray_config_path = None
         self._xray_port: int | None = None
+        self._multihop_entry = None
 
     def _needs_xray_bridge(self, server) -> bool:
         from .common import needs_xray_bridge
@@ -363,15 +366,25 @@ class SingBoxEngine(ProxyEngine):
         except (OSError, subprocess.SubprocessError) as e:
             log.debug("TUN adapter cleanup skipped: %s", e)
 
-    def start(self, server):
+    def start(self, server, *, entry_server=None):
+        if entry_server is not None:
+            if (sys.platform != "win32" or self.lan_enabled
+                    or not valid_multihop_pair(entry_server, server)):
+                self.statusChanged.emit(tr("multihop.unavailable"), True)
+                return False
+            _, version = get_singbox_version()
+            if version is None or not is_singbox_version_supported(version):
+                self.statusChanged.emit(tr("multihop.core_required"), True)
+                return False
         with self._lock:
             if self.is_connected or self.process is not None:
                 self.disconnect_from_server()
 
-            self._api_port = _find_free_port()
-            self._api_secret = secrets.token_hex(16)
+            self._multihop_entry = entry_server
+            self._api_port = _find_free_port() if entry_server is None else None
+            self._api_secret = secrets.token_hex(16) if entry_server is None else None
 
-            if self._needs_xray_bridge(server):
+            if entry_server is None and self._needs_xray_bridge(server):
                 if not self._start_xray_bridge(server):
                     self.statusChanged.emit(tr("engine.binary_missing").format(engine="xray"), True)
                     return False
@@ -408,6 +421,7 @@ class SingBoxEngine(ProxyEngine):
     def teardown(self):
         super().teardown()
         with self._lock:
+            self._multihop_entry = None
             self._server_tag_map.clear()
             self._api_port = None
             self._api_secret = None
@@ -424,6 +438,13 @@ class SingBoxEngine(ProxyEngine):
         return _check_usable(path)
 
     def build_config(self, server):
+        if self._multihop_entry is not None:
+            return build_multihop_config(
+                self._multihop_entry, server, self.local_port,
+                tun_mode=self.tun_mode, custom_dns=self.custom_dns,
+                tls_fragment=self.tls_fragment, mux_enabled=self.mux_enabled,
+                mux_protocol=self.mux_protocol, mux_max_connections=self.mux_max_connections,
+            )
         return _generate_config(
             server,
             self.local_port,
