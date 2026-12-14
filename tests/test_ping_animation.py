@@ -125,7 +125,8 @@ def test_main_window_reentry_guards(qapp, monkeypatch, tmp_path):
     assert len(updates) == 2
 
 
-def test_ping_result_matches_by_identity_across_rebind(qapp):
+def test_ping_result_matches_by_identity_across_rebind(qapp, monkeypatch):
+    monkeypatch.setattr(QThreadPool.globalInstance(), "start", lambda _job: None)
     theme = M3Theme()
     panel = ServerListPanel(theme, ping_display_mode=0)
     s1 = _srv("S1")

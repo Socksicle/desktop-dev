@@ -87,10 +87,14 @@ def test_platform_elevation_and_killswitch_rules(main_win, monkeypatch):
     assert len(toggled) == 1
 
 
-def test_connecting_animation_and_status(main_win):
-    """Hero power button should spin during connecting and settle once connected."""
+def test_connecting_animation_and_status(main_win, qapp, monkeypatch):
+    """Connecting animation runs only while the button is visible."""
+    monkeypatch.setattr("ui.hero_power_button.motion_enabled", lambda _: True)
     screen = main_win.screen_main
     btn = screen.hero_btn
+    main_win.show()
+    qapp.processEvents()
+    assert btn.isVisible()
 
     assert btn.is_connecting() is False
     assert btn.is_connected() is False
@@ -100,6 +104,12 @@ def test_connecting_animation_and_status(main_win):
     assert btn.is_connecting() is True
     assert btn.is_connected() is False
     assert btn._spin_timer.isActive() is True
+
+    main_win.hide()
+    assert btn.is_connecting()
+    assert not btn._spin_timer.isActive()
+    main_win.show()
+    assert btn._spin_timer.isActive()
 
     # 2. Connected state
     screen.set_status("Подключено", True, is_connecting=False)

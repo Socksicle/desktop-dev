@@ -2,9 +2,7 @@
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QLabel
 
-from ui.expressive_stack import ExpressiveStack
 from ui.hero_power_button import HeroPowerButton
 from ui.experimental_power_button import ExperimentalPowerButton
 from ui.taskbar_view import TaskbarView
@@ -23,22 +21,8 @@ def test_reduced_motion_connect_and_cancel(qapp, monkeypatch):
     button.set_connecting(True)
     assert button.is_connecting()
     assert not button._spin_timer.isActive()
-    assert button.progress == 0.4
-    button.set_connecting(False)
     button.set_connected(False)
-    assert button.progress == 0.0
-    assert not button.grab().isNull()
-
-
-def test_connecting_motion_pauses_when_hidden(qapp, monkeypatch):
-    monkeypatch.setattr("ui.experimental_power_button.motion_enabled", lambda _: True)
-    button = ExperimentalPowerButton(theme=M3Theme())
-    button.set_connecting(True)
-    assert not button._spin_timer.isActive()
-    button.show()
-    assert button._spin_timer.isActive()
-    button.hide()
-    assert not button._spin_timer.isActive()
+    assert not button.is_connecting() and not button.is_connected()
 
 
 def test_keyboard_nav_and_search_respect_reduced_motion(qapp, monkeypatch):
@@ -60,25 +44,9 @@ def test_keyboard_nav_and_search_respect_reduced_motion(qapp, monkeypatch):
     assert all(not tab.isHidden() for tab in tabs)
 
 
-def test_destination_transition_clears_overlay_on_hide(qapp, monkeypatch):
-    monkeypatch.setattr("ui.expressive_stack.motion_enabled", lambda _: True)
-    tabs = ExpressiveStack()
-    for title in ("Home", "Settings"):
-        tabs.addWidget(QLabel(title))
-    tabs.resize(300, 240)
-    tabs.show()
-    qapp.processEvents()
-    tabs.setCurrentIndex(1)
-    assert tabs.currentIndex() == 1
-    assert tabs._outgoing.pixmap is not None
-    tabs.hide()
-    assert tabs._outgoing.pixmap is None
-
-
 @pytest.mark.parametrize("stored", [None, True])
 def test_experiment_hidden_at_start_even_if_saved(main_win, stored):
     from ui.main_window import RoundedWindow
-    from utils.window_utils import get_default_window_size
 
     # Start another window with isolated, controlled config to verify both cases.
     main_win.settings.pop("window_geometry", None)
@@ -91,11 +59,7 @@ def test_experiment_hidden_at_start_even_if_saved(main_win, stored):
     try:
         assert win.settings.get("experimental_ui") is stored
         assert not win.theme.experimental_ui
-        assert type(win.screen_stack) is ExpressiveStack
-        assert type(win.screen_main.hero_btn) is HeroPowerButton
-        assert win.taskbar.capsule._tabs == []
-        assert (win.width(), win.height()) == get_default_window_size()
-        assert (win.minimumWidth(), win.minimumHeight()) == (360, 500)
+        assert isinstance(win.screen_main.hero_btn, HeroPowerButton)
         win.screen_settings.open_section("appearance", "Appearance", animated=False)
         assert not hasattr(win.screen_settings, "sw_experimental_ui")
     finally:

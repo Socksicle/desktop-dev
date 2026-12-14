@@ -96,9 +96,12 @@ def _conflict_manager(monkeypatch):
     stub = _StubEngine()
     mgr._engine = stub
     calls = []
-    monkeypatch.setattr(
-        mgr, "_toggle_locked", lambda s, c, *, reset_tun_retries: calls.append((s, c, reset_tun_retries)),
-    )
+
+    def record_retry(server, connect, *, entry_server=None, reset_tun_retries):
+        assert entry_server is None
+        calls.append((server, connect, reset_tun_retries))
+
+    monkeypatch.setattr(mgr, "_toggle_locked", record_retry)
     monkeypatch.setattr("utils.connection_manager.QTimer.singleShot", lambda ms, ctx, fn: fn())
     pool = SimpleNamespace(start=lambda worker: worker.run())
     monkeypatch.setattr("utils.connection_manager.QThreadPool.globalInstance", lambda: pool)

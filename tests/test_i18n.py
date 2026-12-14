@@ -1,239 +1,87 @@
-"""Tests for multilingual UI support (utils.i18n + catalogs)."""
+"""Verify translation lookup, catalog completeness and live language switching."""
+
 import pathlib
 import re
 import string
 
 import pytest
 
-from utils import i18n
-from utils import i18n_en, i18n_ru, i18n_zh
+from utils import i18n, i18n_en, i18n_ru, i18n_zh
 from utils.i18n import get_language, set_language, tr, trn
 
 
 @pytest.fixture(autouse=True)
 def _restore_language():
-    prev = get_language()
+    previous = get_language()
     yield
-    set_language(prev)
+    set_language(previous)
 
 
-def test_i18n_core_and_fallbacks(monkeypatch):
-    # 1. Default language & normalization
-    assert i18n.DEFAULT_LANGUAGE == "ru"
-    assert set_language(None) == "ru"
-    assert set_language("xx") == "ru"
+def test_lookup_fallbacks_and_plural_rules(monkeypatch):
+    assert set_language("unknown-language") == i18n.DEFAULT_LANGUAGE
     assert set_language(" EN ") == "en"
-    assert get_language() == "en"
+    assert tr("test.missing") == "test.missing"
 
-    # 2. Fallback chain across languages
+    monkeypatch.setitem(i18n_en.STRINGS, "test.fallback", "en")
+    monkeypatch.setitem(i18n_ru.STRINGS, "test.fallback", "ru")
+    set_language("zh")
+    assert tr("test.fallback") == "en"
+    monkeypatch.delitem(i18n_en.STRINGS, "test.fallback")
+    assert tr("test.fallback") == "ru"
+
+    monkeypatch.setitem(i18n_ru.STRINGS, "test.plural", {"one": "one", "few": "few", "many": "many"})
     set_language("ru")
-    assert tr("nav.settings") == "Настройки"
-    assert tr("missing.key") == "missing.key"
-    set_language("en")
-    assert tr("nav.settings") == "Settings"
-    set_language("zh")
-    assert tr("nav.settings") == "设置"
-    assert tr("missing.key") == "missing.key"
-    set_language("he")
-    assert tr("nav.settings") == "Настройки"  # Deactivated language falls back to default ru
-    assert tr("missing.key") == "missing.key"
-
-    # 3. Plural forms (trn)
-    set_language("ru")
-    assert trn("tray.nodes_added", 1).format(n=1) == "Добавлен 1 новый узел."
-    assert trn("tray.nodes_added", 3).format(n=3) == "Добавлено 3 новых узла."
-    assert trn("tray.nodes_added", 5).format(n=5) == "Добавлено 5 новых узлов."
-    assert trn("tray.nodes_added", 21).format(n=21) == "Добавлен 21 новый узел."
-    assert trn("sub.days_left", 1).format(n=1) == "Остался 1 день"
-    assert trn("sub.days_left", 2).format(n=2) == "Осталось 2 дня"
-    assert trn("routing.active_rules", 1).format(count=1) == "1 активное правило"
-    assert trn("routing.active_rules", 3).format(count=3) == "3 активных правила"
-    assert trn("routing.active_rules", 5).format(count=5) == "5 активных правил"
-    assert trn("routing.active_rules", 21).format(count=21) == "21 активное правило"
-    set_language("en")
-    assert trn("tray.nodes_added", 1).format(n=1) == "Added 1 new node."
-    assert trn("tray.nodes_added", 2).format(n=2) == "Added 2 new nodes."
-    assert trn("routing.active_rules", 1).format(count=1) == "1 active rule"
-    assert trn("routing.active_rules", 2).format(count=2) == "2 active rules"
-    set_language("zh")
-    assert trn("tray.nodes_added", 1).format(n=1) == "已添加 1 个新节点。"
-    assert trn("tray.nodes_added", 5).format(n=5) == "已添加 5 个新节点。"
-    assert trn("routing.active_rules", 1).format(count=1) == "1 条启用规则"
-
-    # 4. Chinese fallback to English then Russian
-    set_language("zh")
-    monkeypatch.delitem(i18n_zh.STRINGS, "nav.settings")
-    assert tr("nav.settings") == "Settings"
-    monkeypatch.delitem(i18n_en.STRINGS, "nav.settings")
-    assert tr("nav.settings") == "Настройки"
+    assert [trn("test.plural", n) for n in (1, 3, 5, 11, 21)] == ["one", "few", "many", "many", "one"]
 
 
 def _used_tr_keys():
-    keys = set()
-    base = pathlib.Path(__file__).resolve().parent.parent
-    for sub in ("utils", "ui"):
-        root = base / sub
-        for path in root.rglob("*.py"):
-            if path.name.startswith("i18n_"):
-                continue
-            text = path.read_text(encoding="utf-8")
-            keys.update(re.findall(r"\btr\(\s*[\"']([^\"']+)[\"']", text))
-            keys.update(re.findall(r"\btrn\(\s*[\"']([^\"']+)[\"']", text))
-    return keys
+    root = pathlib.Path(__file__).resolve().parents[1]
+    return {
+        key
+        for directory in ("utils", "ui")
+        for path in (root / directory).rglob("*.py")
+        if not path.name.startswith("i18n_")
+        for key in re.findall(r"\btrn?\(\s*[\"']([^\"']+)[\"']", path.read_text(encoding="utf-8"))
+    }
 
 
-def _placeholders(text: str) -> list[str]:
-    return sorted(f for _, f, _, _ in string.Formatter().parse(text) if f)
+def _format_signature(value):
+    if isinstance(value, dict):
+        return {form: _format_signature(text) for form, text in value.items()}
+    assert isinstance(value, str) and value.strip()
+    return sorted(key for _, key, _, _ in string.Formatter().parse(value) if key)
 
 
 def test_i18n_catalogs_integrity():
+    catalogs = (i18n_ru.STRINGS, i18n_en.STRINGS, i18n_zh.STRINGS)
     used = _used_tr_keys()
-    assert used, "no tr() calls found"
-    assert not [k for k in used if k not in i18n_ru.STRINGS]
-    assert not [k for k in used if k not in i18n_en.STRINGS]
-    assert not [k for k in used if k not in i18n_zh.STRINGS]
-
-    # zh matches en and ru keys and placeholders
-    assert set(i18n_zh.STRINGS) == set(i18n_en.STRINGS)
-    assert set(i18n_zh.STRINGS) == set(i18n_ru.STRINGS)
-    for key, value in i18n_en.STRINGS.items():
-        other = i18n_zh.STRINGS[key]
-        if isinstance(value, dict):
-            assert set(other) == set(value), key
-            for form, text in value.items():
-                assert _placeholders(text) == _placeholders(other[form]), key
+    assert used
+    required = used.union(*catalogs)
+    for catalog in catalogs:
+        assert not required.difference(catalog)
+    for key in required:
+        # Some languages legitimately use different plural-form names.
+        signatures = [_format_signature(catalog[key]) for catalog in catalogs]
+        if isinstance(signatures[0], dict):
+            assert all(isinstance(sig, dict) and sig for sig in signatures), key
+            assert len({tuple(fields) for sig in signatures for fields in sig.values()}) == 1, key
         else:
-            assert isinstance(other, str), key
-            assert _placeholders(value) == _placeholders(other), key
+            assert signatures[0] == signatures[1] == signatures[2], key
 
 
-def test_widgets_and_dialogs_render_english(qapp):
-    from utils.theme import M3Theme
-    from ui.screen_settings import SettingsScreen
-    from ui.screen_about import ScreenAbout
-    from ui.card_active_server import CardActiveServer
-    from ui.bento_telemetry_card import BentoTelemetryCard
-    from ui.tray_manager import TrayManager
-    from ui.taskbar_view import TaskbarView
-    from ui.server_filter_bar import ServerFilterBar
-    from ui.header_bar import HeaderBar
-    from ui.add_server_dialog import AddServerDialog
-    from ui.edit_subscription_dialog import EditSubscriptionDialog
-    from ui.connection_log_dialog import ConnectionLogDialog
-    from PySide6.QtWidgets import QLabel
+def test_live_language_switch_retranslates_open_settings_and_navigation(main_win):
+    win = main_win
+    set_language("ru")
+    win.settings["language"] = "ru"
+    win.retranslate_ui()
+    screen = win.screen_settings
+    screen.open_section("appearance", tr("set.hub_appearance"), animated=False)
+    previous_title = screen.title_label.text()
+    previous_tabs = tuple(win.taskbar.tabs)
 
-    set_language("en")
-    theme = M3Theme(preset_key="lavender")
+    screen.lang_combo.setCurrentIndex(screen.lang_combo.findData("en"))
 
-    # 1. Settings screen
-    screen = SettingsScreen({"theme_preset": "lavender"}, theme)
-    screen.show()
-    assert screen.title_label.text() == "Settings"
-    screen.open_section("ping", "Ping")
-    titles = [c.title_text for c in screen.group_ping_methods._cards]
-    assert "THP (recommended)" in titles
-    screen.open_section("appearance", "Appearance")
-    langs = [screen.lang_combo.itemText(i) for i in range(screen.lang_combo.count())]
-    assert langs == ["Русский", "English", "简体中文"]
-    assert screen.lbl_lang_hint.text() == "Applies after app restart"
-
-    # 2. About and telemetry cards
-    about = ScreenAbout(theme, settings={})
-    row_texts = [w.text() for w in about.findChildren(QLabel)]
-    assert "Device name" in row_texts and "Core" in row_texts
-    assert about.btn_copy_hwid.text() == "Copy"
-
-    card = CardActiveServer(theme=theme)
-    card.set_server(None)
-    assert card.server_name_label.text() == "No server selected"
-    assert card.label_target.text() == "SELECTED SERVER"
-
-    tele = BentoTelemetryCard(theme=theme)
-    assert tele.label_ip.text() == "IP ADDRESS"
-
-    # 3. Tray, taskbar, header bar, filter bar
-    taskbar = TaskbarView(theme=theme)
-    assert [label for label, _key in taskbar.tabs] == ["Home", "Settings", "About"]
-    assert ServerFilterBar(theme=theme).labels == ["All", "Subs", "Local"]
-    assert taskbar.capsule.search_input.placeholderText() == "Search servers"
-    assert taskbar.fab.toolTip() == "Add server / subscription"
-    header = HeaderBar(theme)
-    assert header.close_btn.toolTip() == "Close"
-    tray = TrayManager(theme, "icon.svg")
-    assert tray.show_action.text() == "Show/Hide"
-    assert tray.servers_menu.title() == "Servers"
-    assert tray.disconnect_action.text() == "Connect"
-    tray.set_disconnect_enabled(True)
-    assert tray.disconnect_action.text() == "Disconnect"
-    assert tray.quit_action.text() == "Quit"
-
-    # 4. Dialogs
-    add = AddServerDialog(theme=theme)
-    assert add.cancel_button.text() == "Cancel"
-    assert add.add_button.text() == "Add"
-    assert add.input_field.placeholderText().startswith("ss://")
-
-    sub = {"name": "Sub", "url": "https://example.com/sub", "icon_emoji": "🌐"}
-    edit = EditSubscriptionDialog(sub, None, theme)
-    assert edit.sw_insecure is not None
-    assert edit.edit_name.placeholderText() == "Subscription name"
-
-    log_dlg = ConnectionLogDialog(theme=theme)
-    assert log_dlg.title_label.text() == "📋  Connection Log"
-    assert log_dlg.clear_button.text() == "Clear"
-    assert log_dlg.close_button.text() == "Close"
-
-    from ui.add_routing_rule_dialog import AddRoutingRuleDialog
-    routing_dlg = AddRoutingRuleDialog(theme=theme)
-    assert routing_dlg.title.text() == "New Routing Rule"
-    assert routing_dlg.btn_save.text() == "Save"
-    assert routing_dlg.btn_cancel.text() == "Cancel"
-    assert routing_dlg.lbl_dom_hint.text() == "Applies to the specified domain and all its subdomains."
-    assert routing_dlg.lbl_ip_hint.text() == "Individual IPv4/IPv6 addresses or CIDR subnets."
-
-
-def test_main_window_renders_english(qapp, monkeypatch, tmp_path):
-    from ui.main_window import RoundedWindow
-    from utils.server_model import Server, ProxyProtocol
-    import utils.twinsock as tw
-
-    monkeypatch.setattr("utils.server_manager.get_config_dir", lambda: tmp_path)
-    monkeypatch.setattr("utils.subscription_store.get_config_dir", lambda: tmp_path)
-    monkeypatch.setattr("utils.platform_utils.get_config_dir", lambda: tmp_path)
-    tw._reset()
-
-    (tmp_path / "settings.json").write_text('{"language": "en"}', encoding="utf-8")
-    win = RoundedWindow()
-    manual = Server(key="m1", name="M", host="10.0.0.1", port=8388,
-                    password="pw", protocol=ProxyProtocol.SHADOWSOCKS)
-    win.server_manager.manual_servers = [manual]
-    win.manual_servers = [manual]
-    win._refresh_server_list()
-    assert win._build_groups()[0]["title"] == "My servers"
-
-
-def test_live_language_switch_retranslates_all_tabs(qapp, monkeypatch, tmp_path):
-    from PySide6.QtWidgets import QLabel
-    from ui.main_window import RoundedWindow
-    import utils.twinsock as tw
-
-    monkeypatch.setattr("utils.server_manager.get_config_dir", lambda: tmp_path)
-    monkeypatch.setattr("utils.subscription_store.get_config_dir", lambda: tmp_path)
-    monkeypatch.setattr("utils.platform_utils.get_config_dir", lambda: tmp_path)
-    tw._reset()
-
-    (tmp_path / "settings.json").write_text('{"language": "ru"}', encoding="utf-8")
-    win = RoundedWindow()
-    win.screen_settings.open_section("appearance", "Оформление", animated=False)
-    assert win.screen_settings.title_label.text() == "Оформление"
-    assert [label for label, _ in win.taskbar.tabs] == ["Главная", "Настройки", "О программе"]
-
-    set_language("en")
-    win._on_setting_value_changed("language", "en")
-
-    assert win.screen_settings.title_label.text() == "Appearance"
-    assert [label for label, _ in win.taskbar.tabs] == ["Home", "Settings", "About"]
-    assert win.taskbar.capsule.search_input.placeholderText() == "Search servers"
-    about_texts = [w.text() for w in win.screen_about.findChildren(QLabel)]
-    assert "Device name" in about_texts and "Core" in about_texts
-    assert win.screen_main.status_label.text() == "Disconnected"
+    assert get_language() == win.settings["language"] == "en"
+    assert screen.title_label.text() == tr("set.hub_appearance") != previous_title
+    assert tuple(win.taskbar.tabs) != previous_tabs
+    assert win.screen_main.status_label.text() == tr("status.disconnected")

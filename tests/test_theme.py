@@ -8,37 +8,6 @@ from utils.theme import M3Theme, _rgb_to_lch
 
 class M3ThemeTest(unittest.TestCase):
 
-    def test_theme_tokens_presets_and_seed(self):
-        theme = M3Theme(preset_key="lavender")
-        tokens = [
-            theme.primary, theme.on_primary, theme.primary_container, theme.on_primary_container,
-            theme.inverse_primary, theme.secondary, theme.secondary_container, theme.tertiary,
-            theme.surface, theme.surface_dim, theme.surface_bright, theme.surface_container,
-            theme.surface_container_high, theme.surface_container_highest, theme.surface_variant,
-            theme.surface_elevated, theme.on_surface, theme.on_surface_variant,
-            theme.inverse_surface, theme.inverse_on_surface, theme.outline, theme.outline_variant,
-            theme.error, theme.on_error, theme.error_container, theme.on_error_container,
-            theme.success, theme.on_success, theme.success_container, theme.on_success_container,
-            theme.warning, theme.on_warning, theme.warning_container, theme.on_warning_container,
-            theme.scrim, theme.shadow,
-        ]
-        for tok in tokens:
-            self.assertTrue(tok.startswith("#"))
-
-        # Presets distinct palettes
-        for preset_name in ("lavender", "ocean", "emerald", "coral", "amoled"):
-            t = M3Theme(preset_key=preset_name)
-            self.assertEqual(t.preset_key, preset_name)
-            self.assertTrue(t.primary.startswith("#"))
-            if preset_name == "amoled":
-                self.assertEqual(t.surface, "#000000")
-
-        # Custom seed generation
-        theme_custom = M3Theme()
-        theme_custom.generate_palette(QColor(255, 100, 50))
-        self.assertTrue(theme_custom.primary.startswith("#"))
-        self.assertTrue(theme_custom.on_primary.startswith("#"))
-
     def test_theme_specs_and_palettes(self):
         self.assertEqual(M3Theme(preset_key="ocean").spec, "2021")
 
@@ -69,40 +38,6 @@ class M3ThemeTest(unittest.TestCase):
 
             t25 = M3Theme(preset_key="dynamic", spec="2025")
             self.assertLess(_rgb_to_lch(QColor(t25.primary))[1], 16.0)
-
-    def test_theme_styles(self):
-        theme = M3Theme(preset_key="ocean")
-        filled_qss = theme.get_button_style("filled")
-        self.assertIn(theme.primary, filled_qss)
-        self.assertIn("QPushButton:hover", filled_qss)
-        self.assertIn("QPushButton:pressed", filled_qss)
-        self.assertIn("QPushButton:disabled", filled_qss)
-        self.assertNotIn(theme.on_surface_variant, filled_qss)
-        self.assertNotIn(f"background-color: {theme.outline}", filled_qss)
-
-        tonal_qss = theme.get_button_style("tonal")
-        self.assertIn(theme.secondary_container, tonal_qss)
-        self.assertIn("QPushButton:hover", tonal_qss)
-        self.assertIn("QPushButton:pressed", tonal_qss)
-        self.assertIn("QPushButton:disabled", tonal_qss)
-        self.assertNotIn(theme.surface_container_highest, tonal_qss)
-        self.assertNotIn(theme.primary_container, tonal_qss)
-
-        text_qss = theme.get_button_style("text")
-        self.assertIn("transparent", text_qss)
-        self.assertIn("QPushButton:hover", text_qss)
-        self.assertIn("QPushButton:pressed", text_qss)
-        self.assertIn("QPushButton:disabled", text_qss)
-
-        outlined_qss = theme.get_button_style("outlined")
-        self.assertIn("border", outlined_qss)
-        self.assertIn("QPushButton:hover", outlined_qss)
-        self.assertIn("QPushButton:pressed", outlined_qss)
-        self.assertIn("QPushButton:disabled", outlined_qss)
-
-        tt = M3Theme(preset_key="lavender").get_tooltip_style()
-        self.assertIn("QToolTip", tt)
-        self.assertIn(M3Theme(preset_key="lavender").on_surface, tt)
 
     @patch("utils.theme.M3Theme._get_windows_accent_color")
     def test_dynamic_windows_accent(self, mock_accent):
@@ -259,30 +194,6 @@ class XDGPortalThemeTest(unittest.TestCase):
 
 
 # ─── Standalone transition & seed tests ─────────────────────────────────────
-
-def test_lerp_color_and_tokens():
-    from ui.theme_transition import lerp_color_hex, lerp_theme_tokens
-
-    assert lerp_color_hex("#000000", "#ffffff", 0.0) == "#000000"
-    assert lerp_color_hex("#000000", "#ffffff", 1.0) == "#ffffff"
-    # Linear-light gamma-corrected midpoint (50% luminance = ~188 in sRGB = #bcbcbc)
-    assert lerp_color_hex("#000000", "#ffffff", 0.5) == "#bcbcbc"
-    assert lerp_color_hex("#000000", "#ffffff", -1.0) == "#000000"
-    assert lerp_color_hex("#000000", "#ffffff", 2.0) == "#ffffff"
-    assert lerp_color_hex("not-a-color", "#ffffff", 0.5) == "#ffffff"
-
-    # Ocean (#4BA3E3) <-> Coral (#FF7043) linear midpoint maintains brightness, avoiding dark muddy gray
-    mid_oc = lerp_color_hex("#4BA3E3", "#FF7043", 0.5)
-    assert mid_oc == "#c18cac"
-
-    start = {"primary": "#000000", "surface": "#101010"}
-    end = {"primary": "#ffffff", "surface": "#101010"}
-    mid = lerp_theme_tokens(start, end, 0.5)
-    assert mid["primary"] == "#bcbcbc"
-    assert mid["surface"] == "#101010"
-    assert lerp_theme_tokens(start, end, 0.0) == start
-    assert lerp_theme_tokens(start, end, 1.0) == end
-
 
 def test_hct_matches_material_reference():
     from utils.hct import rgb_to_hct

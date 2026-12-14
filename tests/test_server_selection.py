@@ -1,4 +1,5 @@
 import time
+from threading import Event
 from types import SimpleNamespace
 import pytest
 
@@ -42,9 +43,15 @@ def test_selection_survives_group_collapse_and_connect(main_win, monkeypatch):
     # Connect while collapsed: uses hidden selection
     monkeypatch.setattr("ui.main_window.RoundedWindow._ensure_backend", lambda self: True)
     toggled = []
-    monkeypatch.setattr(win.connection_manager, "toggle", lambda srv, connect: toggled.append((srv, connect)))
-    win.toggle_connection(True)
-    time.sleep(0.5)
+    dispatched = Event()
+
+    def record_toggle(srv, connect):
+        toggled.append((srv, connect))
+        dispatched.set()
+
+    monkeypatch.setattr(win.connection_manager, "toggle", record_toggle)
+    assert win.toggle_connection(True)
+    assert dispatched.wait(timeout=5), "Hidden server connection was not dispatched"
     assert len(toggled) == 1
     srv, connect = toggled[0]
     assert connect is True

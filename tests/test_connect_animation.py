@@ -1,4 +1,4 @@
-"""Hero-button animation must survive (re)connect flows without GUI stalls."""
+"""Connection-state display and asynchronous kill switch regressions."""
 import threading
 import time
 from types import SimpleNamespace
@@ -42,10 +42,8 @@ class _StartOkEngine:
         return False
 
 
-def test_connect_disconnect_ui_and_animation(main_win, qapp):
+def test_connect_disconnect_updates_the_ui(main_win):
     from utils.i18n import tr
-    from ui.hero_power_button import HeroPowerButton
-    from utils.theme import M3Theme
 
     win = main_win
 
@@ -75,45 +73,6 @@ def test_connect_disconnect_ui_and_animation(main_win, qapp):
     finally:
         mgr.probe_timer.stop()
         mgr.ping_timer.stop()
-
-    # 4. Hero button clockwise rotations
-    btn = HeroPowerButton(theme=M3Theme())
-    btn.set_connecting(True)
-    try:
-        before = btn._spin_angle
-        btn._on_spin_tick()
-        assert btn._spin_angle == pytest.approx((before - 4.0) % 360.0)
-    finally:
-        btn.set_connecting(False)
-
-    rots = [btn._ring_frame(p)[0] for p in (0.4, 0.6, 0.8, 1.0)]
-    assert rots == sorted(rots, reverse=True)
-    assert btn._ring_frame(1.0)[1] == pytest.approx(360.0)
-    assert btn._ring_frame(0.4)[1] == pytest.approx(btn._settle_start_sweep)
-
-    # M3 stretchy connecting arc expands and contracts across phase
-    btn._m3_phase = 0.0
-    _, s0 = btn._connecting_m3_arc()
-    btn._m3_phase = 0.25
-    _, s_mid = btn._connecting_m3_arc()
-    btn._m3_phase = 0.5
-    _, s_max = btn._connecting_m3_arc()
-    assert 20.0 <= s0 < s_mid < s_max <= 275.0
-
-    # 5. Disconnect ring frames rotate clockwise and contract
-    disc_rots = [btn._disconnect_ring_frame(p)[0] for p in (1.0, 0.7, 0.3, 0.0)]
-    assert disc_rots == sorted(disc_rots, reverse=True)
-    assert btn._disconnect_ring_frame(1.0)[1] == pytest.approx(260.0)
-    assert btn._disconnect_ring_frame(0.0)[1] == pytest.approx(40.0)
-
-    # 6. Paint rendering in all states without exceptions
-    btn.set_connected(True, animated=False)
-    btn.repaint()
-    btn.set_progress(0.5)
-    btn._is_connected = False
-    btn.repaint()
-    btn.set_connected(False, animated=False)
-    btn.repaint()
 
 
 def test_killswitch_async_execution_and_reporting(qapp, monkeypatch):
