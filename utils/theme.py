@@ -1188,19 +1188,16 @@ class M3Theme:
         return ""
 
     def get_tooltip_style(self) -> str:
-        """Return Material 3 styling for application tooltips (QToolTip)."""
-        bg = getattr(self, "surface_container_highest", getattr(self, "surface_container_high", "#2B2930"))
-        fg = getattr(self, "on_surface", "#E6E0E9")
-        border = getattr(self, "outline_variant", "rgba(255, 255, 255, 0.12)")
-        return f"""
-            QToolTip {{
-                background-color: {bg};
-                color: {fg};
-                border: 1px solid {border};
+        """Use a stable dark tooltip skin instead of repolishing on accent changes."""
+        return """
+            QToolTip {
+                background-color: #36343b;
+                color: #e6e0e9;
+                border: 1px solid #49454f;
                 border-radius: 8px;
                 padding: 5px 9px;
                 font-size: 11.5px;
-            }}
+            }
         """
 
     def apply_tooltip_palette(self):

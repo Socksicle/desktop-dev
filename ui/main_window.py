@@ -52,8 +52,10 @@ from utils.window_utils import (
 )
 from utils.engines.engine_manager import get_engine, get_current_engine, EngineType
 from utils.startup_utils import show_backend_missing, show_singbox_outdated
+from .anim_utils import motion_enabled
 from .theme_transition import (
-    ThemeColorTransition,
+    ThemePaletteJob,
+    ThemeSnapshotFade,
     apply_theme_tokens,
     theme_tokens,
 )
@@ -128,6 +130,7 @@ class RoundedWindow(QWidget):
 
     _shutdownFinished = Signal()
     _pauseFinished = Signal(object, bool, bool)
+    _themePaletteReady = Signal(int, object)
 
     def __init__(self):
         super().__init__()
@@ -207,10 +210,15 @@ class RoundedWindow(QWidget):
 
         self.log_dialog = ConnectionLogDialog(self, self.theme)
         self._ping_all_generation = 0
-        self._theme_transition = ThemeColorTransition(self)
-        self._theme_transition.frame.connect(self._on_theme_frame)
-        self._theme_transition.finished.connect(self._on_theme_transition_finished)
-        self._theme_target_tokens: dict = {}
+        self._theme_request_generation = 0
+        self._theme_pool = QThreadPool(self)
+        self._theme_pool.setMaxThreadCount(1)
+        self._theme_palette_timer = QTimer(self)
+        self._theme_palette_timer.setSingleShot(True)
+        self._theme_palette_timer.setInterval(60)
+        self._theme_palette_timer.timeout.connect(self._start_theme_palette)
+        self._themePaletteReady.connect(self._apply_theme_palette, Qt.QueuedConnection)
+        self._theme_dirty_screens = set()
         self._pinging_keys: set = set()
         self._refreshing_key = None
         self._background_sub_refresh_timer = QTimer(self)
@@ -227,6 +235,7 @@ class RoundedWindow(QWidget):
         self.container.setStyleSheet(
             f"QFrame#rootContainer {{ background-color: {self.theme.surface}; border-radius: 32px; border: none; outline: none; }}")
         self.main_layout.addWidget(self.container)
+        self._theme_transition = ThemeSnapshotFade(self.container)
 
         self.inner_layout = QVBoxLayout(self.container)
         self.inner_layout.setContentsMargins(0, 0, 0, 0)
@@ -423,6 +432,11 @@ class RoundedWindow(QWidget):
         self.server_panel.set_query(self._search_text)
 
     def _on_taskbar_tab_changed(self, idx: int):
+        self._theme_transition.stop()
+        target = self.screen_stack.widget(idx)
+        if target in self._theme_dirty_screens:
+            target.apply_theme(self.theme)
+            self._theme_dirty_screens.discard(target)
         self.screen_stack.setCurrentIndex(idx)
         self.header_bar.tun_bar.setVisible(idx == 0)
         if idx == 0:
@@ -443,27 +457,21 @@ class RoundedWindow(QWidget):
 
     def _on_settings_theme_changed(self, key: str):
         self.settings["theme_preset"] = key
-        self.server_manager.save_settings()
-        start = theme_tokens(self.theme)
-        probe = M3Theme(
-            preset_key=key,
-            seed=self._custom_theme_seed(),
-            spec=self.settings.get("theme_spec", "2021"),
-        )
-        end = theme_tokens(probe)
-        self._target_preset_key = probe.preset_key
-        self._target_is_amoled = probe.is_amoled
-        self._target_spec = probe.spec
-        self.theme.preset_key = probe.preset_key
-        self.theme.is_amoled = probe.is_amoled
-        self.theme.spec = probe.spec
-        if start == end:
-            apply_theme_tokens(self.theme, end)
-            self._clear_icon_cache()
-            self.apply_theme_styles()
+        # Coalesce rapidly picked colors with the existing settings flush
+        # instead of doing a durable filesystem write on every click.
+        self._geometry_save_timer.start()
+        self._theme_request_generation += 1
+        self._theme_pool.clear()
+        self._theme_palette_timer.start()
+
+    @Slot()
+    def _start_theme_palette(self):
+        if self._quitting:
             return
-        self._theme_target_tokens = end
-        self._theme_transition.start(start, end)
+        self._theme_pool.start(ThemePaletteJob(
+            self._theme_request_generation, self.settings.get("theme_preset", "dynamic"),
+            self._custom_theme_seed(), self.settings.get("theme_spec", "2021"), self._themePaletteReady,
+        ))
 
     def _clear_icon_cache(self):
         try:
@@ -472,47 +480,31 @@ class RoundedWindow(QWidget):
         except (ImportError, AttributeError, RuntimeError) as e:
             log.debug("Icon cache clear skipped: %s", e)
 
-    @Slot(object)
-    def _on_theme_frame(self, tokens):
+    @Slot(int, object)
+    def _apply_theme_palette(self, generation: int, probe):
+        if self._quitting or generation != self._theme_request_generation:
+            return
+
+        tokens = theme_tokens(probe)
+        changed = tokens != theme_tokens(self.theme)
+        preset_changed = (probe.preset_key, probe.is_amoled, probe.spec) != (
+            self.theme.preset_key, self.theme.is_amoled, self.theme.spec)
+        if not (changed or preset_changed):
+            return
+        animate = changed and self.container.isVisible() and motion_enabled(self)
+        previous = self._theme_transition.capture() if animate else None
+        self._theme_transition.stop()
+        self.theme.preset_key = probe.preset_key
+        self.theme.is_amoled = probe.is_amoled
+        self.theme.spec = probe.spec
+
         apply_theme_tokens(self.theme, tokens)
-        self.apply_theme_fast()
-
-    def apply_theme_fast(self):
-        """Ultra-fast (<1ms) visual styling for intermediate theme transition frames.
-
-        Avoids full QWidget tree repolishing (app.setStyleSheet) and expensive
-        multi-screen CSS recalculations during animation ticks.
-        """
-        from ui.theme_qss import build_app_stylesheet
-        self.container.setStyleSheet(build_app_stylesheet(self.theme))
-        if hasattr(self, "header_bar") and self.header_bar:
-            if hasattr(self.header_bar, "apply_theme_fast"):
-                self.header_bar.apply_theme_fast(self.theme)
-            else:
-                self.header_bar.apply_theme(self.theme)
-        if hasattr(self, "taskbar") and self.taskbar:
-            self.taskbar.apply_theme(self.theme)
-        if hasattr(self, "bottom_fade") and self.bottom_fade:
-            self.bottom_fade.theme = self.theme
-            self.bottom_fade.update()
-
-        cur = self.screen_stack.currentWidget()
-        if cur is self.screen_settings and hasattr(self.screen_settings, "apply_theme_fast"):
-            self.screen_settings.apply_theme_fast(self.theme)
-        elif cur is self.screen_main and hasattr(self.screen_main, "apply_theme_fast"):
-            self.screen_main.apply_theme_fast(self.theme)
-
-    @Slot()
-    def _on_theme_transition_finished(self):
-        if hasattr(self, "_target_preset_key"):
-            self.theme.preset_key = self._target_preset_key
-            self.theme.is_amoled = getattr(self, "_target_is_amoled", False)
-            self.theme.spec = getattr(self, "_target_spec", "2021")
-        if self._theme_target_tokens:
-            apply_theme_tokens(self.theme, self._theme_target_tokens)
-            self._theme_target_tokens = {}
         self._clear_icon_cache()
-        self.apply_theme_styles()
+        # Existing rows restyle in place; rebuilding the server list loses
+        # scroll/selection work and has no bearing on the palette.
+        self.apply_theme_styles(refresh=False, visible_only=True)
+        if previous is not None:
+            self._theme_transition.play(previous)
 
     def _on_setting_value_changed(self, key: str, val):
         if key in ("engine", "tun_mode"):
@@ -1390,19 +1382,22 @@ class RoundedWindow(QWidget):
                     self.tray_manager.set_icon(ic)
         except Exception as e:
             log.debug("Failed to update themed app icon: %s", e)
-    def apply_theme_styles(self, refresh: bool = True):
+    def apply_theme_styles(self, refresh: bool = True, *, visible_only: bool = False):
         from ui.theme_qss import build_app_stylesheet
         app = QApplication.instance()
         tt_style = self.theme.get_tooltip_style()
-        if app and tt_style:
+        if app and tt_style and app.styleSheet() != tt_style:
             app.setStyleSheet(tt_style)
         self.theme.apply_tooltip_palette()
-        qss = build_app_stylesheet(self.theme)
-        self.container.setStyleSheet(f"{qss}\n{tt_style}" if tt_style else qss)
+        self.container.setStyleSheet(build_app_stylesheet(self.theme))
         self.header_bar.apply_theme(self.theme)
-        self.screen_main.apply_theme(self.theme)
-        self.screen_settings.apply_theme(self.theme)
-        self.screen_about.apply_theme(self.theme)
+        current = self.screen_stack.currentWidget()
+        self._theme_dirty_screens.clear()
+        for screen in (self.screen_main, self.screen_settings, self.screen_about):
+            if visible_only and screen is not current:
+                self._theme_dirty_screens.add(screen)
+            else:
+                screen.apply_theme(self.theme)
         self.taskbar.apply_theme(self.theme)
         if hasattr(self, "tray_manager") and self.tray_manager:
             self.tray_manager.apply_theme(self.theme)

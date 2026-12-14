@@ -1,16 +1,15 @@
-from PySide6.QtCore import QEasingCurve, QObject, Property, QPropertyAnimation, Signal
-from PySide6.QtGui import QColor
+import logging
+
+from PySide6.QtCore import QEasingCurve, QEvent, Property, QPropertyAnimation, QRunnable, Qt
+from PySide6.QtGui import QColor, QPainter, QPixmap
+from PySide6.QtWidgets import QWidget
 
 from utils.hct import _linearize, _delinearize
+from utils.theme import M3Theme
 
-THEME_LERP_MS = 300
+log = logging.getLogger(__name__)
 
-# Stylesheet passes are the expensive part of a theme switch: applying
-# every animation tick drops frames on low-end machines, so intermediate
-# frames are decimated and only every FRAME_STRIDE-th is painted. The
-# finished handler always applies the exact target palette, so skipped
-# frames never affect the end state.
-FRAME_STRIDE = 2
+THEME_FADE_MS = 220
 
 THEME_COLOR_KEYS = (
     "primary",
@@ -104,61 +103,90 @@ def lerp_theme_tokens(start: dict, end: dict, t: float) -> dict:
     return out
 
 
-class ThemeColorTransition(QObject):
-    frame = Signal(object)
-    finished = Signal()
+class ThemePaletteJob(QRunnable):
+    """Build the target palette without waiting in the GUI event loop."""
 
-    def __init__(self, parent=None, duration_ms: int = THEME_LERP_MS):
-        super().__init__(parent)
-        self._duration_ms = duration_ms
-        self._start: dict = {}
-        self._end: dict = {}
-        self._blend = 0.0
-        self._frame_no = 0
-        self._anim = QPropertyAnimation(self, b"blend", self)
-        self._anim.setDuration(duration_ms)
-        self._anim.setEasingCurve(QEasingCurve(QEasingCurve.OutCubic))
-        self._anim.setStartValue(0.0)
-        self._anim.setEndValue(1.0)
-        self._anim.finished.connect(self.finished)
+    def __init__(self, generation: int, preset: str, seed, spec: str, ready):
+        super().__init__()
+        self._generation = generation
+        self._preset = preset
+        self._seed = seed
+        self._spec = spec
+        self._ready = ready
 
-    def _get_blend(self) -> float:
-        return self._blend
-
-    def _set_blend(self, value: float):
-        self._blend = float(value)
-        if not self._end:
+    def run(self):
+        try:
+            target = M3Theme(preset_key=self._preset, seed=self._seed, spec=self._spec)
+        except Exception:
+            log.exception("Could not calculate theme palette")
             return
-        self._frame_no += 1
-        if self._frame_no % FRAME_STRIDE == 0 or self._blend >= 1.0:
-            self.frame.emit(lerp_theme_tokens(self._start, self._end, self._blend))
+        try:
+            self._ready.emit(self._generation, target)
+        except RuntimeError:
+            pass  # The window may have been destroyed during shutdown.
 
-    blend = Property(float, _get_blend, _set_blend)
 
-    def start(self, start_tokens: dict, end_tokens: dict) -> None:
-        self._anim.stop()
-        self._start = dict(start_tokens)
-        self._end = dict(end_tokens)
-        self._frame_no = 0
-        self._anim.setDuration(self._duration_ms)
-        self._anim.setStartValue(0.0)
-        self._anim.setEndValue(1.0)
-        self._blend = 0.0
-        self._anim.start()
+class ThemeSnapshotFade(QWidget):
+    """Blend two fixed frames; no child restyling or layout work on ticks."""
 
-    def stop(self) -> None:
-        self._anim.stop()
+    def __init__(self, host):
+        super().__init__(host)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WA_OpaquePaintEvent)
+        self._old = QPixmap()
+        self._new = QPixmap()
+        self._opacity = 0.0
+        self._animation = QPropertyAnimation(self, b"oldOpacity", self)
+        self._animation.setDuration(THEME_FADE_MS)
+        self._animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        self._animation.setStartValue(1.0)
+        self._animation.setEndValue(0.0)
+        self._animation.finished.connect(self.stop)
+        host.installEventFilter(self)
+        self.hide()
 
-    def is_running(self) -> bool:
-        return self._anim.state() == QPropertyAnimation.Running
+    def _get_opacity(self):
+        return self._opacity
 
-    def current(self) -> dict:
-        return lerp_theme_tokens(self._start, self._end, self._blend)
+    def _set_opacity(self, value):
+        self._opacity = value
+        self.update()
 
-    def finish_now(self) -> None:
-        if not self._end:
+    oldOpacity = Property(float, _get_opacity, _set_opacity)
+
+    def capture(self):
+        # If interrupted, start the next fade from what is currently visible.
+        return self.grab() if self.isVisible() else self.parentWidget().grab()
+
+    def play(self, previous: QPixmap):
+        self.stop()
+        host = self.parentWidget()
+        if previous.isNull() or not host.isVisible():
             return
-        self._anim.stop()
-        self._blend = 1.0
-        self.frame.emit(dict(self._end))
-        self.finished.emit()
+        current = host.grab()
+        if current.isNull() or previous.size() != current.size():
+            return
+        self._old, self._new = previous, current
+        self.setGeometry(host.rect())
+        self._set_opacity(1.0)
+        self.show()
+        self.raise_()
+        self._animation.start()
+
+    def stop(self):
+        self._animation.stop()
+        self.hide()
+        self._old = QPixmap()
+        self._new = QPixmap()
+
+    def eventFilter(self, watched, event):
+        if watched is self.parentWidget() and event.type() in (QEvent.Resize, QEvent.Hide):
+            self.stop()
+        return False
+
+    def paintEvent(self, _event):
+        if not self._new.isNull():
+            painter = QPainter(self)
+            painter.drawPixmap(0, 0, self._new)
+            painter.setOpacity(self._opacity)
+            painter.drawPixmap(0, 0, self._old)
