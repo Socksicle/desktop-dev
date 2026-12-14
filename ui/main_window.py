@@ -167,6 +167,10 @@ class RoundedWindow(QWidget):
         self._theme_target_tokens: dict = {}
         self._pinging_keys: set = set()
         self._refreshing_key = None
+        self._background_sub_refresh_timer = QTimer(self)
+        self._background_sub_refresh_timer.setSingleShot(True)
+        self._background_sub_refresh_timer.setInterval(75)
+        self._background_sub_refresh_timer.timeout.connect(self._refresh_server_list)
 
         self.main_layout = QVBoxLayout(self)
         margin = 10 if sys.platform == "win32" else 0
@@ -253,6 +257,11 @@ class RoundedWindow(QWidget):
         self.taskbar = TaskbarView(parent=self.taskbar_container, theme=self.theme)
         self.taskbar.tabChanged.connect(self._on_taskbar_tab_changed)
         self.taskbar.addClicked.connect(self.show_add_dialog)
+        self._search_timer = QTimer(self)
+        self._search_timer.setSingleShot(True)
+        self._search_timer.setInterval(100)
+        self._search_timer.timeout.connect(self._apply_search_query)
+        self._search_text = ""
         self.taskbar.searchTextChanged.connect(self._on_search_text)
         tc_layout.addWidget(self.taskbar)
 
@@ -363,7 +372,15 @@ class RoundedWindow(QWidget):
             self._refresh_subscription(target_sub)
 
     def _on_search_text(self, text: str):
-        self.server_panel.set_query(text or "")
+        self._search_text = text or ""
+        if self._search_text.strip():
+            self._search_timer.start()
+        else:
+            self._search_timer.stop()
+            self._apply_search_query()
+
+    def _apply_search_query(self):
+        self.server_panel.set_query(self._search_text)
 
     def _on_taskbar_tab_changed(self, idx: int):
         self.screen_stack.setCurrentIndex(idx)
@@ -652,6 +669,13 @@ class RoundedWindow(QWidget):
             selected = servers[idx]
             if self.connection_manager.is_connected or self.connection_manager.is_connecting:
                 curr = self.connection_manager.current_server
+                if selected.is_expired:
+                    restore_key = server_identity(curr) if curr else self._selected_server_key
+                    restore_idx = next((i for i, s in enumerate(servers) if server_identity(s) == restore_key), -1)
+                    if restore_idx >= 0:
+                        self.server_panel.set_selected_index(restore_idx)
+                    self._warn_expired_server(selected)
+                    return
                 if curr and curr.key == selected.key:
                     return
                 from utils.engines.common import needs_xray_bridge
@@ -689,6 +713,11 @@ class RoundedWindow(QWidget):
             })
             if self.connection_manager.is_connected or self.connection_manager.is_connecting:
                 self.toggle_connection(True)
+
+    def _warn_expired_server(self, server):
+        MessageBox.warning(
+            self, tr("dlg.server_expired_title"),
+            tr("dlg.server_expired_text").format(name=server.name))
 
     def toggle_connection(self, connect=None):
         if connect is None:
@@ -731,10 +760,7 @@ class RoundedWindow(QWidget):
             if 0 <= idx < len(servers):
                 server = servers[idx]
                 if server.is_expired:
-                    MessageBox.warning(
-                        self, tr("dlg.server_expired_title"),
-                        tr("dlg.server_expired_text").format(name=server.name))
-                    self.screen_main.set_status(tr("status.disconnected"), False)
+                    self._warn_expired_server(server)
                     return
                 if self.connection_manager.is_connected or self.connection_manager.is_connecting:
                     curr = self.connection_manager.current_server
@@ -1032,6 +1058,9 @@ class RoundedWindow(QWidget):
         target = server_identity(server)
         for i, s in enumerate(self._current_servers()):
             if server_identity(s) == target:
+                if s.is_expired:
+                    self._warn_expired_server(s)
+                    return
                 self._save_selected_server_key(target)
                 self.server_panel.set_selected_index(i)
                 QTimer.singleShot(100, lambda: self.toggle_connection(True))
@@ -1069,7 +1098,11 @@ class RoundedWindow(QWidget):
         is_manual = self._refreshing_key is not None
         self._clear_refresh_state()
         if success:
-            self._refresh_server_list()
+            if is_manual:
+                self._background_sub_refresh_timer.stop()
+                self._refresh_server_list()
+            elif not self._background_sub_refresh_timer.isActive():
+                self._background_sub_refresh_timer.start()
             self.notification_manager.notify_sub_updated(new_count, is_manual=is_manual)
 
     def _on_server_deleted(self, server):

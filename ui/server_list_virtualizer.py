@@ -124,31 +124,45 @@ class ServerListVirtualizer:
         )
 
     def sync_group_widgets(self, vg: VirtualGroup, new_first: int, new_last: int, take_fn: Optional[Callable] = None):
+        count = len(vg.servers)
+        new_first = max(0, min(count, new_first))
+        new_last = max(new_first, min(count, new_last))
+        old_first, old_last = vg.first_idx, vg.last_idx
+        if (new_first, new_last) == (old_first, old_last):
+            # A freshly constructed group has not sized its spacers yet.
+            if vg.bottom_spacer.height() != (count - new_last) * vg.ROW_STEP:
+                vg.update_range(new_first, new_last)
+            return
+
         layout = self.panel.layout()
-        old_items = list(vg.items)
-        vg.items.clear()
-        for it in old_items:
-            self.panel._button_group.removeButton(it.radio)
-            layout.removeWidget(it)
-            it.hide()
-            self.item_pool.append(it)
+        retained = {}
+        for idx, item in enumerate(vg.items, old_first):
+            if new_first <= idx < new_last:
+                retained[idx] = item
+            else:
+                self.panel._button_group.removeButton(item.radio)
+                layout.removeWidget(item)
+                item.stop_ping_animation()
+                item.hide()
+                self.item_pool.append(item)
 
         vg.update_range(new_first, new_last)
-
         bot_idx = layout.indexOf(vg.bottom_spacer)
-        idx_in_layout = bot_idx if bot_idx >= 0 else layout.count()
-
-        for srv_idx in range(new_first, new_last):
-            srv = vg.servers[srv_idx]
-            flat_idx = vg.flat_indices.get(id(srv), -1)
-            item = take_fn(srv) if take_fn else self.pop_item(srv)
+        first_layout_idx = (bot_idx if bot_idx >= 0 else layout.count()) - len(retained)
+        new_items = []
+        for offset, srv_idx in enumerate(range(new_first, new_last)):
+            item = retained.get(srv_idx)
             if item is None:
-                item = self.pop_item(srv)
-            self.panel._setup_virtual_item(item, srv, flat_idx)
-            layout.insertWidget(idx_in_layout, item)
-            item.show()
-            vg.items.append(item)
-            idx_in_layout += 1
+                srv = vg.servers[srv_idx]
+                item = take_fn(srv) if take_fn else None
+                if item is None:
+                    item = self.pop_item(srv)
+                flat_idx = vg.flat_indices.get(id(srv), -1)
+                self.panel._setup_virtual_item(item, srv, flat_idx)
+                layout.insertWidget(first_layout_idx + offset, item)
+                item.show()
+            new_items.append(item)
+        vg.items[:] = new_items
 
     def update_virtual_window(self, take_fn: Optional[Callable] = None):
         if not self.virtual_groups:

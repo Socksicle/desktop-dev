@@ -96,8 +96,12 @@ def _conflict_manager(monkeypatch):
     stub = _StubEngine()
     mgr._engine = stub
     calls = []
-    monkeypatch.setattr(mgr, "toggle", lambda s, c: calls.append((s, c)))
-    monkeypatch.setattr("utils.connection_manager.QTimer.singleShot", lambda ms, fn: fn())
+    monkeypatch.setattr(
+        mgr, "_toggle_locked", lambda s, c, *, reset_tun_retries: calls.append((s, c, reset_tun_retries)),
+    )
+    monkeypatch.setattr("utils.connection_manager.QTimer.singleShot", lambda ms, ctx, fn: fn())
+    pool = SimpleNamespace(start=lambda worker: worker.run())
+    monkeypatch.setattr("utils.connection_manager.QThreadPool.globalInstance", lambda: pool)
     return mgr, stub, calls
 
 
@@ -114,7 +118,7 @@ def test_tun_conflict_retry_lifecycle(monkeypatch):
 
     assert mgr.state == DISCONNECTED
     assert stub.torn_down == 1
-    assert calls == [(server, True)]
+    assert calls == [(server, True, False)]
     assert mgr._tun_retries == 0
 
     # 2. Second failure does not schedule another retry

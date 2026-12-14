@@ -134,3 +134,50 @@ def test_virtualization_ping_result_updates_when_scrolled_into_view():
     panel._server_items = list(vg.items)
 
     assert "45ms" in panel._server_items[0].ping_label.text()
+
+
+def test_virtualization_rebinds_only_rows_entering_the_window(monkeypatch):
+    panel = ServerListPanel(M3Theme())
+    servers = [Server(name=f"Server_{i}", host="example.org", port=443) for i in range(100)]
+    panel.refresh(servers)
+    vg = panel._virtual_groups[0]
+    panel._sync_virtual_group_widgets(vg, 30, 40)
+    before = list(vg.items)
+    calls = []
+    setup_item = panel._setup_virtual_item
+
+    def track(item, server, index):
+        calls.append(index)
+        setup_item(item, server, index)
+
+    monkeypatch.setattr(panel, "_setup_virtual_item", track)
+    panel._sync_virtual_group_widgets(vg, 30, 40)
+    assert calls == []
+    panel._sync_virtual_group_widgets(vg, 31, 41)
+    assert calls == [40]
+    assert vg.items[:-1] == before[1:]
+    assert [item.server for item in vg.items] == servers[31:41]
+    assert [panel.layout().indexOf(item) for item in vg.items] == list(range(1, 11))
+
+
+def test_grouped_search_filters_each_group_once(monkeypatch):
+    panel = ServerListPanel(M3Theme())
+    first = Server(name="first", host="example.org", port=443)
+    second = Server(name="second", host="example.org", port=443)
+    groups = [
+        {"key": "group1", "title": "group1", "collapsed": True, "servers": [first]},
+        {"key": "group2", "title": "group2", "servers": [second]},
+    ]
+    panel.refresh([first, second], groups=groups)
+    calls = []
+    filter_group = panel._filter_group
+
+    def track(servers, query):
+        calls.append(servers)
+        return filter_group(servers, query)
+
+    monkeypatch.setattr(panel, "_filter_group", track)
+    panel.set_query("first")
+    assert calls == [[first], [second]]
+    assert [item.server for item in panel._server_items] == [first]
+    assert len(panel._group_cards) == 1

@@ -259,3 +259,37 @@ def test_hotswap_xhttp_shows_info_dialog(main_win, monkeypatch):
     assert win.server_panel.get_selected_index() == curr_idx
     assert "Xray" in infos[0][2]
 
+def test_expired_selection_keeps_connected_server(main_win, monkeypatch):
+    win = main_win
+    active = Server(key="live", name="Live", host="example.org", port=443)
+    expired = Server(key="expired", name="Expired", host="example.org", port=443, expires_at=time.time() - 60)
+    win.server_panel.refresh([active, expired])
+    win.server_panel.set_selected_index(0)
+    win.connection_manager.engine.current_server = active
+    win.connection_manager.state = CONNECTED
+    win._save_selected_server_key(server_identity(active))
+    warnings = []
+    monkeypatch.setattr(win, "_current_servers", lambda: [active, expired])
+    monkeypatch.setattr(win, "_warn_expired_server", warnings.append)
+    monkeypatch.setattr(win, "toggle_connection", lambda *args: pytest.fail("unexpected connect"))
+    win._on_server_selected(1)
+    assert win.server_panel.get_selected_index() == 0
+    assert win._selected_server_key == server_identity(active)
+    assert win.connection_manager.state == CONNECTED
+    assert warnings == [expired]
+
+
+def test_background_subscription_updates_coalesce(main_win, monkeypatch, qapp):
+    win = main_win
+    refreshes = []
+    timer = win._background_sub_refresh_timer
+    timer.timeout.disconnect(win._refresh_server_list)
+    timer.timeout.connect(lambda: refreshes.append(True))
+    monkeypatch.setattr(win.notification_manager, "notify_sub_updated", lambda *_args, **_kwargs: None)
+    win._on_sub_updated(True, 1)
+    win._on_sub_updated(True, 2)
+    assert timer.isActive()
+    assert refreshes == []
+    from PySide6.QtTest import QTest
+    QTest.qWait(timer.interval() * 2)
+    assert refreshes == [True]

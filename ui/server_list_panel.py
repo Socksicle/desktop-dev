@@ -202,29 +202,27 @@ class ServerListPanel(QWidget):
             query = self._query.strip()
             parsed_query = parse_search_query(query)
 
-            total_visible = 0
+            visible_groups = []
+            ungrouped_visible = []
             if groups:
-                for g in groups:
-                    exp = (not bool(g.get("collapsed", False))) or bool(query)
-                    if exp:
-                        total_visible += len(self._filter_group(g.get("servers", []), parsed_query))
+                for group in groups:
+                    expanded = not group.get("collapsed", False) or bool(query)
+                    visible = self._filter_group(group.get("servers", []), parsed_query) if expanded else []
+                    if not query or visible:
+                        visible_groups.append((group, expanded, visible))
+                total_visible = sum(len(visible) for _, _, visible in visible_groups)
             else:
-                total_visible = len(self._filter_group(servers, parsed_query))
+                ungrouped_visible = self._filter_group(servers, parsed_query)
+                total_visible = len(ungrouped_visible)
 
             is_virtual = total_visible > 30
             if is_virtual:
                 self._ensure_scroll_connected()
 
             if groups:
-                for group in groups:
-                    group_servers = group.get("servers", [])
-                    visible = self._filter_group(group_servers, parsed_query)
-                    if query and not visible:
-                        continue
-
+                for group, expanded, visible in visible_groups:
                     gkey = group.get("key", "")
                     card = create_or_update_group_card(group, pool.take_card(gkey), self.theme, self)
-                    expanded = (not bool(group.get("collapsed", False))) or bool(query)
                     card.set_expanded(expanded)
                     layout.addWidget(card)
                     self._group_cards.append(card)
@@ -242,7 +240,7 @@ class ServerListPanel(QWidget):
                         for srv in visible:
                             self._place_server_item(srv, connected_server_key, flat_index, pool.take_item)
             else:
-                visible = self._filter_group(servers, parsed_query)
+                visible = ungrouped_visible
                 if is_virtual:
                     vg = VirtualGroup("", visible, flat_index, is_expanded=True)
                     layout.addWidget(vg.top_spacer)
@@ -282,7 +280,6 @@ class ServerListPanel(QWidget):
                 self._empty_widget.hide()
 
             layout.addItem(self._bottom_spacer)
-            self._filter_current(query)
         finally:
             self._button_group.blockSignals(False)
             self.setUpdatesEnabled(True)
@@ -308,6 +305,7 @@ class ServerListPanel(QWidget):
         if idx >= 0:
             self._button_group.addButton(item.radio, idx)
         self.layout().addWidget(item)
+        item.show()
         self._server_items.append(item)
         last_ms = getattr(server, "_last_ping", None)
         if last_ms is not None:
@@ -355,13 +353,11 @@ class ServerListPanel(QWidget):
     def _on_viewport_scrolled(self, _val=None):
         if not self._virtualizer.virtual_groups:
             return
-        self.setUpdatesEnabled(False)
-        self._button_group.blockSignals(True)
+        was_blocked = self._button_group.blockSignals(True)
         try:
             self._virtualizer.update_virtual_window()
         finally:
-            self._button_group.blockSignals(False)
-            self.setUpdatesEnabled(True)
+            self._button_group.blockSignals(was_blocked)
 
     def _setup_virtual_item(self, item, srv, flat_idx):
         item.radio.setChecked(False)
@@ -413,16 +409,6 @@ class ServerListPanel(QWidget):
             return
         self._query = text
         self.refresh(self._last_servers, self._last_connected_key, self._last_groups)
-
-
-
-    def _filter_current(self, query: str):
-        parsed = parse_search_query(query) if query else None
-        for item in self._server_items:
-            if not parsed or parsed.is_empty:
-                item.setVisible(True)
-                continue
-            item.setVisible(matches_server(item.server, parsed))
 
     @Slot(object, float)
     def _apply_ping_result(self, server_id: int, ms: float):

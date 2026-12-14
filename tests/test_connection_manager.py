@@ -434,6 +434,10 @@ def test_connection_manager_hot_switch_without_disconnect(qapp):
 
     mgr.state = CONNECTED
     mgr._last_connected_server = s1
+    old_telemetry = mgr._telemetry_cancel
+    gen = mgr._generation
+    ping_results = []
+    mgr.pingResultReady.connect(ping_results.append)
     mgr.engine.can_switch_server = mock.MagicMock(return_value=True)
     mgr.engine.switch_server = mock.MagicMock(return_value=True)
     mgr.engine.disconnect_from_server = mock.MagicMock()
@@ -447,6 +451,11 @@ def test_connection_manager_hot_switch_without_disconnect(qapp):
     mgr.engine.switch_server.assert_called_once_with(s2)
     mgr.engine.disconnect_from_server.assert_not_called()
     assert mgr._last_connected_server == s2
+    assert old_telemetry.is_set()
+    assert mgr._generation == gen
+    mgr._on_ping_result(gen, 123, old_telemetry)
+    mgr._on_ping_result(gen, 45, mgr._telemetry_cancel)
+    assert ping_results == [45]
 
 
 def test_process_stopped_killswitch_handling(qapp):
@@ -496,7 +505,7 @@ def test_disconnect_cancels_inflight_geo_and_ping_token(qapp):
     mgr = ConnectionManager()
     mgr.state = CONNECTED
     gen = mgr._generation
-    token = mgr._cancel_event
+    token = mgr._telemetry_cancel
     assert not token.is_set()
 
     called = []
@@ -507,7 +516,7 @@ def test_disconnect_cancels_inflight_geo_and_ping_token(qapp):
 
     assert token.is_set()
     assert mgr._generation == gen + 1
-    assert mgr._cancel_event is not token
+    assert mgr._telemetry_cancel is not token
 
     with mock.patch("utils.ping.ping_via_socks5") as mock_ping:
         job.run()
@@ -517,3 +526,37 @@ def test_disconnect_cancels_inflight_geo_and_ping_token(qapp):
 
 if __name__ == "__main__":
     unittest.main()
+
+def test_automatic_reconnect_rechecks_generation_at_execution(qapp):
+    mgr = ConnectionManager()
+    server = Server(name="Previous", host="example.org", port=443)
+    mgr.state = CONNECTED
+    mgr._last_connected_server = server
+    timers = []
+    jobs = []
+    pool = SimpleNamespace(start=jobs.append)
+    with mock.patch.object(mgr.engine, "teardown"), \
+         mock.patch.object(mgr.engine, "disconnect_from_server"), \
+         mock.patch.object(mgr, "_disable_killswitch"), \
+         mock.patch("utils.connection_manager.QTimer.singleShot", side_effect=lambda ms, ctx, cb: timers.append(cb)), \
+         mock.patch("utils.connection_manager.QThreadPool.globalInstance", return_value=pool), \
+         mock.patch.object(mgr, "_toggle_locked") as toggle:
+        mgr._handle_process_stopped()
+        assert len(timers) == 1
+        timers[0]()
+        toggle.assert_not_called()
+        assert len(jobs) == 1
+        mgr.disconnect()
+        jobs[0].run()
+        toggle.assert_not_called()
+
+
+def test_tun_retry_does_not_restore_spent_retry_budget(qapp):
+    mgr = ConnectionManager()
+    server = Server(name="TUN", host="example.org", port=443)
+    mgr._last_connected_server = server
+    mgr._tun_retries = 0
+    with mock.patch.object(mgr.engine, "is_running", return_value=False), \
+         mock.patch.object(mgr.engine, "start", return_value=False):
+        mgr._retry_connection(server, mgr._generation, False)
+    assert mgr._tun_retries == 0

@@ -91,6 +91,7 @@ class ConnectionManager(QObject):
         self.kill_switch_enabled = False
         self._generation = 0
         self._cancel_event = threading.Event()
+        self._telemetry_cancel = threading.Event()
         self._geo_last_attempt = 0.0
         self._probing_in_flight = False
         self._traffic_monitor = None
@@ -128,7 +129,12 @@ class ConnectionManager(QObject):
         self._cancel_event.set()
         self._generation += 1
         self._cancel_event = threading.Event()
+        self._reset_telemetry()
         return self._generation, self._cancel_event
+
+    def _reset_telemetry(self):
+        self._telemetry_cancel.set()
+        self._telemetry_cancel = threading.Event()
 
     def _run_on_owner_thread(self, fn):
         """Invoke *fn* synchronously on the owner thread, or marshal via QTimer."""
@@ -276,7 +282,7 @@ class ConnectionManager(QObject):
         with self._toggle_lock:
             return self._toggle_locked(server, connect)
 
-    def _toggle_locked(self, server, connect=None):
+    def _toggle_locked(self, server, connect=None, *, reset_tun_retries=True):
         if connect is None:
             if self.state == CONNECTING:
                 self.disconnect()
@@ -296,6 +302,7 @@ class ConnectionManager(QObject):
                 log.info("Hot-switching server to %s without restarting tunnel", getattr(server, "name", server))
                 if self._engine.switch_server(server):
                     self._last_connected_server = server
+                    self._reset_telemetry()
                     self.statusChanged.emit("Started", False)
                     if getattr(self, "kill_switch_enabled", False) and getattr(server, "host", ""):
                         gen = self._generation
@@ -309,7 +316,7 @@ class ConnectionManager(QObject):
                     self._geo_last_attempt = time.monotonic()
                     self._update_ping()
                     QThreadPool.globalInstance().start(
-                        _WorkerJob(self._fetch_geo, self._generation, self._cancel_event)
+                        _WorkerJob(self._fetch_geo, self._generation, self._telemetry_cancel)
                     )
                     return True
                 log.info("Hot-switch failed, falling back to full reconnect")
@@ -349,7 +356,8 @@ class ConnectionManager(QObject):
             self.state = CONNECTING
             self.is_connecting = True
             self.current_geo = None
-            self._tun_retries = 1
+            if reset_tun_retries:
+                self._tun_retries = 1
             curr_gen, _ = self._rotate_cancel_token()
 
             engine = self._engine
@@ -484,7 +492,7 @@ class ConnectionManager(QObject):
         self._geo_last_attempt = time.monotonic()
         self._update_ping()
         QThreadPool.globalInstance().start(
-            _WorkerJob(self._fetch_geo, self._generation, self._cancel_event)
+            _WorkerJob(self._fetch_geo, self._generation, self._telemetry_cancel)
         )
 
     def _enable_killswitch_async(self, gen: int, host, port, cancel_event=None):
@@ -561,7 +569,7 @@ class ConnectionManager(QObject):
                          self._auto_reconnect_attempts, self.MAX_AUTO_RECONNECTS)
                 self.statusChanged.emit(tr("conn.reconnecting").format(
                     n=self._auto_reconnect_attempts, max=self.MAX_AUTO_RECONNECTS), False)
-                QTimer.singleShot(150, lambda s=last_server: self.toggle(s, True))
+                self._schedule_retry(last_server, 150)
             else:
                 self._disable_killswitch()
                 self.is_connecting = False
@@ -600,25 +608,29 @@ class ConnectionManager(QObject):
         if server is None:
             return
         self._tun_retries -= 1
-        gen = self._generation
         log.info("Stale TUN adapter detected, retrying connect in 3s...")
         self.statusChanged.emit(tr("conn.tun_retry"), False)
-        QTimer.singleShot(3000, lambda: self._retry_tun_connect(server, gen))
+        self._schedule_retry(server, 3000, reset_tun_retries=False)
 
-    def _retry_tun_connect(self, server, gen: int):
-        # Only retry when nothing else happened meanwhile (user action or a
-        # newer attempt must always win over the scheduled retry).
-        if self.state != DISCONNECTED or gen != self._generation:
-            return
-        if self._last_connected_server is not server:
-            return
-        self.toggle(server, True)
+    def _schedule_retry(self, server, delay_ms, *, reset_tun_retries=True):
+        gen = self._generation
+        QTimer.singleShot(delay_ms, self, lambda: QThreadPool.globalInstance().start(
+            _WorkerJob(self._retry_connection, server, gen, reset_tun_retries)
+        ))
+
+    def _retry_connection(self, server, gen, reset_tun_retries):
+        with self._toggle_lock:
+            if self.state != DISCONNECTED or gen != self._generation:
+                return
+            if self._last_connected_server is not server:
+                return
+            self._toggle_locked(server, True, reset_tun_retries=reset_tun_retries)
 
     def _fetch_geo(self, gen=None, cancel_event=None):
         if gen is None:
             gen = self._generation
         if cancel_event is None:
-            cancel_event = self._cancel_event
+            cancel_event = self._telemetry_cancel
         for _ in range(GEO_RETRY_ATTEMPTS):
             if self.state != CONNECTED or gen != self._generation or cancel_event.is_set():
                 return
@@ -643,7 +655,7 @@ class ConnectionManager(QObject):
         if not self.is_connected:
             return
         gen = self._generation
-        cancel_ev = self._cancel_event
+        cancel_ev = self._telemetry_cancel
         timeout = float(self._settings.get("ping_timeout", DEFAULT_PING_TIMEOUT))
         url = self._settings.get("ping_url") or None
         try:
@@ -654,15 +666,15 @@ class ConnectionManager(QObject):
             return
         QThreadPool.globalInstance().start(ProxyPingJob(
             host, int(self.local_port),
-            lambda ms, gen=gen: self._on_ping_result(gen, ms),
+            lambda ms: self._on_ping_result(gen, ms, cancel_ev),
             method="http_head",
             timeout=timeout,
             url=url,
             cancel_event=cancel_ev))
 
-    def _on_ping_result(self, gen, ms):
-        """Forward a ping result, dropping results from older connections."""
-        if gen != self._generation or not self.is_connected:
+    def _on_ping_result(self, gen, ms, cancel_event=None):
+        """Forward a ping result only for the current connection and server."""
+        if gen != self._generation or not self.is_connected or (cancel_event is not None and cancel_event.is_set()):
             return
         try:
             self.pingResultReady.emit(ms)
