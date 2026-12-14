@@ -1,6 +1,8 @@
 """Unit tests for subscription multi-node parsing and deduplication."""
 import base64
 import json
+import threading
+from types import SimpleNamespace
 import urllib.error
 import urllib.request
 
@@ -8,6 +10,7 @@ import pytest
 
 from utils.server_model import Server, ProxyProtocol
 from utils.subscription_manager import SubscriptionManager
+import utils.subscription_manager as sub_mod
 import utils.subscription_store as sm
 
 
@@ -332,9 +335,26 @@ def test_subscription_oversize_and_dns_errors(monkeypatch):
         handler.https_open(urllib.request.Request("https://bad-unicode.example/sub"))
 
 
+def _finish_subscription_batch(mgr, qapp, monkeypatch):
+    threads = []
+
+    def tracked_thread(*args, **kwargs):
+        worker = threading.Thread(*args, **kwargs)
+        threads.append(worker)
+        return worker
+
+    # Patch only the manager's reference; Windows subprocess reader threads
+    # can be created elsewhere while these tests run.
+    with monkeypatch.context() as scoped:
+        scoped.setattr(sub_mod, "threading", SimpleNamespace(Thread=tracked_thread, Lock=threading.Lock))
+        mgr._orig_update_all()
+        for worker in threads:
+            worker.join(timeout=5)
+            assert not worker.is_alive(), "subscription update batch did not finish"
+    qapp.processEvents()
+
+
 def test_subscription_update_all_emits_updated(qapp, tmp_path, monkeypatch):
-    import threading
-    import utils.subscription_manager as sub_mod
     monkeypatch.setattr("utils.subscription_store.get_config_dir", lambda: tmp_path)
     monkeypatch.setattr("utils.subscription_manager.parse_subscription",
                         lambda url, settings: (["ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpwYXNz@1.2.3.4:8388#S1"], {}))
@@ -345,19 +365,7 @@ def test_subscription_update_all_emits_updated(qapp, tmp_path, monkeypatch):
     signals = []
     mgr.updated.connect(lambda ok, cnt: signals.append((ok, cnt)))
 
-    threads = []
-    real_thread = threading.Thread
-
-    def tracked_thread(*args, **kwargs):
-        t = real_thread(*args, **kwargs)
-        threads.append(t)
-        return t
-
-    monkeypatch.setattr(sub_mod.threading, "Thread", tracked_thread)
-    mgr._orig_update_all()
-    for t in threads:
-        t.join(timeout=5)
-    qapp.processEvents()
+    _finish_subscription_batch(mgr, qapp, monkeypatch)
 
     assert len(signals) == 1
     assert signals[0] == (True, 1)
@@ -365,9 +373,6 @@ def test_subscription_update_all_emits_updated(qapp, tmp_path, monkeypatch):
 
 
 def test_subscription_update_all_coalesces_save(qapp, tmp_path, monkeypatch):
-    import threading
-    import utils.subscription_manager as sub_mod
-
     monkeypatch.setattr("utils.subscription_store.get_config_dir", lambda: tmp_path)
     monkeypatch.setattr(
         "utils.subscription_manager.parse_subscription",
@@ -388,19 +393,7 @@ def test_subscription_update_all_coalesces_save(qapp, tmp_path, monkeypatch):
         for i in range(1, 4)
     ]
 
-    threads = []
-    real_thread = threading.Thread
-
-    def tracked_thread(*args, **kwargs):
-        t = real_thread(*args, **kwargs)
-        threads.append(t)
-        return t
-
-    monkeypatch.setattr(sub_mod.threading, "Thread", tracked_thread)
-    mgr._orig_update_all()
-    for t in threads:
-        t.join(timeout=5)
-    qapp.processEvents()
+    _finish_subscription_batch(mgr, qapp, monkeypatch)
 
     assert save_count == 1
     assert len(mgr.subscriptions) == 3
