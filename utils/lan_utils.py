@@ -56,8 +56,8 @@ def get_lan_ips() -> list[str]:
     try:
         infos = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
         for info in infos:
-            ip_str = info[4][0]
-            if isinstance(ip_str, str) and _is_usable_lan_ipv4(ip_str):
+            ip_str = str(info[4][0])
+            if _is_usable_lan_ipv4(ip_str):
                 candidates.add(ip_str)
     except OSError as e:
         log.debug("Failed to enumerate host addresses: %s", e)
