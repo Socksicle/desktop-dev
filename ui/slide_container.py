@@ -258,7 +258,6 @@ class SlideDeck(QWidget):
 
     def _get_card_height(self, card: QWidget, w: int) -> int:
         lay = card.layout()
-        hfw = 0
         if lay:
             # Never call invalidate() here: it posts QEvent.LayoutRequest back
             # to the card, which re-triggers eventFilter in an infinite loop.
@@ -268,11 +267,13 @@ class SlideDeck(QWidget):
                     item_w.layout().activate()
             lay.activate()
             if lay.hasHeightForWidth():
-                hfw = lay.heightForWidth(w)
+                # Word-wrapped labels can make the generic size hint describe
+                # a narrower card. Prefer the actual available width.
+                height = lay.heightForWidth(w)
+                if height > 0:
+                    return height
         sh = card.sizeHint()
-        sh_h = sh.height() if sh.isValid() and sh.height() > 0 else 0
-        best = max(hfw, sh_h)
-        return best if best > 0 else max(card.height(), 50)
+        return sh.height() if sh.isValid() and sh.height() > 0 else max(card.height(), 50)
 
     def sizeHint(self) -> QSize:
         w = self._card_width()
