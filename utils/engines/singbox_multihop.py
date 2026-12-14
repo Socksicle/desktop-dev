@@ -67,8 +67,8 @@ def build_multihop_config(
             "tag": "local-dns", "type": "https", "server": "1.1.1.1", "path": "/dns-query",
         })
 
-    dns = {"servers": dns_servers, "final": "remote-dns", "strategy": "prefer_ipv4"}
-    route = {"final": "proxy", "default_domain_resolver": "remote-dns"}
+    dns: dict[str, object] = {"servers": dns_servers, "final": "remote-dns", "strategy": "prefer_ipv4"}
+    route: dict[str, object] = {"final": "proxy", "default_domain_resolver": "remote-dns"}
     inbounds = [{"type": "mixed", "tag": "mixed-in", "listen": "127.0.0.1",
                  "listen_port": int(local_port)}]
     if tun_mode:

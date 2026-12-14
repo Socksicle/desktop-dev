@@ -223,12 +223,14 @@ def fetch_latest_release(
     if not isinstance(html_url, str) or html_url != f"{base_url}tag/{tag}":
         html_url = f"{base_url}latest"
 
-    assets = {}
+    assets: dict[str, tuple[str | None, str | None, str | None]] = {}
     for asset in rel.get("assets") or []:
         if not isinstance(asset, dict):
             continue
         name = asset.get("name")
         url = asset.get("browser_download_url")
+        if not isinstance(name, str) or not isinstance(url, str):
+            continue
         if not _is_official_asset(norm_channel, tag, name, url):
             continue
         key = name.casefold()
