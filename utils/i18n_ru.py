@@ -264,6 +264,7 @@ STRINGS = {
     "about.checking_updates": "Проверка…",
     "about.up_to_date": "Актуально",
     "about.update_error": "Ошибка проверки",
+    "about.no_releases": "Нет релизов",
     "about.open_update_tip": "Открыть релиз {tag} на GitHub",
     "about.toggle_hwid_tip": "Показать или скрыть ключ",
     # Legal dialog
@@ -278,6 +279,14 @@ STRINGS = {
     "update.downloading": "Загрузка обновления… {pct}%",
     "update.verifying": "Проверка и подготовка файлов…",
     "update.applying": "Применение обновления и перезапуск…",
+    "update.btn_full_installer": "Скачать полный установщик",
+    "update.result_title": "Обновление Windows",
+    "update.result_success": "Установлена версия {version}.",
+    "update.result_rolled_back": "Версия {version} не прошла проверку. Предыдущая версия восстановлена.",
+    "update.result_rolled_back_timeout": "Версия {version} не запустилась вовремя. Предыдущая версия восстановлена.",
+    "update.result_shutdown_timeout": "Приложение не успело завершиться. Файлы не заменены.",
+    "update.result_shutdown_failed": "Приложение завершилось нештатно. Файлы не заменены.",
+    "update.result_recovery_needed": "Не удалось безопасно восстановить файлы. Воспользуйтесь официальным полным установщиком. Резервная копия сохранена.",
     "update.failed": "Ошибка обновления: {error}",
     # Settings screen
     "set.hub_appearance": "Тема и интерфейс",

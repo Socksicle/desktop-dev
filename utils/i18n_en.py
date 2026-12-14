@@ -262,6 +262,7 @@ STRINGS = {
     "about.checking_updates": "Checking…",
     "about.up_to_date": "Up to date",
     "about.update_error": "Check failed",
+    "about.no_releases": "No releases",
     "about.open_update_tip": "Open release {tag} on GitHub",
     "about.toggle_hwid_tip": "Show or hide key",
     # Legal dialog
@@ -276,6 +277,14 @@ STRINGS = {
     "update.downloading": "Downloading update… {pct}%",
     "update.verifying": "Verifying and staging update…",
     "update.applying": "Applying update and restarting…",
+    "update.btn_full_installer": "Download full installer",
+    "update.result_title": "Windows update",
+    "update.result_success": "Updated to {version}.",
+    "update.result_rolled_back": "The update to {version} failed its check. The previous version was restored.",
+    "update.result_rolled_back_timeout": "Version {version} did not start in time. The previous version was restored.",
+    "update.result_shutdown_timeout": "The app did not stop in time. No files were replaced.",
+    "update.result_shutdown_failed": "The app did not shut down normally. No files were replaced.",
+    "update.result_recovery_needed": "The update could not be rolled back safely. Use the full official installer. The backup was retained.",
     "update.failed": "Update failed: {error}",
     # Settings screen
     "set.hub_appearance": "Appearance",

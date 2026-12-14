@@ -90,8 +90,59 @@ def parse_args(argv=None):
         action="store_true",
         help="Internal flag indicating application was restarted with elevation",
     )
+    parser.add_argument(
+        "--base-test", nargs="?", const="", default=None, metavar="VERSION",
+        help="Test candidate modules and offscreen UI without opening the real profile or network",
+    )
     args, _ = parser.parse_known_args(argv if argv is not None else sys.argv[1:])
     return args
+
+
+def run_base_test(expected_version: str = "") -> int:
+    """Minimal installed-app health test. Never perform normal startup here."""
+    from pathlib import Path
+    from PySide6.QtGui import QColor
+    from ui.screen_main import ScreenMain
+    from utils.ota_manifest import exact_version
+    from utils.platform_utils import get_real_app_version
+    from utils.theme import M3Theme
+
+    try:
+        actual = exact_version(get_real_app_version())
+        if expected_version and actual != exact_version(expected_version):
+            return 1
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"
+        app = QApplication.instance() or QApplication(["socksicle-base-test", "-platform", "offscreen"])
+        screen = ScreenMain(M3Theme(preset_key="custom", seed=QColor("#6054A4")))
+        screen.resize(440, 640)
+        screen.show()
+        app.processEvents()
+        if screen.grab().isNull() or screen.hero_btn.is_connected():
+            return 1
+        screen.close()
+        nonce = os.environ.get("SOCKSICLE_BASE_TEST_NONCE")
+        directory = os.environ.get("SOCKSICLE_BASE_TEST_DIR")
+        if nonce or directory:
+            import re
+            if (not nonce or not re.fullmatch(r"[a-f0-9]{32}", nonce) or not directory
+                    or not re.fullmatch(r"ota-[a-zA-Z0-9_]+", Path(directory).name)):
+                return 1
+            with (Path(directory) / "base-test.ok").open("x", encoding="utf-8") as marker:
+                marker.write(f"{nonce}/{actual}")
+        return 0
+    except (OSError, RuntimeError, TypeError, ValueError):
+        logging.getLogger("startup").exception("OTA base test failed")
+        return 1
+
+
+def _show_update_result(window, result):
+    from ui.message_box import MessageBox
+    from utils.i18n import tr
+
+    status, version = result
+    key = f"update.result_{status}"
+    show = MessageBox.information if status == "success" else MessageBox.warning
+    show(window, tr("update.result_title"), tr(key).format(version=version), theme=window.theme)
 
 
 def main(argv=None):
@@ -106,6 +157,8 @@ def main(argv=None):
         except OSError:
             pass
     args = parse_args(argv)
+    if args.base_test is not None:
+        sys.exit(run_base_test(args.base_test))
     if args.debug:
         from utils.engines import singbox_config
         singbox_config.set_debug_logs(True)
@@ -174,6 +227,11 @@ def main(argv=None):
 
     window = RoundedWindow()
     install_native_handlers(app, window)
+    if is_windows():
+        from utils.updater import take_windows_update_result
+        update_result = take_windows_update_result()
+        if update_result is not None:
+            QTimer.singleShot(0, lambda: _show_update_result(window, update_result))
 
     if single_instance_server is not None:
         try:

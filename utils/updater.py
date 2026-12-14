@@ -6,6 +6,8 @@ import hashlib
 import json
 import logging
 import os
+import tempfile
+import time
 import re
 import shutil
 import subprocess
@@ -14,20 +16,28 @@ import urllib.parse
 import urllib.request
 import zipfile
 from dataclasses import dataclass
+from http.client import IncompleteRead, RemoteDisconnected
 from pathlib import Path
 from typing import Callable
 
+from utils.ota_apply import APPLY_SCRIPT
+from utils.ota_manifest import (
+    SHA256, exact_version, module_files, parse_manifest, runtime_id, safe_child,
+    sha256_file, validate_delta_relpath,
+)
+from utils.ota_transfer import download_archive
 from utils.platform_utils import (
     get_app_dir,
     get_config_dir,
     get_socksicle_user_agent,
+    is_admin,
     is_frozen,
     is_windows,
 )
 
 log = logging.getLogger(__name__)
 
-GITHUB_RELEASES_API = "https://api.github.com/repos/Socksicle/desktop/releases?per_page=1"
+GITHUB_RELEASES_API = "https://api.github.com/repos/Socksicle/desktop/releases/latest"
 GITHUB_RELEASES_URL = "https://github.com/Socksicle/desktop/releases/"
 
 _CHANNEL_REPOS: dict[str, str] = {
@@ -48,7 +58,6 @@ _MAX_SHA256SUMS_BYTES = 64 * 1024
 _MAX_DELTA_ZIP_BYTES = 100 * 1024 * 1024
 _CHUNK_SIZE = 64 * 1024
 
-_DELTA_ROOT_FILE_RE = re.compile(r"^(?:socksicle_core|ui|utils)\.[^/\\]+\.pyd$", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -62,6 +71,9 @@ class ReleaseInfo:
     delta_zip_name: str | None = None
     manifest_url: str | None = None
     sha256sums_url: str | None = None
+    delta_zip_sha256: str | None = None
+    installer_url: str | None = None
+    channel: str = "stable"
 
 
 def normalize_update_channel(channel: str | None) -> str:
@@ -70,7 +82,8 @@ def normalize_update_channel(channel: str | None) -> str:
 
 def get_releases_api_url(channel: str = "stable") -> str:
     repo = _CHANNEL_REPOS[normalize_update_channel(channel)]
-    return f"https://api.github.com/repos/{repo}/releases?per_page=1"
+    suffix = "/latest" if normalize_update_channel(channel) == "stable" else "?per_page=8"
+    return f"https://api.github.com/repos/{repo}/releases{suffix}"
 
 
 def get_releases_base_url(channel: str = "stable") -> str:
@@ -113,7 +126,7 @@ def validate_github_url(url: str) -> str:
     if parsed.username or parsed.password:
         raise ValueError("URL must not contain credentials")
     host = (parsed.hostname or "").lower()
-    if host not in _ALLOWED_GITHUB_HOSTS:
+    if host not in _ALLOWED_GITHUB_HOSTS or parsed.port not in (None, 443):
         raise ValueError(f"Untrusted host for OTA update: {host!r}")
     return url.strip()
 
@@ -127,7 +140,7 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, abs_url)
 
 
-def _open_github_url(url: str, accept: str, timeout: float = 12.0):
+def _open_github_url(url: str, accept: str, timeout: float = 12.0, headers=None):
     safe_url = validate_github_url(url)
     opener = urllib.request.build_opener(_SafeRedirectHandler())
     req = urllib.request.Request(
@@ -135,6 +148,7 @@ def _open_github_url(url: str, accept: str, timeout: float = 12.0):
         headers={
             "Accept": accept,
             "User-Agent": get_socksicle_user_agent(),
+            **(headers or {}),
         },
     )
     return opener.open(req, timeout=timeout)
@@ -142,16 +156,24 @@ def _open_github_url(url: str, accept: str, timeout: float = 12.0):
 
 def _read_bounded_bytes(url: str, max_bytes: int, accept: str = "application/octet-stream", timeout: float = 12.0) -> bytes:
     with _open_github_url(url, accept=accept, timeout=timeout) as resp:
+        length = resp.headers.get("Content-Length", "")
+        expected = int(length) if length.isdecimal() and not resp.headers.get("Transfer-Encoding") else None
         chunks: list[bytes] = []
         total = 0
         while True:
-            chunk = resp.read(_CHUNK_SIZE)
+            try:
+                chunk = resp.read(_CHUNK_SIZE)
+            except FileNotFoundError as exc:
+                # Windows TLS can surface a truncated HTTP stream as ENOENT on read.
+                raise IncompleteRead(b"") from exc
             if not chunk:
                 break
             total += len(chunk)
             if total > max_bytes:
                 raise ValueError(f"Response exceeded {max_bytes} bytes limit")
             chunks.append(chunk)
+        if expected is not None and total < expected:
+            raise IncompleteRead(b"", expected - total)
         return b"".join(chunks)
 
 
@@ -164,106 +186,156 @@ def fetch_latest_release(
     norm_channel = normalize_update_channel(channel)
     resolved_api = api_url or get_releases_api_url(norm_channel)
     base_url = get_releases_base_url(norm_channel)
-    raw = _read_bounded_bytes(
-        resolved_api,
-        max_bytes=_MAX_API_BYTES,
-        accept="application/vnd.github+json",
-        timeout=timeout,
-    )
+    for attempt in range(2):
+        try:
+            raw = _read_bounded_bytes(
+                resolved_api,
+                max_bytes=_MAX_API_BYTES,
+                accept="application/vnd.github+json",
+                timeout=timeout,
+            )
+            break
+        except (IncompleteRead, RemoteDisconnected):
+            if attempt:
+                raise
+            log.debug("GitHub release metadata connection closed early; retrying once")
     data = json.loads(raw.decode("utf-8", errors="replace"))
-    rel = data[0] if isinstance(data, list) and data else (data if isinstance(data, dict) else {})
-    tag = str(rel.get("tag_name") or "").strip()
-    html_url = str(rel.get("html_url") or "").strip()
-    if not html_url.startswith(base_url):
+    if isinstance(data, list):
+        candidates = data
+    elif isinstance(data, dict) and "tag_name" in data:
+        candidates = [data]
+    else:
+        raise ValueError("Unexpected GitHub release metadata")
+    rel = {}
+    for candidate in candidates:
+        if not isinstance(candidate, dict) or candidate.get("draft"):
+            continue
+        try:
+            candidate_version = exact_version(candidate.get("tag_name"))
+        except ValueError:
+            continue
+        if norm_channel == "stable" and (candidate.get("prerelease") or "-" in candidate_version):
+            continue
+        rel = candidate
+        break
+    tag = rel.get("tag_name", "")
+    html_url = rel.get("html_url")
+    if not isinstance(html_url, str) or html_url != f"{base_url}tag/{tag}":
         html_url = f"{base_url}latest"
-    body = str(rel.get("body") or "").strip()
 
-    delta_zip_url = None
-    delta_zip_name = None
-    manifest_url = None
-    sha256sums_url = None
-
+    assets = {}
     for asset in rel.get("assets") or []:
         if not isinstance(asset, dict):
             continue
-        name = str(asset.get("name") or "").strip()
-        dl_url = str(asset.get("browser_download_url") or "").strip()
-        if not name or not dl_url:
+        name = asset.get("name")
+        url = asset.get("browser_download_url")
+        if not _is_official_asset(norm_channel, tag, name, url):
             continue
-        try:
-            validate_github_url(dl_url)
-        except ValueError:
+        key = name.casefold()
+        if key in assets:
+            assets[key] = (None, None, None)
             continue
-        lower = name.lower()
-        if lower == "delta-manifest.json":
-            manifest_url = dl_url
-        elif lower == "sha256sums":
-            sha256sums_url = dl_url
-        elif lower.endswith(".zip") and "windows-delta" in lower:
-            delta_zip_url = dl_url
-            delta_zip_name = name
+        digest = asset.get("digest")
+        sha = digest[7:] if isinstance(digest, str) and digest.startswith("sha256:") else None
+        assets[key] = (name, url, sha if sha and SHA256.fullmatch(sha) else None)
+    label = tag.lstrip("vV")
+    zip_name, delta_url, delta_sha = assets.get(f"socksicle-{label}-windows-delta-x64.zip".lower(),
+                                               (None, None, None))
+    manifest_url = assets.get("delta-manifest.json", (None, None, None))[1]
+    sums_url = assets.get("sha256sums", (None, None, None))[1]
+    installer_url = assets.get(f"socksicle-setup-{label}-x64.exe".lower(), (None, None, None))[1]
 
-    return ReleaseInfo(
-        tag_name=tag,
-        html_url=html_url,
-        body=body,
-        delta_zip_url=delta_zip_url,
-        delta_zip_name=delta_zip_name,
-        manifest_url=manifest_url,
-        sha256sums_url=sha256sums_url,
+    return ReleaseInfo(tag_name=tag, html_url=html_url, body=str(rel.get("body") or ""),
+                       delta_zip_url=delta_url, delta_zip_name=zip_name,
+                       manifest_url=manifest_url, sha256sums_url=sums_url,
+                       delta_zip_sha256=delta_sha, installer_url=installer_url,
+                       channel=norm_channel)
+
+
+def _is_official_asset(channel, tag, name, url):
+    if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9._-]+", name) or not isinstance(url, str):
+        return False
+    return url == f"{get_releases_base_url(channel)}download/{tag}/{name}"
+
+
+def official_installer_url(release):
+    try:
+        version = exact_version(release.tag_name)
+    except ValueError:
+        return f"{get_releases_base_url(release.channel)}latest"
+    target = release.installer_url
+    if version and _is_official_asset(release.channel, release.tag_name,
+                                      f"Socksicle-Setup-{version}-x64.exe", target):
+        return target
+    return f"{get_releases_base_url(release.channel)}" + (
+        f"tag/{release.tag_name}"
     )
 
 
 def can_apply_windows_delta(release: ReleaseInfo, app_dir: Path | None = None) -> bool:
-    """Return True when running as a Windows modular frozen build and release has delta assets."""
-    if not (is_windows() and is_frozen()):
+    """Return whether the local host and official release can attempt a modular OTA."""
+    if not (is_windows() and is_frozen()) or is_admin():
         return False
-    if not (release.delta_zip_url and release.manifest_url):
+    if not (release.delta_zip_url and (release.delta_zip_sha256 or release.sha256sums_url)):
         return False
-    target_dir = app_dir or get_app_dir()
-    return any(target_dir.glob("*.pyd"))
-
-
-def validate_delta_relpath(rel_path: str) -> Path:
-    """Validate a relative path from delta-manifest.json or the delta archive."""
-    norm = (rel_path or "").strip().replace("\\", "/")
-    if not norm or norm.startswith("/") or ":" in norm:
-        raise ValueError(f"Unsafe delta path: {rel_path!r}")
-    parts = norm.split("/")
-    if any(p in ("", ".", "..") for p in parts):
-        raise ValueError(f"Path traversal in delta path: {rel_path!r}")
-
-    if len(parts) == 1:
-        if parts[0] != "pyproject.toml" and not _DELTA_ROOT_FILE_RE.match(parts[0]):
-            raise ValueError(f"Disallowed root file in delta update: {rel_path!r}")
-    elif parts[0] not in ("assets", "data"):
-        raise ValueError(f"Disallowed directory in delta update: {rel_path!r}")
-
-    return Path(*parts)
-
-
-def _sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        while True:
-            chunk = f.read(_CHUNK_SIZE)
-            if not chunk:
-                break
-            h.update(chunk)
-    return h.hexdigest().lower()
+    try:
+        target = app_dir or get_app_dir()
+        module_files(target)
+        return safe_child(target, Path("Socksicle.exe")).is_file()
+    except (OSError, ValueError):
+        return False
 
 
 def _parse_sha256sums(raw_text: str) -> dict[str, str]:
-    sums: dict[str, str] = {}
+    sums = {}
     for line in raw_text.splitlines():
-        line = line.strip()
-        if not line:
+        if not line.strip():
             continue
         parts = line.split(None, 1)
-        if len(parts) == 2 and re.fullmatch(r"[0-9a-fA-F]{64}", parts[0]):
-            fname = parts[1].lstrip("* ").strip()
-            sums[fname] = parts[0].lower()
+        if len(parts) != 2 or not SHA256.fullmatch(parts[0].lower()):
+            raise ValueError("Malformed SHA-256 metadata")
+        name = parts[1].lstrip("* ").strip()
+        if not re.fullmatch("[a-zA-Z0-9._-]+", name) or name in sums:
+            raise ValueError("Duplicate or invalid release checksum entry")
+        sums[name] = parts[0].lower()
     return sums
+
+
+def _trusted_archive_digest(release):
+    name = release.delta_zip_name
+    if not _is_official_asset(release.channel, release.tag_name, name, release.delta_zip_url):
+        raise ValueError("Delta archive is not attached to the selected official release")
+    expected = release.delta_zip_sha256
+    if expected is not None:
+        if not SHA256.fullmatch(expected):
+            raise ValueError("Invalid GitHub archive SHA-256")
+        return expected
+    if not _is_official_asset(release.channel, release.tag_name, "sha256sums", release.sha256sums_url):
+        raise ValueError("No expected archive SHA-256 from the official release")
+    raw = _read_bounded_bytes(release.sha256sums_url, _MAX_SHA256SUMS_BYTES, accept="text/plain")
+    expected = _parse_sha256sums(raw.decode("utf-8-sig")).get(name)
+    if not expected:
+        raise ValueError("Official checksums do not cover the archive")
+    return expected
+
+
+def _archive_members(zf):
+    files = {}
+    seen = set()
+    for entry in zf.infolist():
+        if entry.is_dir():
+            continue
+        # The updater only extracts regular data files, never archive links.
+        if ((entry.external_attr >> 16) & 0xF000) not in (0, 0x8000):
+            raise ValueError("Non-file entry in OTA archive")
+        path = (Path("delta-manifest.json") if entry.filename == "delta-manifest.json"
+                else validate_delta_relpath(entry.filename))
+        key = path.as_posix().casefold()
+        if key in seen:
+            raise ValueError("Duplicate path in OTA archive")
+        seen.add(key)
+        files[path] = entry
+    return files
 
 
 def download_and_stage_delta(
@@ -272,110 +344,70 @@ def download_and_stage_delta(
     stage_root: Path | None = None,
     progress_cb: Callable[[int, int], None] | None = None,
 ) -> Path:
-    """Download delta-manifest.json and delta zip, verify SHA-256, and stage changed files."""
-    if not release.manifest_url or not release.delta_zip_url:
-        raise ValueError("Release does not include Windows delta update assets")
-
-    target_app_dir = (app_dir or get_app_dir()).resolve()
-    ota_root = (stage_root or (get_config_dir() / "ota")).resolve()
-    stage_dir = ota_root / "stage"
-    if stage_dir.exists():
-        shutil.rmtree(stage_dir)
-    stage_dir.mkdir(parents=True, exist_ok=True)
-    zip_path = ota_root / "delta_update.zip"
-
-    manifest_raw = _read_bounded_bytes(
-        release.manifest_url,
-        max_bytes=_MAX_MANIFEST_BYTES,
-        accept="application/json",
-    )
-    manifest = json.loads(manifest_raw.decode("utf-8"))
-    entries = manifest.get("files")
-    if not isinstance(entries, list) or not entries:
-        raise ValueError("Invalid or empty delta-manifest.json")
-
-    expected_files: dict[Path, tuple[int, str]] = {}
-    needed_files: set[Path] = set()
-    for entry in entries:
-        if not isinstance(entry, dict):
-            raise ValueError("Malformed manifest entry")
-        rel = validate_delta_relpath(str(entry.get("path") or ""))
-        size = int(entry.get("size", -1))
-        sha256 = str(entry.get("sha256") or "").strip().lower()
-        if size < 0 or not re.fullmatch(r"[0-9a-f]{64}", sha256):
-            raise ValueError(f"Invalid size or sha256 for {rel}")
-        expected_files[rel] = (size, sha256)
-
-        local_file = target_app_dir / rel
-        if not local_file.is_file() or _sha256_file(local_file) != sha256:
-            needed_files.add(rel)
-
-    if not needed_files:
-        return stage_dir
-
-    expected_zip_sha: str | None = None
-    if release.sha256sums_url and release.delta_zip_name:
-        sums_raw = _read_bounded_bytes(
-            release.sha256sums_url,
-            max_bytes=_MAX_SHA256SUMS_BYTES,
-            accept="text/plain",
-        ).decode("utf-8", errors="replace")
-        sums_map = _parse_sha256sums(sums_raw)
-        expected_zip_sha = sums_map.get(release.delta_zip_name)
-
-    with _open_github_url(release.delta_zip_url, accept="application/octet-stream", timeout=30.0) as resp:
-        total_header = resp.headers.get("Content-Length")
-        total_bytes = int(total_header) if total_header and total_header.isdigit() else 0
-        downloaded = 0
-        h_zip = hashlib.sha256()
-        with zip_path.open("wb") as out:
-            while True:
-                chunk = resp.read(_CHUNK_SIZE)
-                if not chunk:
-                    break
-                downloaded += len(chunk)
-                if downloaded > _MAX_DELTA_ZIP_BYTES:
-                    raise ValueError("Delta archive exceeded maximum allowed size")
-                out.write(chunk)
-                h_zip.update(chunk)
-                if progress_cb is not None:
-                    progress_cb(downloaded, total_bytes)
-
-    if expected_zip_sha and h_zip.hexdigest().lower() != expected_zip_sha:
-        zip_path.unlink(missing_ok=True)
-        raise ValueError("Delta archive SHA-256 verification failed")
-
+    """Verify the complete archive, manifest, installed runtime, and every payload."""
+    target = (app_dir or get_app_dir()).resolve()
+    expected = _trusted_archive_digest(release)
+    local_modules = module_files(target)
+    fingerprint = runtime_id(target)
+    ota_root = (stage_root or get_config_dir() / "ota").resolve()
+    ota_root.mkdir(parents=True, exist_ok=True)
+    job = Path(tempfile.mkdtemp(prefix="ota-", dir=ota_root))
+    zip_path = job / "download.zip"
+    payload = job / "stage"
+    payload.mkdir()
     try:
-        with zipfile.ZipFile(zip_path, "r") as zf:
-            archive_members: dict[Path, zipfile.ZipInfo] = {}
-            for info in zf.infolist():
-                if info.is_dir():
-                    continue
-                if info.filename.replace("\\", "/").lstrip("/") == "delta-manifest.json":
-                    continue
-                rel = validate_delta_relpath(info.filename)
-                archive_members[rel] = info
-
-            for rel in needed_files:
-                member_info = archive_members.get(rel)
-                if member_info is None:
-                    raise ValueError(f"Missing expected file in delta archive: {rel}")
-                exp_size, exp_sha = expected_files[rel]
-                if member_info.file_size != exp_size:
-                    raise ValueError(f"Size mismatch for {rel} in delta archive")
-
-                dest = (stage_dir / rel).resolve()
-                if not dest.is_relative_to(stage_dir):
-                    raise ValueError(f"Unsafe staging destination: {dest}")
+        download_archive(_open_github_url, release.delta_zip_url, zip_path, expected,
+                         _MAX_DELTA_ZIP_BYTES, progress_cb)
+        with zipfile.ZipFile(zip_path) as zf:
+            members = _archive_members(zf)
+            manifest_info = members.pop(Path("delta-manifest.json"), None)
+            if manifest_info is None or manifest_info.file_size > _MAX_MANIFEST_BYTES:
+                raise ValueError("Missing or oversized embedded update manifest")
+            with zf.open(manifest_info) as manifest:
+                raw = manifest.read(_MAX_MANIFEST_BYTES + 1)
+            if len(raw) != manifest_info.file_size:
+                raise ValueError("Unexpected OTA manifest length")
+            version, runtime, modules, entries = parse_manifest(raw, release.tag_name)
+            if runtime != fingerprint or modules != local_modules:
+                raise ValueError("Update needs a different Windows runtime or module ABI")
+            if members.keys() != entries.keys():
+                raise ValueError("OTA archive files do not match the manifest")
+            files = []
+            for rel, (size, sha) in entries.items():
+                member = members[rel]
+                if member.file_size != size:
+                    raise ValueError(f"Unexpected OTA file size: {rel}")
+                dest = payload / rel
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                with zf.open(member_info, "r") as src, dest.open("wb") as dst:
-                    shutil.copyfileobj(src, dst, _CHUNK_SIZE)
-                if _sha256_file(dest) != exp_sha:
-                    raise ValueError(f"SHA-256 mismatch after extracting {rel}")
-    finally:
-        zip_path.unlink(missing_ok=True)
-
-    return stage_dir
+                with zf.open(member) as inp, dest.open("xb") as out:
+                    remaining = size
+                    for block in iter(lambda: inp.read(_CHUNK_SIZE), b""):
+                        remaining -= len(block)
+                        if remaining < 0:
+                            raise ValueError(f"OTA file exceeded expected size: {rel}")
+                        out.write(block)
+                    if remaining:
+                        raise ValueError(f"Incomplete OTA file: {rel}")
+                if sha256_file(dest) != sha:
+                    raise ValueError(f"OTA file SHA-256 mismatch: {rel}")
+                local = safe_child(target, rel)
+                if local.exists() and not local.is_file():
+                    raise ValueError(f"OTA file target is not a regular file: {rel}")
+                files.append({"path": rel.as_posix(), "sha256": sha})
+            package_version = re.search(
+                r"(?m)^version\s*=\s*[\x22\x27]([^\x22\x27]+)",
+                (payload / "pyproject.toml").read_text(encoding="utf-8"),
+            )
+            if package_version is None or exact_version(package_version[1]) != version:
+                raise ValueError("Packaged version does not match the update")
+        (job / "plan.json").write_text(json.dumps({
+            "version": version, "runtime_id": runtime, "files": files,
+        }), encoding="utf-8")
+        zip_path.unlink()
+        return payload
+    except Exception:
+        shutil.rmtree(job, ignore_errors=True)
+        raise
 
 
 def launch_windows_delta_apply_and_restart(
@@ -383,47 +415,83 @@ def launch_windows_delta_apply_and_restart(
     app_dir: Path,
     exe_path: Path,
     pid: int | None = None,
+    *,
+    ready_timeout: float = 4.0,
 ) -> None:
-    """Spawn a detached PowerShell helper to replace locked .pyd files after exit and relaunch."""
-    target_pid = int(pid if pid is not None else os.getpid())
-    script_path = stage_dir.parent / "apply_ota.ps1"
-    ps_script = (
-        f"$pidToWait = {target_pid}\n"
-        "$deadline = (Get-Date).AddSeconds(20)\n"
-        "while ((Get-Date) -lt $deadline) {\n"
-        "  if (-not (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue)) { break }\n"
-        "  Start-Sleep -Milliseconds 200\n"
-        "}\n"
-        f"$src = '{str(stage_dir.resolve()).replace(chr(39), chr(39)*2)}'\n"
-        f"$dst = '{str(app_dir.resolve()).replace(chr(39), chr(39)*2)}'\n"
-        f"$exe = '{str(exe_path.resolve()).replace(chr(39), chr(39)*2)}'\n"
-        "if (Test-Path $src) {\n"
-        "  Copy-Item -Path (Join-Path $src '*') -Destination $dst -Recurse -Force\n"
-        "  Remove-Item -Path $src -Recurse -Force -ErrorAction SilentlyContinue\n"
-        "}\n"
-        "Start-Process -FilePath $exe\n"
-    )
-    script_path.write_text(ps_script, encoding="utf-8")
-
-    creationflags = (
-        getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        | getattr(subprocess, "DETACHED_PROCESS", 0)
-    )
-    subprocess.Popen(
-        [
-            "powershell.exe",
-            "-NoProfile",
-            "-NonInteractive",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-WindowStyle",
-            "Hidden",
-            "-File",
-            str(script_path),
-        ],
+    """Start the independent transaction and confirm readiness before UI quits."""
+    if not is_windows() or is_admin():
+        raise ValueError("This host must use the official full installer")
+    stage = stage_dir.resolve()
+    target = app_dir.resolve()
+    exe = exe_path.resolve()
+    if exe != target / "Socksicle.exe" or not exe.is_file():
+        raise ValueError("Unexpected OTA application executable")
+    job = stage.parent
+    if (stage.name != "stage" or job.parent != (get_config_dir() / "ota").resolve()
+            or not re.fullmatch(r"ota-[a-zA-Z0-9_]+", job.name)):
+        raise ValueError("Invalid OTA staging directory")
+    plan = json.loads((job / "plan.json").read_text(encoding="utf-8"))
+    if plan.get("runtime_id") != runtime_id(target):
+        raise ValueError("Installed runtime changed during staging")
+    if not is_newer_version(_read_installed_version(target), plan.get("version")):
+        raise ValueError("OTA can only install a newer version")
+    ps = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    if not ps.is_file():
+        raise ValueError("Windows PowerShell is unavailable; use the full installer")
+    script = job / "apply.ps1"
+    with script.open("x", encoding="utf-8-sig") as file:
+        file.write(APPLY_SCRIPT)
+    process = subprocess.Popen(
+        [str(ps), "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-File", str(script),
+         "-Job", str(job), "-App", str(target), "-ParentId", str(pid if pid is not None else os.getpid())],
+        cwd=str(job),
         close_fds=True,
-        creationflags=creationflags,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
+    deadline = time.monotonic() + ready_timeout
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError("The OTA helper could not start; use the full installer")
+        if (job / "ready").is_file():
+            return
+        time.sleep(0.05)
+    process.terminate()
+    process.wait(timeout=3)
+    raise TimeoutError("The OTA helper did not become ready; use the full installer")
+
+
+def _read_installed_version(directory):
+    match = re.search(
+        r"(?m)^version\s*=\s*[\x22\x27]([^\x22\x27]+)",
+        safe_child(directory, Path("pyproject.toml")).read_text(encoding="utf-8"),
+    )
+    if match is None:
+        raise ValueError("Current installed version is unavailable")
+    return exact_version(match[1])
+
+
+def take_windows_update_result():
+    """Consume only a bounded status marker, never use it to start commands."""
+    if not (is_windows() and is_frozen()):
+        return None
+    status_path = get_config_dir() / "ota" / "last-result.json"
+    try:
+        if not status_path.is_file() or status_path.stat().st_size > 2048:
+            return None
+        info = json.loads(status_path.read_text(encoding="utf-8-sig"))
+        status = info["status"]
+        if status not in {"success", "rolled_back", "rolled_back_timeout", "shutdown_timeout", "shutdown_failed", "recovery_needed"}:
+            return None
+        version = exact_version(info.get("version"))
+        job_name = info.get("job")
+        status_path.unlink()
+        if status != "recovery_needed" and isinstance(job_name, str) and re.fullmatch(r"ota-[a-zA-Z0-9_]+", job_name):
+            job = safe_child(status_path.parent, Path(job_name))
+            shutil.rmtree(job, ignore_errors=True)
+        return status, version
+    except (OSError, ValueError, KeyError, TypeError):
+        log.warning("Could not read the previous OTA result", exc_info=True)
+        return None
 
 
 def can_apply_git_update(app_dir: Path | None = None) -> bool:

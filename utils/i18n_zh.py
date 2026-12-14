@@ -262,6 +262,7 @@ STRINGS = {
     "about.checking_updates": "检查中…",
     "about.up_to_date": "已是最新",
     "about.update_error": "检查失败",
+    "about.no_releases": "暂无发布版本",
     "about.open_update_tip": "在 GitHub 打开 {tag} 发布页",
     "about.toggle_hwid_tip": "显示或隐藏密钥",
     # Legal dialog
@@ -276,6 +277,14 @@ STRINGS = {
     "update.downloading": "正在下载更新… {pct}%",
     "update.verifying": "正在校验并准备文件…",
     "update.applying": "正在应用更新并重启…",
+    "update.btn_full_installer": "下载完整安装程序",
+    "update.result_title": "Windows 更新",
+    "update.result_success": "已更新至 {version}。",
+    "update.result_rolled_back": "{version} 未通过检查，已恢复旧版本。",
+    "update.result_rolled_back_timeout": "{version} 未能及时启动，已恢复旧版本。",
+    "update.result_shutdown_timeout": "应用未能及时退出，未替换任何文件。",
+    "update.result_shutdown_failed": "应用未正常退出，未替换任何文件。",
+    "update.result_recovery_needed": "无法安全回滚，请使用官方完整安装程序。备份已保留。",
     "update.failed": "更新失败：{error}",
     # Settings screen
     "set.hub_appearance": "外观",

@@ -15,7 +15,7 @@ from ui.legal_dialog import _LegalTextEdit
 from ui.message_box import ButtonRole, Icon, MessageBox, StandardButton
 from utils.font_utils import ui_font
 from utils.i18n import tr
-from utils.platform_utils import get_app_dir
+from utils.platform_utils import get_app_dir, is_windows
 from utils.updater import (
     ReleaseInfo,
     apply_git_update,
@@ -25,6 +25,7 @@ from utils.updater import (
     format_v,
     launch_windows_delta_apply_and_restart,
     normalize_update_channel,
+    official_installer_url,
     restart_source_app,
 )
 
@@ -80,6 +81,7 @@ class UpdateDialog(MessageBox):
         self._delta_supported = can_apply_windows_delta(release)
         self._git_supported = not self._delta_supported and can_apply_git_update()
         self._downloading = False
+        self._installer_fallback = False
         self._worker_signals: _DeltaDownloadWorker | None = None
 
         new_tag = format_v(release.tag_name)
@@ -132,7 +134,8 @@ class UpdateDialog(MessageBox):
         self.card_layout.insertWidget(insert_at + 1, self.progress_bar)
 
         self._btn_later = self.addButton(tr("update.btn_later"), ButtonRole.RejectRole)
-        action_label = tr("update.btn_install") if (self._delta_supported or self._git_supported) else tr("update.btn_download")
+        action_label = (tr("update.btn_install") if (self._delta_supported or self._git_supported)
+                        else tr("update.btn_full_installer" if is_windows() else "update.btn_download"))
         self._btn_update = self.addButton(action_label, ButtonRole.AcceptRole)
         self.setDefaultButton(self._btn_update)
 
@@ -230,8 +233,8 @@ class UpdateDialog(MessageBox):
 
     def _on_button_clicked(self, btn):
         if btn is self._btn_update:
-            if not (self._delta_supported or self._git_supported):
-                webbrowser.open(self.release.html_url)
+            if self._installer_fallback or not (self._delta_supported or self._git_supported):
+                webbrowser.open(official_installer_url(self.release))
                 super()._on_button_clicked(btn)
                 return
             if not self._downloading:
@@ -305,11 +308,17 @@ class UpdateDialog(MessageBox):
             if stage_dir is None:
                 restart_source_app(app_dir=get_app_dir())
             else:
+                owner = self._target_parent or self.parentWidget()
+                window = owner.window() if owner is not None else None
+                if window is None or not callable(getattr(window, "quit_app", None)):
+                    raise RuntimeError("Normal application shutdown is unavailable")
                 launch_windows_delta_apply_and_restart(
                     stage_dir=stage_dir,
                     app_dir=get_app_dir(),
                     exe_path=Path(sys.executable),
                 )
+                window.quit_app()
+                return
         except Exception as e:
             self._on_download_failed(str(e))
             return
@@ -320,6 +329,9 @@ class UpdateDialog(MessageBox):
 
     def _on_download_failed(self, error: str):
         self._downloading = False
+        if self._delta_supported:
+            self._installer_fallback = True
+            self._btn_update.setText(tr("update.btn_full_installer"))
         self._btn_update.setEnabled(True)
         self._btn_later.setEnabled(True)
         self.btn_close_x.setEnabled(True)

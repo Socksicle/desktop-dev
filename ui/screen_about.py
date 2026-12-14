@@ -183,7 +183,7 @@ class _UpdateCheckJob(QRunnable):
             s = self._screen_ref()
             if s is not None:
                 try:
-                    s.updateReleaseCheckFinished.emit(None, str(e))
+                    s.updateReleaseCheckFinished.emit(None, str(e) or type(e).__name__)
                 except RuntimeError:
                     pass
 
@@ -1184,8 +1184,9 @@ class ScreenAbout(QWidget):
 
         on_sec_c = getattr(self.theme, "on_secondary_container", "#DBE2F9")
         if err or not tag:
+            status = "about.update_error" if err else "about.no_releases"
             self.version_btn.trigger_copied(
-                copied_text=tr("about.update_error"),
+                copied_text=tr(status),
                 copied_icon=QIcon(),
                 rest_text_fn=lambda: _format_v(self._app_version or get_real_app_version()),
                 rest_icon_fn=QIcon,
