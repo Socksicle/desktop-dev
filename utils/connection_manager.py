@@ -11,7 +11,6 @@ actually probing the local proxy, never by waiting a fixed delay and
 assuming success.
 """
 import logging
-import sys
 import threading
 import time
 
@@ -299,7 +298,9 @@ class ConnectionManager(QObject):
         return self._multihop_entry is not None or self.killswitch_blocks_pause
 
     def multihop_unavailable_reason(self):
-        if sys.platform != "win32" or self._settings.get("engine") == "xray":
+        if self._settings.get("multihop_enabled") is not True:
+            return "multihop.disabled"
+        if self._settings.get("engine") == "xray":
             return "multihop.core_required"
         if self._settings.get("lan_enabled", False) or self.killswitch_blocks_pause:
             return "multihop.settings_conflict"

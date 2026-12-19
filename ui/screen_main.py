@@ -1,4 +1,3 @@
-import sys
 from html import escape
 
 from PySide6.QtWidgets import (
@@ -232,7 +231,7 @@ class ScreenMain(QWidget):
         connected = self._status_state["connected"]
         live_chain = connected and self._multihop_active
         stable_status = not (self._status_state["connecting"] or self._status_state["error"])
-        visible = sys.platform == "win32" and stable_status and (names is not None or live_chain)
+        visible = stable_status and (names is not None or live_chain)
         label = tr("multihop.ready") if connected and not live_chain else "Multi-Hop"
         if live_chain:
             description = tr("multihop.active")

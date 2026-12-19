@@ -607,6 +607,7 @@ class SettingsScreen(QWidget):
         self._swatches = []
         self._built_sections = set()
         self.theme_spec_combo = None
+        self.sw_multihop = None
         self.sw_amoled = None
         self.sw_invert_scroll = None
         self.sw_show_traffic_speed = None
@@ -837,6 +838,15 @@ class SettingsScreen(QWidget):
         self.hub_row_notifications.clicked.connect(lambda: self.open_section("notifications", tr("set.hub_notifications")))
         app_layout.addWidget(self.hub_row_notifications)
 
+        self.hub_row_experiments = HubRow(
+            "sub_rocket_launch", tr("set.hub_experiments"), "Multi-Hop",
+            self.theme, self.group_app, position="middle", role="tertiary",
+        )
+        self.hub_row_experiments.clicked.connect(
+            lambda: self.open_section("experiments", tr("set.hub_experiments"))
+        )
+        app_layout.addWidget(self.hub_row_experiments)
+
         self.hub_row_system = HubRow(
             "tab_settings", tr("set.hub_system"),
             tr("set.hub_system_sub"),
@@ -859,6 +869,7 @@ class SettingsScreen(QWidget):
         self.card_lan = self._create_card(tr("set.hub_lan"))
         self.card_ping = self._create_card(tr("set.hub_ping"))
         self.card_subs = self._create_card(tr("set.hub_subs"))
+        self.card_experiments = self._create_card(tr("set.hub_experiments"))
         self.card_system = self._create_card(tr("set.hub_system"))
 
         self.deck = SlideDeck(content)
@@ -870,7 +881,7 @@ class SettingsScreen(QWidget):
         for card in [
             self.card_hub, self.card_appearance, self.card_notifications,
             self.card_connection, self.card_routing, self.card_tunnel,
-            self.card_lan, self.card_ping, self.card_subs, self.card_system,
+            self.card_lan, self.card_ping, self.card_subs, self.card_experiments, self.card_system,
         ]:
             self.deck.add_card(card)
 
@@ -1804,6 +1815,15 @@ class SettingsScreen(QWidget):
         finally:
             self._syncing_notif_switches = False
 
+    def _build_experiments(self):
+        layout = QVBoxLayout(self.card_experiments)
+        layout.setContentsMargins(16, 16, 16, 16)
+        self.sw_multihop = self._add_toggle_row(
+            layout, "Multi-Hop", tr("set.multihop_sub"),
+            self.settings.get("multihop_enabled") is True,
+        )
+        self.sw_multihop.toggled.connect(lambda on: self._emit_setting("multihop_enabled", on))
+
     def _build_system(self):
         sys_layout = QVBoxLayout(self.card_system)
         sys_layout.setContentsMargins(16, 16, 16, 16)
@@ -1870,7 +1890,7 @@ class SettingsScreen(QWidget):
             cards = [
                 self.card_hub, self.card_appearance, self.card_notifications,
                 self.card_connection, self.card_routing, self.card_tunnel,
-                self.card_ping, self.card_subs, self.card_system,
+                self.card_ping, self.card_subs, self.card_experiments, self.card_system,
             ]
             for c in cards:
                 c.setVisible(c is visible_card)
@@ -2386,6 +2406,7 @@ class SettingsScreen(QWidget):
             getattr(self, "card_ping", None),
             getattr(self, "card_subs", None),
             getattr(self, "card_notifications", None),
+            getattr(self, "card_experiments", None),
             getattr(self, "card_system", None),
         ]:
             if card is not None and card.isVisible():
@@ -2401,7 +2422,7 @@ class SettingsScreen(QWidget):
             for row in [
                 self.hub_row_appearance, self.hub_row_notifications, self.hub_row_connection,
                 self.hub_row_routing, self.hub_row_tunnel, self.hub_row_lan, self.hub_row_ping,
-                self.hub_row_subs, self.hub_row_system
+                self.hub_row_subs, self.hub_row_experiments, self.hub_row_system
             ]:
                 row.apply_theme(theme)
 
@@ -2448,6 +2469,7 @@ class SettingsScreen(QWidget):
             getattr(self, "card_lan", None),
             getattr(self, "card_ping", None),
             getattr(self, "card_subs", None),
+            getattr(self, "card_experiments", None),
             getattr(self, "card_system", None),
         ]:
             if card is not None:
@@ -2622,14 +2644,14 @@ class SettingsScreen(QWidget):
 
         self._update_hub_live_values()
 
-        for row in [self.hub_row_appearance, self.hub_row_notifications, self.hub_row_connection, self.hub_row_routing, self.hub_row_tunnel, self.hub_row_lan, self.hub_row_ping, self.hub_row_subs, self.hub_row_system]:
+        for row in [self.hub_row_appearance, self.hub_row_notifications, self.hub_row_connection, self.hub_row_routing, self.hub_row_tunnel, self.hub_row_lan, self.hub_row_ping, self.hub_row_subs, self.hub_row_experiments, self.hub_row_system]:
             row.apply_theme(theme)
 
         for group in [self.group_ping_methods, self.group_ping_display]:
             if group is not None:
                 group.apply_theme(theme)
 
-        for sw in [self.sw_amoled, self.sw_invert_scroll, self.sw_show_traffic_speed, self.sw_show_flags, self.sw_hy2_insecure, self.sw_bypass_lan, self.sw_bypass_torrents, self.sw_tls_fragment, self.sw_mux, self.sw_lan_enabled, self.sw_lan_auth, self.sw_autostart, self.sw_run_as_admin, self.sw_tray, self.sw_auto_update_subs, self.sw_update_subs_on_startup, self.sw_ping_on_startup, self.sw_fake_hwid, self.sw_notif_master, self.sw_notif_connecting, self.sw_notif_connected, self.sw_notif_disconnected, self.sw_notif_connection_error, self.sw_notif_sub_updated, self.sw_notif_sub_error, self.sw_notif_tray_minimized]:
+        for sw in [self.sw_multihop, self.sw_amoled, self.sw_invert_scroll, self.sw_show_traffic_speed, self.sw_show_flags, self.sw_hy2_insecure, self.sw_bypass_lan, self.sw_bypass_torrents, self.sw_tls_fragment, self.sw_mux, self.sw_lan_enabled, self.sw_lan_auth, self.sw_autostart, self.sw_run_as_admin, self.sw_tray, self.sw_auto_update_subs, self.sw_update_subs_on_startup, self.sw_ping_on_startup, self.sw_fake_hwid, self.sw_notif_master, self.sw_notif_connecting, self.sw_notif_connected, self.sw_notif_disconnected, self.sw_notif_connection_error, self.sw_notif_sub_updated, self.sw_notif_sub_error, self.sw_notif_tray_minimized]:
             if sw is not None:
                 sw.apply_theme(theme)
 

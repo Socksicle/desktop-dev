@@ -1,9 +1,7 @@
 """Offscreen Multi-Hop selection, routing entry points and role state."""
 
-import sys
 from unittest import mock
 
-import pytest
 from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QColor, QContextMenuEvent
 from PySide6.QtTest import QTest
@@ -28,9 +26,9 @@ def item_by_key(panel, key):
     return next(it for it in panel._server_items if it.server.key == key)
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows Alt gesture")
 def test_alt_click_selects_and_clears_without_touching_live_connection(main_win, qapp, monkeypatch):
     win = main_win
+    win._on_setting_value_changed("multihop_enabled", True)
     servers = [node(0), node(1), node(2, transport="xhttp"), node(3)]
     win.server_manager.manual_servers = servers
     win._refresh_server_list()
@@ -116,7 +114,6 @@ def test_virtual_row_roles_survive_scrolling_reorder_and_retheme(qapp):
     viewport.close()
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows Alt gesture")
 def test_alt_on_ping_animation_surface_does_not_dispatch_ordinary_click(qapp):
     host = QWidget()
     host.resize(400, 200)
@@ -149,7 +146,6 @@ def test_keyboard_dialog_can_apply_prefilled_pair_without_connecting(qapp):
 
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows Multi-Hop feature")
 def test_conditional_badge_tracks_status_without_empty_space(qapp):
     screen = ScreenMain(M3Theme("lavender"))
     screen.resize(440, 720)
@@ -196,9 +192,9 @@ def test_single_xray_keeps_its_row_badge_and_no_multihop_status(qapp):
     screen.close()
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows Multi-Hop feature")
 def test_configure_shortcut_is_gone_and_status_badge_is_not_an_action(main_win, qapp, monkeypatch):
     win = main_win
+    win._on_setting_value_changed("multihop_enabled", True)
     win.server_manager.manual_servers = [node(0), node(1)]
     win._refresh_server_list()
     win.show()
@@ -248,6 +244,7 @@ def test_stacked_dialog_fits_compact_window_with_long_server_names(main_win, qap
 
 def test_prepared_pair_never_becomes_a_single_hop_on_main_connect(main_win, monkeypatch):
     win = main_win
+    win._on_setting_value_changed("multihop_enabled", True)
     servers = [node(0), node(1)]
     win.server_manager.manual_servers = servers
     win._refresh_server_list()
@@ -271,3 +268,25 @@ def test_prepared_pair_never_becomes_a_single_hop_on_main_connect(main_win, monk
         job.run()
     toggle.assert_called_once_with(servers[0], True)
     backend.assert_called_once_with()
+
+
+def test_experiments_controls_multihop(main_win):
+    win = main_win
+    settings = win.screen_settings
+    assert not win.multihop_config_action.isVisible()
+    assert win.connection_manager.multihop_unavailable_reason() == "multihop.disabled"
+    settings.hub_row_experiments.clicked.emit()
+    switch = settings.sw_multihop
+    assert not switch.isChecked()
+    QTest.mouseClick(switch, Qt.LeftButton)
+    assert win.multihop_config_action.isVisible()
+    assert win.server_manager.load_settings()["multihop_enabled"] is True
+    assert not win.connection_manager.multihop_unavailable_reason()
+    win.server_manager.manual_servers = [node(0), node(1)]
+    win._refresh_server_list()
+    assert win._prepare_multihop_pair("node-0", "node-1")
+    QTest.mouseClick(switch, Qt.LeftButton)
+    assert win._multihop_pair is None
+    assert not win.multihop_reset_action.isVisible()
+    assert not win.multihop_config_action.isVisible()
+    assert win.connection_manager.multihop_unavailable_reason() == "multihop.disabled"

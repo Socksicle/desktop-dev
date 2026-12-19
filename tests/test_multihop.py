@@ -1,4 +1,4 @@
-"""Regression tests for the Windows two-hop chain without network access."""
+"""Regression tests for the two-hop chain without network access."""
 
 import time
 from unittest import mock
@@ -88,6 +88,7 @@ def test_dialog_requires_distinct_hops_and_preserves_choice(qapp, pair):
 
 def test_main_action_starts_selected_pair_only(main_win, pair, monkeypatch):
     win = main_win
+    win._on_setting_value_changed("multihop_enabled", True)
     win.manual_servers = list(pair)
     win._selected_server_key = "exit"
     picked = mock.Mock()
@@ -107,8 +108,7 @@ def test_main_action_starts_selected_pair_only(main_win, pair, monkeypatch):
 
 def test_manager_retry_reuses_both_nodes_and_never_downgrades(qapp, pair, monkeypatch):
     entry, exit_node = pair
-    mgr = ConnectionManager({"engine": "sing-box"})
-    monkeypatch.setattr(mgr, "multihop_unavailable_reason", lambda: "")
+    mgr = ConnectionManager({"engine": "sing-box", "multihop_enabled": True})
     monkeypatch.setattr(mgr.engine, "is_running", lambda: False)
     monkeypatch.setattr(mgr, "_run_on_owner_thread", lambda job: None)
     mgr.set_available_servers(list(pair))
@@ -146,8 +146,7 @@ def test_chain_readiness_checks_end_to_end(qapp):
 
 def test_failed_chain_start_cannot_retry_exit_on_its_own(qapp, pair, monkeypatch):
     entry, exit_node = pair
-    mgr = ConnectionManager({"engine": "sing-box"})
-    monkeypatch.setattr(mgr, "multihop_unavailable_reason", lambda: "")
+    mgr = ConnectionManager({"engine": "sing-box", "multihop_enabled": True})
     monkeypatch.setattr(mgr.engine, "is_running", lambda: False)
     mgr.set_available_servers(list(pair))
     with mock.patch.object(mgr.engine, "start", return_value=False) as start:
@@ -159,6 +158,7 @@ def test_failed_chain_start_cannot_retry_exit_on_its_own(qapp, pair, monkeypatch
 
 def test_wake_reconnect_keeps_both_roles(main_win, pair, monkeypatch):
     win = main_win
+    win._on_setting_value_changed("multihop_enabled", True)
     entry, exit_node = pair
     win.manual_servers = list(pair)
     mgr = win.connection_manager
@@ -177,3 +177,27 @@ def test_wake_reconnect_keeps_both_roles(main_win, pair, monkeypatch):
         win._reconnect_after_wake()
     toggle.assert_called_once_with(True, target_identity="exit", entry_identity="entry")
     assert not win._wake_reconnect_timer.isActive()
+
+
+def test_linux_tun_chain_uses_native_redirect_without_bypass(pair, monkeypatch):
+    monkeypatch.setattr("sys.platform", "linux")
+    tun, mixed = _chain_config(pair, tun_mode=True)["inbounds"]
+    assert tun["auto_redirect"] and tun["strict_route"]
+    assert tun["dns_mode"] == "hijack"
+    assert "route_exclude_address" not in tun
+    assert mixed["listen"] == "127.0.0.1"
+
+
+def test_linux_engine_starts_chain_with_both_nodes(qapp, pair, monkeypatch):
+    from utils.engines.singbox_engine import SingBoxEngine
+
+    monkeypatch.setattr("sys.platform", "linux")
+    engine = SingBoxEngine()
+    entry, exit_node = pair
+    with (mock.patch("utils.engines.singbox_engine.get_singbox_version", return_value=("1.14.7", (1, 14, 7))),
+          mock.patch("utils.engines.base.ProxyEngine.start", return_value=True)):
+        assert engine.start(exit_node, entry_server=entry)
+    first, second = engine.build_config(exit_node)["outbounds"]
+    assert first["server"] == entry.host
+    assert second["server"] == exit_node.host
+    assert second["detour"] == first["tag"]

@@ -180,16 +180,16 @@
     "semantic_hash": "e4da1c9ff54e51f333c34aeb7ba0188d"
   },
   "tests/test_multihop.py": {
-    "mtime": 1797270269.3175445,
-    "seen": 1797690782.9488938,
-    "ast_hash": "06a4804d8a9e58de708192d82584ec79",
-    "semantic_hash": "06a4804d8a9e58de708192d82584ec79"
+    "mtime": 1797694067.9435546,
+    "seen": 1797694079.6285758,
+    "ast_hash": "30661c5a34d79067040315ce09e21924",
+    "semantic_hash": ""
   },
   "tests/test_multihop_selection.py": {
-    "mtime": 1797270269.3175445,
-    "seen": 1797690782.9488947,
-    "ast_hash": "9f1a7bbf26c9aee65325dbb5fcbcd490",
-    "semantic_hash": "9f1a7bbf26c9aee65325dbb5fcbcd490"
+    "mtime": 1797694067.9434667,
+    "seen": 1797694079.6285775,
+    "ast_hash": "2ab79012c262608d8195c6d625efd955",
+    "semantic_hash": ""
   },
   "tests/test_notifications.py": {
     "mtime": 1797270269.3175445,
@@ -480,10 +480,10 @@
     "semantic_hash": "35fc8e8ea13e3afdb273611eebe9d751"
   },
   "ui/animated_radio_button.py": {
-    "mtime": 1797270269.3185441,
-    "seen": 1797690782.9489348,
-    "ast_hash": "fb5c5af38705b713126688dbcf5573d1",
-    "semantic_hash": "fb5c5af38705b713126688dbcf5573d1"
+    "mtime": 1797694004.4654617,
+    "seen": 1797694079.6286414,
+    "ast_hash": "3e32fe16d7166b51b97f339b3469049d",
+    "semantic_hash": ""
   },
   "ui/bento_telemetry_card.py": {
     "mtime": 1796394540.573701,
@@ -612,10 +612,10 @@
     "semantic_hash": "0c4d894bb1e13ca182fcb17a9b64be14"
   },
   "ui/main_window.py": {
-    "mtime": 1797270269.3185441,
-    "seen": 1797690782.948956,
-    "ast_hash": "ed191fb02ca1ec7c6c1e885202fff897",
-    "semantic_hash": "ed191fb02ca1ec7c6c1e885202fff897"
+    "mtime": 1797694004.4663045,
+    "seen": 1797694079.6286669,
+    "ast_hash": "5f110f7664d93937b00b4c0b1ba9d993",
+    "semantic_hash": ""
   },
   "ui/message_box.py": {
     "mtime": 1796394540.573701,
@@ -696,10 +696,10 @@
     "semantic_hash": "a918e8c2d3f1ac162f1105fc691b8600"
   },
   "ui/screen_main.py": {
-    "mtime": 1797270269.3195438,
-    "seen": 1797690782.948967,
-    "ast_hash": "45b1cf0622cab0fbb4292c3b271f4766",
-    "semantic_hash": "45b1cf0622cab0fbb4292c3b271f4766"
+    "mtime": 1797694004.4652796,
+    "seen": 1797694079.6286833,
+    "ast_hash": "7a32c4070bb7fdfe22ed68e7282b4664",
+    "semantic_hash": ""
   },
   "ui/screen_routing.py": {
     "mtime": 1796394540.574073,
@@ -708,10 +708,10 @@
     "semantic_hash": "bbdf925c5c946df4289fd07cd6ab75dc"
   },
   "ui/screen_settings.py": {
-    "mtime": 1797270269.3195438,
-    "seen": 1797690782.9489686,
-    "ast_hash": "9d3a9b7325797675278e0dd22770d165",
-    "semantic_hash": "9d3a9b7325797675278e0dd22770d165"
+    "mtime": 1797694004.4670804,
+    "seen": 1797694079.6286855,
+    "ast_hash": "cc9ad97470c9f63d8c0c497dc579a4d8",
+    "semantic_hash": ""
   },
   "ui/segmented_pill_bar.py": {
     "mtime": 1796394540.574073,
@@ -840,10 +840,10 @@
     "semantic_hash": "704c56ba64a321cc101d2b2a9a56fa25"
   },
   "utils/connection_manager.py": {
-    "mtime": 1797270269.3205438,
-    "seen": 1797690782.948986,
-    "ast_hash": "a0b59fc334c82a70aede7c60a620a6e9",
-    "semantic_hash": "a0b59fc334c82a70aede7c60a620a6e9"
+    "mtime": 1797694004.4649045,
+    "seen": 1797694079.628711,
+    "ast_hash": "fb283d4d2b6a37086603b3a804b9d0e5",
+    "semantic_hash": ""
   },
   "utils/engines/__init__.py": {
     "mtime": 1796394540.5760891,
@@ -888,16 +888,16 @@
     "semantic_hash": "947d1fc928840a3ada108d4fc3b1ceb6"
   },
   "utils/engines/singbox_engine.py": {
-    "mtime": 1797270269.3205438,
-    "seen": 1797690782.9489925,
-    "ast_hash": "b4123fa2d5aa2a932953f69bd67207e2",
-    "semantic_hash": "b4123fa2d5aa2a932953f69bd67207e2"
+    "mtime": 1797694004.4647477,
+    "seen": 1797694079.6287203,
+    "ast_hash": "c5aaaf06a5e0089dd4845178170e794c",
+    "semantic_hash": ""
   },
   "utils/engines/singbox_multihop.py": {
-    "mtime": 1797270269.3205438,
-    "seen": 1797690782.9489932,
-    "ast_hash": "fc88c24bc8b4130b56a8d3bb9b88bb32",
-    "semantic_hash": "fc88c24bc8b4130b56a8d3bb9b88bb32"
+    "mtime": 1797694067.9433372,
+    "seen": 1797694079.6287215,
+    "ast_hash": "2d72fabb6358b8aec2a30acaa8e54297",
+    "semantic_hash": ""
   },
   "utils/engines/singbox_outbounds.py": {
     "mtime": 1796394540.5762186,
@@ -942,22 +942,22 @@
     "semantic_hash": "66bc6b432d91b089e96b5a6c38f52140"
   },
   "utils/i18n_en.py": {
-    "mtime": 1797270269.3205438,
-    "seen": 1797690782.9489996,
-    "ast_hash": "383b36dba9ef5b70f2fb3f4576a69b81",
-    "semantic_hash": "383b36dba9ef5b70f2fb3f4576a69b81"
+    "mtime": 1797694004.4674509,
+    "seen": 1797694079.6287308,
+    "ast_hash": "492c959e4d63eb4fa8a8b6d7b5916f0c",
+    "semantic_hash": ""
   },
   "utils/i18n_ru.py": {
-    "mtime": 1797270269.3205438,
-    "seen": 1797690782.9490004,
-    "ast_hash": "a87eed62cadf048ec8029724e2198515",
-    "semantic_hash": "a87eed62cadf048ec8029724e2198515"
+    "mtime": 1797694004.4679677,
+    "seen": 1797694079.628732,
+    "ast_hash": "2694d26e65135d7880d60d39557a4c00",
+    "semantic_hash": ""
   },
   "utils/i18n_zh.py": {
-    "mtime": 1797270269.3205438,
-    "seen": 1797690782.9490013,
-    "ast_hash": "2ec0dc444a353b933ae521b73fdd8b88",
-    "semantic_hash": "2ec0dc444a353b933ae521b73fdd8b88"
+    "mtime": 1797694004.4683256,
+    "seen": 1797694079.628733,
+    "ast_hash": "b640d3477b0aa184e35c85cae362690d",
+    "semantic_hash": ""
   },
   "utils/icon_resolver.py": {
     "mtime": 1796580169.9436533,

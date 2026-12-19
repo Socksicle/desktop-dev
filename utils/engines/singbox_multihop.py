@@ -1,5 +1,8 @@
-"""Strict two-hop config for native Windows sing-box outbounds."""
+"""Strict two-hop config for native sing-box outbounds."""
 
+import sys
+
+from .. import linux_tun
 from ..i18n import tr
 from ..server_model import ProxyProtocol, Server, server_identity
 from .common import needs_xray_bridge
@@ -78,7 +81,8 @@ def build_multihop_config(
         ]
         route["auto_detect_interface"] = True
         dns["reverse_mapping"] = True
-        inbounds.insert(0, _windows_tun_inbound())
+        tun = linux_tun.build_tun_inbound() if sys.platform.startswith("linux") else _windows_tun_inbound()
+        inbounds.insert(0, tun)
     return {
         "log": {"level": "warn", "timestamp": True},
         "dns": dns,

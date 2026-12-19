@@ -526,7 +526,12 @@ class RoundedWindow(QWidget):
         self.settings[key] = val
         self.server_manager.save_settings()
 
-        if key == "invert_scroll":
+        if key == "multihop_enabled":
+            self.multihop_config_action.setVisible(val)
+            if not val:
+                self._multihop_pair = None
+                self._sync_multihop_selection()
+        elif key == "invert_scroll":
             self.screen_main.scroll.set_invert_scroll(val)
             self.screen_settings.scroll_area.set_invert_scroll(val)
             self.screen_about.scroll_area.set_invert_scroll(val)
@@ -740,7 +745,7 @@ class RoundedWindow(QWidget):
 
     def _setup_multihop_actions(self):
         self.multihop_config_action = QAction(tr("multihop.configure"), self)
-        self.multihop_config_action.setVisible(sys.platform == "win32")
+        self.multihop_config_action.setVisible(self.settings.get("multihop_enabled") is True)
         self.multihop_config_action.triggered.connect(self._open_multihop_dialog)
         self.multihop_reset_action = QAction(tr("multihop.clear"), self)
         self.multihop_reset_action.setVisible(False)
@@ -772,7 +777,7 @@ class RoundedWindow(QWidget):
                 names = (entry.name, exit_node.name)
         self.server_panel.set_multihop_pair(self._multihop_pair)
         self.screen_main.set_multihop_pair(names)
-        self.multihop_reset_action.setVisible(names is not None and sys.platform == "win32")
+        self.multihop_reset_action.setVisible(names is not None and self.multihop_config_action.isVisible())
 
     @Slot()
     def _clear_multihop_selection(self):
@@ -783,7 +788,7 @@ class RoundedWindow(QWidget):
 
     @Slot(object)
     def _on_multihop_exit_selected(self, exit_node):
-        if self._quitting:
+        if self._quitting or not self.multihop_config_action.isVisible():
             return
         if self.connection_manager.multihop_entry is not None:
             self._multihop_message("multihop.disconnect_first")

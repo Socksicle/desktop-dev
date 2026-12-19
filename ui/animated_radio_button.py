@@ -1,5 +1,4 @@
 import math
-import sys
 from typing import Optional
 from PySide6.QtWidgets import QRadioButton, QSizePolicy
 from PySide6.QtCore import Qt, QPropertyAnimation, QEasingCurve, Property, QRectF, QPointF, Signal
@@ -41,7 +40,7 @@ def _get_shared_fonts() -> dict[str, QFont]:
 
 def is_multihop_gesture(modifiers) -> bool:
     keys = Qt.AltModifier | Qt.ControlModifier | Qt.ShiftModifier | Qt.MetaModifier
-    return sys.platform == "win32" and (modifiers & keys) == Qt.AltModifier
+    return (modifiers & keys) == Qt.AltModifier
 
 
 class AnimatedRadioButton(QRadioButton):

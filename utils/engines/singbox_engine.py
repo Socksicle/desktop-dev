@@ -368,8 +368,7 @@ class SingBoxEngine(ProxyEngine):
 
     def start(self, server, *, entry_server=None):
         if entry_server is not None:
-            if (sys.platform != "win32" or self.lan_enabled
-                    or not valid_multihop_pair(entry_server, server)):
+            if self.lan_enabled or not valid_multihop_pair(entry_server, server):
                 self.statusChanged.emit(tr("multihop.unavailable"), True)
                 return False
             _, version = get_singbox_version()
