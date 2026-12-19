@@ -294,10 +294,10 @@
     "semantic_hash": "a9d19827c18aca1c2007252156955ace"
   },
   "tests/test_server_selection.py": {
-    "mtime": 1797270269.3175445,
-    "seen": 1797690782.9489095,
-    "ast_hash": "2f06a0adc3d015ad0622396a39111702",
-    "semantic_hash": "2f06a0adc3d015ad0622396a39111702"
+    "mtime": 1797694966.8361237,
+    "seen": 1797694974.036817,
+    "ast_hash": "ad450cbb88d303d7cc3e81e51338c061",
+    "semantic_hash": ""
   },
   "tests/test_server_sort.py": {
     "mtime": 1796394540.571073,

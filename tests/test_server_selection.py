@@ -284,6 +284,8 @@ def test_expired_selection_keeps_connected_server(main_win, monkeypatch):
 
 
 def test_background_subscription_updates_coalesce(main_win, monkeypatch, qapp):
+    from PySide6.QtTest import QSignalSpy
+
     win = main_win
     refreshes = []
     timer = win._background_sub_refresh_timer
@@ -294,6 +296,7 @@ def test_background_subscription_updates_coalesce(main_win, monkeypatch, qapp):
     win._on_sub_updated(True, 2)
     assert timer.isActive()
     assert refreshes == []
-    from PySide6.QtTest import QTest
-    QTest.qWait(timer.interval() * 2)
+    timeout = QSignalSpy(timer.timeout)
+    assert timeout.wait(5000)
     assert refreshes == [True]
+    assert not timer.isActive()

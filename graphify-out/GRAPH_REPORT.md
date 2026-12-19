@@ -1,17 +1,17 @@
 # Graph Report - Socksicle  (2026-12-19)
 
 ## Corpus Check
-- 198 files · ~193,602 words
+- 198 files · ~193,607 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 8 file(s) not represented in the graph (top: (none) 2, .graphify-bak 1, .policy 1)
 
 ## Summary
-- 4403 nodes · 11473 edges · 224 communities (119 shown, 105 thin omitted)
-- Extraction: 91% EXTRACTED · 9% INFERRED · 0% AMBIGUOUS · INFERRED: 1064 edges (avg confidence: 0.88)
+- 4403 nodes · 11469 edges · 223 communities (119 shown, 104 thin omitted)
+- Extraction: 91% EXTRACTED · 9% INFERRED · 0% AMBIGUOUS · INFERRED: 1060 edges (avg confidence: 0.88)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `d7f62ffc`
+- Built from commit: `e405ce98`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -141,7 +141,6 @@
 - Server Group Reveal
 - .clean_stale_rules
 - RoutingRule
-- Pinned Subscription Connections
 - _Socks5RateLimitedServer
 - ._build_appearance
 - .apply_theme
@@ -241,7 +240,7 @@
 2. `M3Theme` - 160 edges
 3. `Server` - 141 edges
 4. `RoundedWindow` - 119 edges
-5. `ProxyProtocol` - 106 edges
+5. `ProxyProtocol` - 102 edges
 6. `SettingsScreen` - 100 edges
 7. `ConnectionManager` - 89 edges
 8. `MessageBox` - 88 edges
@@ -249,25 +248,25 @@
 10. `ServerListPanel` - 66 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `TestSingBoxHysteria2Config` --uses--> `SingBoxEngine`  [INFERRED]
-  tests/test_hysteria2.py → utils/engines/singbox_engine.py
-- `TestSingBoxHysteria2Config` --uses--> `ProxyProtocol`  [INFERRED]
-  tests/test_hysteria2.py → utils/server_model.py
-- `TestSingBoxHysteria2Config` --uses--> `Server`  [INFERRED]
-  tests/test_hysteria2.py → utils/server_model.py
+- `main_win()` --uses--> `ProxyProtocol`  [INFERRED]
+  tests/conftest.py → utils/server_model.py
 - `test_xray_custom_dns()` --uses--> `ProxyProtocol`  [INFERRED]
   tests/test_custom_dns.py → utils/server_model.py
 - `test_xray_rejects_dot_dns()` --uses--> `ProxyProtocol`  [INFERRED]
   tests/test_custom_dns.py → utils/server_model.py
+- `ResolveEngineRoutingTest` --uses--> `ProxyProtocol`  [INFERRED]
+  tests/test_engine_manager.py → utils/server_model.py
+- `TestSingBoxHysteria2Config` --uses--> `ProxyProtocol`  [INFERRED]
+  tests/test_hysteria2.py → utils/server_model.py
 
 ## Import Cycles
 - 2-file cycle: `utils/routing_profiles.py -> utils/routing_rules.py -> utils/routing_profiles.py`
 
-## Communities (224 total, 105 thin omitted)
+## Communities (223 total, 104 thin omitted)
 
 ### Community 0 - "Server"
 Cohesion: 0.06
-Nodes (37): main_win(), test_singbox_tun_custom_dns(), TestHysteria2LinkParser, TestServerModelRoundTrip, test_singbox_config_includes_routing_rules(), _flat_names(), test_expired_selection_keeps_connected_server(), test_hotswap_xhttp_shows_info_dialog() (+29 more)
+Nodes (35): test_singbox_tun_custom_dns(), TestHysteria2LinkParser, TestServerModelRoundTrip, test_singbox_config_includes_routing_rules(), _flat_names(), test_expired_selection_keeps_connected_server(), test_hotswap_xhttp_shows_info_dialog(), test_selection_subscription_update_and_fallback() (+27 more)
 
 ### Community 1 - "pytest"
 Cohesion: 0.05
@@ -507,7 +506,7 @@ Nodes (3): _AccentCard, _lerp_color(), _MorphCopyButton
 
 ### Community 70 - "subscription_store.py"
 Cohesion: 0.04
-Nodes (42): test_subscription_metadata_and_description(), _mock_resp(), _sized_resp(), test_is_cross_origin(), test_read_limited_body_chunked(), test_read_limited_body_slowloris_timeout(), test_redirect_cross_origin_strips_xhwid(), test_redirect_hop_count_capped() (+34 more)
+Nodes (44): test_subscription_metadata_and_description(), _mock_resp(), _sized_resp(), test_is_cross_origin(), test_pinned_connection_tcp_to_ip_tls_to_hostname(), test_read_limited_body_chunked(), test_read_limited_body_slowloris_timeout(), test_redirect_cross_origin_strips_xhwid() (+36 more)
 
 ### Community 72 - "Multihop Selection"
 Cohesion: 0.19
@@ -550,8 +549,8 @@ Cohesion: 0.14
 Nodes (4): apply_theme_tokens(), theme_tokens(), ThemeSnapshotFade, clear_cache()
 
 ### Community 90 - "Shared Test Fixtures"
-Cohesion: 0.13
-Nodes (7): _disable_sub_auto_update(), _drain_qt_threadpool(), _forbid_privileged_commands(), guarded(), _isolate_app_config_dir(), _mock_system_tray_and_elevation(), qapp()
+Cohesion: 0.14
+Nodes (8): _disable_sub_auto_update(), _drain_qt_threadpool(), _forbid_privileged_commands(), guarded(), _isolate_app_config_dir(), main_win(), _mock_system_tray_and_elevation(), qapp()
 
 ### Community 91 - "test_singbox_version.py"
 Cohesion: 0.19
@@ -579,7 +578,7 @@ Nodes (18): test_settings_screen_lan_section_and_qr_dialog(), _qapp_available(),
 
 ### Community 99 - "Tray Menu Tests"
 Cohesion: 0.15
-Nodes (5): _menu_texts(), _walk(), _qapp_available(), test_collapse_toggle_does_not_rebuild_tray_menu(), test_tray_disconnect_action_requests_disconnect()
+Nodes (6): _menu_texts(), _walk(), _qapp_available(), test_collapse_toggle_does_not_rebuild_tray_menu(), test_subscription_update_rebuilds_tray_menu(), test_tray_disconnect_action_requests_disconnect()
 
 ### Community 100 - "Circular Avatar Cache"
 Cohesion: 0.10
@@ -744,21 +743,21 @@ Nodes (9): _release_response(), test_about_button_checks_selected_channel(), _co
 ## Knowledge Gaps
 - **83 isolated node(s):** `socksicle`, `Material Design Symbols`, `MIT License`, `PySide6 and Qt 6`, `Acceptable use` (+78 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1533 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **105 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **104 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `tr()` connect `set_language` to `Server`, `pytest`, `test_lan_proxy.py`, `Connection Manager Settings`, `SingBoxEngine`, `ping.py`, `Animation and Stylesheets`, `GroupHeaderCard`, `Proxy Link Parsing`, `message_box.py`, `Settings and Server Sorting`, `updater.py`, `MessageBox`, `AddRoutingRuleDialog`, `Main Window Dashboard`, `EditSubscriptionDialog`, `KillSwitchManager`, `Virtual Server Lists`, `UpdateDialog`, `test_routing.py`, `startup_utils.py`, `server_model.py`, `Slot`, `ScreenAbout`, `screen_about.py`, `Routing Profile Management`, `Proxy Engine Lifecycle`, `.start`, `Tray and Overlay Widgets`, `Color Picker`, `Sing-box Multihop Chains`, `RoutingExportDialog`, `xray_engine.py`, `Server Row Rendering`, `Header TUN Controls`, `Routing Profile Controls`, `_generate_config`, `Desktop Notifications`, `Floating Taskbar`, `RoutingRuleRow`, `Routing Screen Persistence`, `Floating Action Buttons`, `Server Import Dialog`, `Animated Radio Buttons`, `Dashboard Traffic and Multihop`, `subscription_store.py`, `HubRow`, `Multihop Selection`, `Routing Import Dialog`, `Profile Name Dialog`, `Subscription Management`, `test_twinsock.py`, `Telemetry Card`, `Server Filter Tabs`, `Connection Logs`, `M3Theme`, `server_list_panel.py`, `platform_utils.py`, `Connection Thread Dispatch`, `test_killswitch.py`, `.clean_stale_rules`, `._build_appearance`, `.apply_theme`, `show_lan_qr_dialog`, `test_subscription_multinode.py`, `_FakeProc`, `CardActiveServer`, `test_subscription_ui_and_management_flow`, `prepare_file_dialog_theme`, `humanize_error`, `test_about_update_check.py`?**
-  _High betweenness centrality (0.203) - this node is a cross-community bridge._
+  _High betweenness centrality (0.184) - this node is a cross-community bridge._
 - **Are the 13 inferred relationships involving `M3Theme` (e.g. with `_mock_system_tray_and_elevation()` and `ColorPickerDialogTest`) actually correct?**
   _`M3Theme` has 13 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `socksicle`, `Material Design Symbols`, `MIT License` to the rest of the system?**
   _83 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Server` be split into smaller, more focused modules?**
-  _Cohesion score 0.05669710806697108 - nodes in this community are weakly interconnected._
-- **Why does `M3Theme` connect `M3Theme` to `Server`, `pytest`, `test_lan_proxy.py`, `ping.py`, `Animation and Stylesheets`, `set_language`, `message_box.py`, `MessageBox`, `AddRoutingRuleDialog`, `Virtual Server Lists`, `UpdateDialog`, `test_routing.py`, `startup_utils.py`, `ScreenAbout`, `screen_about.py`, `Routing Profile Management`, `Tray and Overlay Widgets`, `Color Picker`, `RoutingExportDialog`, `Server Row Rendering`, `Header TUN Controls`, `Routing Profile Controls`, `theme_transition.py`, `Routing Screen Persistence`, `Server Import Dialog`, `Experimental Power Button`, `get_portal_accent_color`, `Dashboard Traffic and Multihop`, `TaskbarView`, `Routing List Virtualization`, `Ping List Reordering`, `Multihop Selection`, `Routing Import Dialog`, `Traffic Speed Display`, `Ping Animation Tests`, `Profile Name Dialog`, `test_theme.py`, `test_twinsock.py`, `Shared Test Fixtures`, `.apply_theme`, `test_multihop.py`, `server_list_panel.py`, `pytest`, `SegmentedPillBar`, `theme.py`, `RoutingRule`, `._build_appearance`, `.apply_theme`, `server_model.py`, `test_subscription_ui_and_management_flow`, `prepare_file_dialog_theme`, `.__init__`, `test_about_update_check.py`?**
-  _High betweenness centrality (0.088) - this node is a cross-community bridge._
+  _Cohesion score 0.05970149253731343 - nodes in this community are weakly interconnected._
+- **Why does `M3Theme` connect `M3Theme` to `pytest`, `test_lan_proxy.py`, `ping.py`, `Animation and Stylesheets`, `set_language`, `message_box.py`, `MessageBox`, `AddRoutingRuleDialog`, `Virtual Server Lists`, `UpdateDialog`, `test_routing.py`, `startup_utils.py`, `ScreenAbout`, `screen_about.py`, `Routing Profile Management`, `Tray and Overlay Widgets`, `Color Picker`, `RoutingExportDialog`, `Server Row Rendering`, `Header TUN Controls`, `Routing Profile Controls`, `theme_transition.py`, `Routing Screen Persistence`, `Server Import Dialog`, `Experimental Power Button`, `get_portal_accent_color`, `Dashboard Traffic and Multihop`, `TaskbarView`, `Routing List Virtualization`, `Ping List Reordering`, `Multihop Selection`, `Routing Import Dialog`, `Traffic Speed Display`, `Ping Animation Tests`, `Profile Name Dialog`, `test_theme.py`, `test_twinsock.py`, `Shared Test Fixtures`, `.apply_theme`, `test_multihop.py`, `server_list_panel.py`, `pytest`, `SegmentedPillBar`, `theme.py`, `RoutingRule`, `._build_appearance`, `.apply_theme`, `server_model.py`, `test_subscription_ui_and_management_flow`, `prepare_file_dialog_theme`, `.__init__`, `test_about_update_check.py`?**
+  _High betweenness centrality (0.060) - this node is a cross-community bridge._
 - **Are the 22 inferred relationships involving `Server` (e.g. with `ResolveEngineRoutingTest` and `TestHysteria2LinkParser`) actually correct?**
   _`Server` has 22 INFERRED edges - model-reasoned connections that need verification._
 - **Should `pytest` be split into smaller, more focused modules?**
