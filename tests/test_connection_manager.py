@@ -160,7 +160,7 @@ class ConnectionManagerSwitchEngineTest(unittest.TestCase):
              mock.patch("utils.killswitch.KillSwitchManager.get_instance") as get_ks:
             mgr.switch_engine(get_engine(EngineType.XRAY))
         stop.assert_called_once()
-        get_ks.return_value.disable.assert_called_once()
+        get_ks.return_value.disable.assert_not_called()
         self.assertEqual(mgr.state, DISCONNECTED)
         self.assertFalse(mgr.is_connecting)
         self.assertEqual(mgr.engine.engine_type, EngineType.XRAY)
@@ -203,7 +203,7 @@ class ConnectionManagerToggleTest(unittest.TestCase):
              mock.patch.object(old, "disconnect_from_server"), \
              mock.patch.object(old, "teardown") as old_teardown, \
              mock.patch.object(new, "teardown") as new_teardown, \
-             mock.patch("utils.killswitch.KillSwitchManager.get_instance"):
+             mock.patch("utils.killswitch.KillSwitchManager.get_instance", return_value=mock.Mock(is_active=False)):
             self.assertFalse(mgr.toggle(server, True))
 
         old_teardown.assert_called_once()
@@ -458,47 +458,24 @@ def test_connection_manager_hot_switch_without_disconnect(qapp):
     assert ping_results == [45]
 
 
-def test_process_stopped_killswitch_handling(qapp):
+@pytest.mark.parametrize(('state', 'retry'), [(CONNECTING, False), (CONNECTED, False), (CONNECTED, True)])
+def test_process_stopped_keeps_killswitch(qapp, state, retry):
     from utils.killswitch import KillSwitchManager
 
-    # 1. Connected engine crashes and exhausts reconnects -> must disable killswitch
-    mgr = ConnectionManager()
-    server = Server(name="Test", host="1.2.3.4", port=443)
-    mgr.state = CONNECTED
-    mgr._last_connected_server = server
-    mgr._auto_reconnect_attempts = mgr.MAX_AUTO_RECONNECTS
-
-    with mock.patch.object(KillSwitchManager, "get_instance") as mock_get_ks:
-        mock_ks = mock.Mock()
-        mock_get_ks.return_value = mock_ks
-        mgr._handle_process_stopped()
-        mock_ks.disable.assert_called_once()
-    assert mgr.state == DISCONNECTED
-    assert mgr.is_connecting is False
-
-    # 2. Reconnecting keeps killswitch active to avoid leak during reconnect
-    mgr = ConnectionManager()
-    mgr.state = CONNECTED
-    mgr._last_connected_server = server
-    mgr._auto_reconnect_attempts = 0
-
-    with mock.patch.object(KillSwitchManager, "get_instance") as mock_get_ks, \
-         mock.patch("PySide6.QtCore.QTimer.singleShot"):
-        mock_ks = mock.Mock()
-        mock_get_ks.return_value = mock_ks
-        mgr._handle_process_stopped()
-        mock_ks.disable.assert_not_called()
-    assert mgr.is_connecting is True
-
-    # 3. Crash during connecting cleans up killswitch
-    mgr = ConnectionManager()
-    mgr.state = CONNECTING
-    with mock.patch.object(KillSwitchManager, "get_instance") as mock_get_ks:
-        mock_ks = mock.Mock()
-        mock_get_ks.return_value = mock_ks
-        mgr._handle_process_stopped()
-        mock_ks.disable.assert_called_once()
-    assert mgr.state == DISCONNECTED
+    manager = ConnectionManager({'kill_switch_enabled': True, 'tun_mode': True})
+    manager.state = state
+    manager._last_connected_server = Server(host='203.0.113.1')
+    manager._auto_reconnect_attempts = 0 if retry else manager.MAX_AUTO_RECONNECTS
+    guard = mock.Mock(is_active=True)
+    with mock.patch.object(KillSwitchManager, 'get_instance', return_value=guard), \
+         mock.patch.object(manager, '_queue_guard_failure', return_value=False), \
+         mock.patch.object(manager.engine, 'teardown'), \
+         mock.patch.object(manager, '_schedule_retry') as schedule:
+        manager._handle_process_stopped()
+    guard.disable.assert_not_called()
+    assert manager.state == DISCONNECTED
+    assert manager.is_connecting is retry
+    assert schedule.called is retry
 
 
 def test_disconnect_cancels_inflight_geo_and_ping_token(qapp):
@@ -537,7 +514,7 @@ def test_automatic_reconnect_rechecks_generation_at_execution(qapp):
     pool = SimpleNamespace(start=jobs.append)
     with mock.patch.object(mgr.engine, "teardown"), \
          mock.patch.object(mgr.engine, "disconnect_from_server"), \
-         mock.patch.object(mgr, "_disable_killswitch"), \
+         mock.patch("utils.killswitch.KillSwitchManager.get_instance", return_value=mock.Mock(is_active=False)), \
          mock.patch("utils.connection_manager.QTimer.singleShot", side_effect=lambda ms, ctx, cb: timers.append(cb)), \
          mock.patch("utils.connection_manager.QThreadPool.globalInstance", return_value=pool), \
          mock.patch.object(mgr, "_toggle_locked") as toggle:

@@ -313,16 +313,6 @@ def initialize():
         configure_pixmap_cache()
     except (ImportError, RuntimeError) as e:
         log.debug("Early pixmap cache tuning skipped: %s", e)
-    # Emergency crash recovery: clean any stale Kill Switch firewall rules from previous taskkill crashes
-    try:
-        from utils.killswitch import KillSwitchManager
-        if not KillSwitchManager.get_instance().clean_stale_rules():
-            log.warning(
-                "Stale Kill Switch rules from a previous session were not "
-                "removed; network traffic may stay blocked until Socksicle "
-                "is started with administrator rights")
-    except (ImportError, OSError, RuntimeError) as e:
-        log.debug("Startup stale rule cleanup skipped: %s", e)
 
 
 def set_app_user_model_id():

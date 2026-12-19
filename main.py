@@ -24,7 +24,7 @@ from utils.startup_utils import (  # noqa: E402
     show_already_running,
     show_backend_missing,
 )
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QThreadPool, QTimer
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 from PySide6.QtGui import QIcon
 
@@ -217,7 +217,18 @@ def main(argv=None):
             logging.getLogger("startup").debug("Failed to apply themed app icon, falling back: %s", e)
             app.setWindowIcon(QIcon(str(icon_path)))
 
-    if find_usable_backend() is None:
+    from utils.killswitch import KillSwitchManager
+    guard = KillSwitchManager.get_instance()
+    guard.discover(read_only=args.debug)
+    if guard.is_active and not args.debug:
+        def recover_guard():
+            try:
+                guard.recover()
+            except (OSError, RuntimeError, ValueError) as error:
+                logging.getLogger("startup").warning("Kill Switch recovery requires attention: %s", error)
+        QThreadPool.globalInstance().start(recover_guard)
+    # A missing engine must not lock the user out of explicit firewall recovery.
+    if find_usable_backend() is None and not guard.is_active and not guard.legacy_warning:
         show_backend_missing()
         sys.exit(1)
 

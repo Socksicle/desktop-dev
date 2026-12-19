@@ -1,300 +1,183 @@
+from unittest.mock import Mock
+
 import pytest
-from utils.killswitch import KillSwitchManager, _resolve_ip
+
+from utils import killswitch, killswitch_dns, killswitch_linux, killswitch_windows
+from utils.server_model import ProxyProtocol, Server
 
 
-def test_killswitch_basics_and_admin_check(monkeypatch):
-    # Resolve IP
-    assert _resolve_ip("1.1.1.1") == "1.1.1.1"
-    assert _resolve_ip("127.0.0.1") == "127.0.0.1"
-    assert _resolve_ip("") is None
-
-    # Singleton
-    ks1 = KillSwitchManager.get_instance()
-    ks2 = KillSwitchManager.get_instance()
-    assert ks1 is ks2
-
-    # Non-admin rejected
-    monkeypatch.setattr("utils.killswitch.is_admin", lambda: False)
-    ks = KillSwitchManager()
-    assert ks.enable("1.2.3.4", 443) is False
-    assert ks._active is False
-    assert ks.last_error
+def node(host="192.0.2.1"):
+    return Server(key="test", name="test", protocol=ProxyProtocol.VLESS, host=host, port=443)
 
 
-def test_clean_stale_linux_without_root_warns(monkeypatch, caplog):
-    monkeypatch.setattr("utils.killswitch.is_admin", lambda: False)
-    monkeypatch.setattr("utils.killswitch.is_windows", lambda: False)
-    monkeypatch.setattr("utils.killswitch.is_linux", lambda: True)
-    executed = []
-    monkeypatch.setattr("utils.killswitch.subprocess.run",
-                        lambda cmd, **kwargs: executed.append(cmd))
-
-    ks = KillSwitchManager()
-    with caplog.at_level("DEBUG", logger="killswitch"):
-        assert ks.clean_stale_rules() is False
-    assert not executed
-    assert "without root" in caplog.text
+@pytest.fixture
+def guard(tmp_path, monkeypatch):
+    monkeypatch.setattr(killswitch.platform_utils, "is_admin", lambda: True)
+    monkeypatch.setattr(killswitch_linux, "legacy_present", lambda: False)
+    monkeypatch.setattr(killswitch_linux, "remove", Mock())
+    monkeypatch.setattr(killswitch_windows, "remove", Mock())
+    manager = killswitch.KillSwitchManager(runtime_dir=tmp_path)
+    monkeypatch.setattr(manager, "_apply", Mock())
+    yield manager
+    if manager._lease is not None:
+        manager._lease.close()
 
 
-def test_read_windows_policy(monkeypatch):
-    ks = KillSwitchManager()
-
-    class Result:
-        returncode = 0
-        stderr = ""
-        stdout = "Domain=Allow\nPrivate=Block\nPublic=NotConfigured\n"
-
-    # Valid profiles
-    monkeypatch.setattr(ks, "_run_powershell", lambda script: Result())
-    assert ks._read_windows_policy() == {
-        "Domain": "Allow",
-        "Private": "Block",
-        "Public": "NotConfigured",
-    }
-
-    # Partial output rejected
-    class PartialResult:
-        returncode = 0
-        stderr = ""
-        stdout = "Domain=Allow\n"
-
-    monkeypatch.setattr(ks, "_run_powershell", lambda script: PartialResult())
-    assert ks._read_windows_policy() is None
+def test_singleton_and_no_privileges(guard, monkeypatch, tmp_path):
+    assert killswitch.KillSwitchManager.get_instance() is killswitch.KillSwitchManager.get_instance()
+    monkeypatch.setattr(killswitch.platform_utils, "is_admin", lambda: False)
+    with pytest.raises(PermissionError):
+        guard.arm()
+    assert not guard.is_active and not list(tmp_path.iterdir())
+    guard._apply.assert_not_called()
 
 
-def test_killswitch_cleanup_and_encoding_safety(monkeypatch):
-    import subprocess
-    monkeypatch.setattr("utils.killswitch.is_admin", lambda: True)
-    monkeypatch.setattr("utils.killswitch.is_windows", lambda: True)
-    deleted_rules = []
-
-    def fake_run_netsh(args):
-        if "delete" in args:
-            deleted_rules.append(args)
-        class DummyProc:
-            returncode = 0
-            stderr = ""
-        return DummyProc()
-
-    ks = KillSwitchManager()
-    monkeypatch.setattr(ks, "_run_netsh", fake_run_netsh)
-    ks.clean_stale_rules()
-    assert len(deleted_rules) >= 5
-
-    # Netsh encoding safety with replace
-    def fake_subprocess_run(cmd, **kwargs):
-        assert kwargs.get("encoding") == "utf-8"
-        assert kwargs.get("errors") == "replace"
-        return subprocess.CompletedProcess(cmd, 0, stdout="Удалено правил: 1", stderr="")
-
-    monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
-    ks2 = KillSwitchManager()
-    res = ks2._run_netsh(["advfirewall", "firewall", "show", "rule", "name=all"])
-    assert res.returncode == 0
-    assert "Удалено" in res.stdout
+def test_guard_is_verified_before_allowing_proxy_or_tun(guard):
+    with pytest.raises(RuntimeError):
+        guard.prepare(node(), None)
+    guard._apply.side_effect = OSError("readback")
+    with pytest.raises(OSError, match="readback"):
+        guard.arm()
+    assert guard.is_active  # Guard state is uncertain, not permission to fall back.
+    with pytest.raises(RuntimeError):
+        guard.prepare(node(), None)
+    with pytest.raises(RuntimeError):
+        guard.set_tunnel(True)
 
 
-class _NetshResult:
-    def __init__(self, returncode):
-        self.returncode = returncode
-        self.stderr = "" if returncode == 0 else "netsh failed"
-        self.stdout = ""
+def test_literal_scope_no_dns_and_explicit_release(guard, monkeypatch):
+    resolver = Mock(side_effect=AssertionError("literal must not resolve"))
+    monkeypatch.setattr(killswitch, "resolve_endpoint", resolver)
+    guard.arm()
+    assert guard.prepare(node(), None) == ("192.0.2.1", 443, "tcp")
+    guard.set_tunnel(True)
+    guard.set_tunnel(False)
+    calls = [(c.args, c.kwargs) for c in guard._apply.call_args_list]
+    assert calls == [((None,), {}), ((("192.0.2.1", 443, "tcp"),), {}),
+                     ((("192.0.2.1", 443, "tcp"),), {"tunnel": True}), ((None,), {"tunnel": False})]
+    with pytest.raises(RuntimeError):
+        guard.set_tunnel(True)
+    guard.disable()
+    guard.disable()
+    assert not guard.is_active and not guard._file("active").exists()
+    resolver.assert_not_called()
 
 
-def _windows_killswitch(monkeypatch, rule_result, executed, policy):
-    monkeypatch.setattr("utils.killswitch.is_admin", lambda: True)
-    monkeypatch.setattr("utils.killswitch.is_windows", lambda: True)
-    monkeypatch.setattr("utils.killswitch.is_linux", lambda: False)
-    monkeypatch.setattr("utils.killswitch._resolve_ips", lambda host: ["1.2.3.4"])
-    monkeypatch.setattr(
-        KillSwitchManager, "_read_windows_policy", lambda self: dict(policy))
-    monkeypatch.setattr(
-        KillSwitchManager, "_windows_firewall_enabled", lambda self: True)
+def test_bootstrap_exception_only_during_lookup(guard, monkeypatch):
+    def resolver(host):
+        assert host == "edge.example"
+        guard._apply.assert_called_with(None, bootstrap=True)
+        return "2606:4700:4700::1111"
 
-    def set_policy(self, profiles):
-        policy.update(profiles)
-        return True
-
-    monkeypatch.setattr(KillSwitchManager, "_set_windows_policy", set_policy)
-
-    def fake_run(self, args):
-        executed.append(args)
-        return _NetshResult(rule_result(args))
-
-    monkeypatch.setattr(KillSwitchManager, "_run_netsh", fake_run)
-    return KillSwitchManager()
+    monkeypatch.setattr(killswitch, "resolve_endpoint", resolver)
+    guard.arm()
+    ep = guard.prepare(node("edge.example"), None)
+    assert ep == ("2606:4700:4700::1111", 443, "tcp")
+    guard._apply.assert_called_with(ep)
+    guard.set_tunnel(True)
+    guard._apply.assert_called_with(ep, tunnel=True)
 
 
-def test_killswitch_windows_lifecycle_and_multinode(monkeypatch, tmp_path):
-    executed_cmds = []
-    policy = {"Domain": "Allow", "Private": "Allow", "Public": "Allow"}
-    ks = _windows_killswitch(monkeypatch, lambda args: 0, executed_cmds, policy)
-
-    # Enable
-    assert ks.enable("1.2.3.4", 443) is True
-    assert ks._active is True
-    assert policy == {"Domain": "Block", "Private": "Block", "Public": "Block"}
-    assert any("Socksicle_KS_AllowLoopback" in " ".join(cmd) for cmd in executed_cmds)
-    assert any("Socksicle_KS_AllowLAN" in " ".join(cmd) for cmd in executed_cmds)
-    assert any("Socksicle_KS_AllowServer" in " ".join(cmd) for cmd in executed_cmds)
-    assert not any("BlockOut" in " ".join(cmd) and "add" in cmd for cmd in executed_cmds)
-
-    # Disable restores policy and removes state
-    assert ks.disable() is True
-    assert ks._active is False
-    assert policy == {"Domain": "Allow", "Private": "Allow", "Public": "Allow"}
-    assert not ks._state_path().exists()
-
-    # Hot switch keeps firewall rules when engine is allowed
-    engine = tmp_path / "sing-box.exe"
-    engine.write_bytes(b"binary")
-    executed_hot = []
-    policy_hot = {"Domain": "Allow", "Private": "Allow", "Public": "Allow"}
-    ks_hot = _windows_killswitch(monkeypatch, lambda args: 0, executed_hot, policy_hot)
-    assert ks_hot.enable("1.2.3.4", 443, engine_path=str(engine)) is True
-    calls_after_enable = list(executed_hot)
-    assert ks_hot.enable("5.6.7.8", 443, engine_path=str(engine)) is True
-    assert executed_hot == calls_after_enable
-    assert policy_hot["Domain"] == "Block"
-
-    # Restores policy after crash/restart
-    fresh = KillSwitchManager()
-    assert fresh.clean_stale_rules() is True
-    assert policy_hot == {"Domain": "Allow", "Private": "Allow", "Public": "Allow"}
-    assert not fresh._state_path().exists()
-
-    # Allows every resolved address (IPv4 and IPv6)
-    executed_multi = []
-    policy_multi = {"Domain": "Allow", "Private": "Allow", "Public": "Allow"}
-    ks_multi = _windows_killswitch(monkeypatch, lambda args: 0, executed_multi, policy_multi)
-    monkeypatch.setattr("utils.killswitch._resolve_ips", lambda host: ["1.2.3.4", "2001:db8::1"])
-    assert ks_multi.enable("example.com", 443) is True
-    server_cmd = next(cmd for cmd in executed_multi if "AllowServer" in " ".join(cmd) and "remoteip" in " ".join(cmd))
-    assert "1.2.3.4" in " ".join(server_cmd)
-    assert "2001:db8::1" in " ".join(server_cmd)
+def test_failed_bootstrap_leaves_blank_deny(guard, monkeypatch):
+    monkeypatch.setattr(killswitch, "resolve_endpoint", Mock(side_effect=OSError("bad TLS")))
+    guard.arm()
+    with pytest.raises(OSError, match="bad TLS"):
+        guard.prepare(node("edge.example"), None)
+    assert guard.is_active and guard._file("active").exists()
+    guard._apply.assert_called_with(None)
+    with pytest.raises(RuntimeError):
+        guard.set_tunnel(True)
 
 
-def test_killswitch_windows_failure_safeties(monkeypatch):
-    from utils.i18n import tr
-
-    # 1. Unresolvable server host does not block
-    executed_unres = []
-    class DummyProc:
-        returncode = 0
-        stderr = ""
-        stdout = ""
-    monkeypatch.setattr("utils.killswitch.is_admin", lambda: True)
-    monkeypatch.setattr("utils.killswitch.is_windows", lambda: True)
-    monkeypatch.setattr("utils.killswitch.is_linux", lambda: False)
-    monkeypatch.setattr("utils.killswitch._resolve_ips", lambda host: [])
-    monkeypatch.setattr(KillSwitchManager, "_run_netsh", lambda self, args: (executed_unres.append(args), DummyProc())[1])
-    ks1 = KillSwitchManager()
-    assert ks1.enable("unresolvable.invalid", 443) is False
-    assert not any("BlockOut" in " ".join(cmd) for cmd in executed_unres)
-    assert "unresolvable.invalid" in ks1.last_error
-
-    # 2. Allow rule failure never blocks traffic
-    executed_fail = []
-    policy_fail = {"Domain": "Allow", "Private": "Allow", "Public": "Allow"}
-    ks2 = _windows_killswitch(monkeypatch, lambda args: 1 if "AllowServer" in " ".join(args) else 0, executed_fail, policy_fail)
-    assert ks2.enable("example.com", 443) is False
-    assert policy_fail == {"Domain": "Allow", "Private": "Allow", "Public": "Allow"}
-    assert "AllowServer" in ks2.last_error
-
-    # 3. Policy change failure does not block
-    executed_pol = []
-    policy_pol = {"Domain": "Allow", "Private": "Allow", "Public": "Allow"}
-    ks3 = _windows_killswitch(monkeypatch, lambda args: 0, executed_pol, policy_pol)
-    monkeypatch.setattr(KillSwitchManager, "_set_windows_policy", lambda self, p: False)
-    assert ks3.enable("example.com", 443) is False
-    assert policy_pol == {"Domain": "Allow", "Private": "Allow", "Public": "Allow"}
-    assert ks3.last_error == tr("killswitch.reason_policy")
-    assert not any("BlockOut" in " ".join(cmd) and "add" in cmd for cmd in executed_pol)
-
-    # 4. Aborts when firewall is disabled
-    policy_dis = {"Domain": "Allow", "Private": "Allow", "Public": "Allow"}
-    ks4 = _windows_killswitch(monkeypatch, lambda args: 0, [], policy_dis)
-    monkeypatch.setattr(KillSwitchManager, "_windows_firewall_enabled", lambda self: False)
-    assert ks4.enable("example.com", 443) is False
-    assert ks4.last_error == tr("killswitch.reason_firewall")
-    assert policy_dis == {"Domain": "Allow", "Private": "Allow", "Public": "Allow"}
+def test_failed_remove_keeps_recovery_journal(guard, monkeypatch):
+    guard.arm()
+    backend = killswitch_windows if killswitch.platform_utils.is_windows() else killswitch_linux
+    monkeypatch.setattr(backend, "remove", Mock(side_effect=OSError("cannot confirm removal")))
+    with pytest.raises(OSError):
+        guard.disable()
+    assert guard.is_active and guard._file("active").exists()
 
 
-def test_killswitch_linux_nftables_lifecycle_and_rollback(monkeypatch):
-    import subprocess
-
-    monkeypatch.setattr("utils.killswitch.is_admin", lambda: True)
-    monkeypatch.setattr("utils.killswitch.is_windows", lambda: False)
-    monkeypatch.setattr("utils.killswitch.is_linux", lambda: True)
-
-    # 1. Successful batch covers IPv4 and IPv6
-    calls = []
-    def fake_run(cmd, **kwargs):
-        calls.append((cmd, kwargs.get("input", "")))
-        return subprocess.CompletedProcess(cmd, 0, "", "")
-
-    monkeypatch.setattr(subprocess, "run", fake_run)
-    ks = KillSwitchManager()
-    assert ks.enable("2001:db8::1", 443) is True
-    scripts = [text for cmd, text in calls if cmd[:2] == ["nft", "-f"]]
-    assert scripts, "nft batch was not executed"
-    script = scripts[-1]
-    assert 'oifname "sb_tun0" accept' in script
-    assert "socksicle-tun" not in script
-    assert "ip6 daddr { 2001:db8::1 } accept" in script
-    assert "ip daddr { 10.0.0.0/8" in script
-    assert "policy drop" in script
-
-    # 2. Failure deletes table
-    deletes = []
-    def fake_run_fail(cmd, **kwargs):
-        if cmd[:2] == ["nft", "-f"]:
-            return subprocess.CompletedProcess(cmd, 1, "", "syntax error")
-        if cmd[:2] == ["nft", "delete"]:
-            deletes.append(cmd)
-        return subprocess.CompletedProcess(cmd, 0, "", "")
-
-    monkeypatch.setattr(subprocess, "run", fake_run_fail)
-    ks_fail = KillSwitchManager()
-    assert ks_fail.enable("1.2.3.4", 443) is False
-    assert ks_fail.last_error
-    assert deletes, "partial nftables table was not removed"
+def test_recovery_drops_stale_allowances_not_guard(guard):
+    guard._file("active").touch()
+    guard.discover()
+    assert guard.is_active
+    guard.recover()
+    guard._apply.assert_called_once_with(None)
+    guard.prepare(node(), None)
+    guard.recover()  # A late startup worker cannot revoke a newer connection.
+    guard._apply.assert_called_with(("192.0.2.1", 443, "tcp"))
+    guard.disable()
+    guard.recover()
+    assert not guard.is_active
 
 
-def test_clean_stale_windows_without_admin(monkeypatch, tmp_path, caplog):
-    monkeypatch.setattr("utils.killswitch.is_admin", lambda: False)
-    monkeypatch.setattr("utils.killswitch.is_windows", lambda: True)
-    monkeypatch.setattr("utils.killswitch.is_linux", lambda: False)
+def test_second_instance_cannot_release_first_guard(guard, tmp_path):
+    guard.arm()
+    other = killswitch.KillSwitchManager(runtime_dir=tmp_path)
+    other.discover()
+    assert other.is_active
+    with pytest.raises(OSError, match="Another Socksicle"):
+        other.disable()
+    assert guard.is_active and guard._file("active").exists()
 
-    state_file = tmp_path / "killswitch_state.json"
-    ks = KillSwitchManager()
-    monkeypatch.setattr(ks, "_state_path", lambda: state_file)
 
-    elevate_calls = []
-    monkeypatch.setattr("utils.killswitch.elevate_restart",
-                        lambda: (elevate_calls.append(True), False)[1])
+def test_debug_launch_never_claims_another_guard(guard):
+    guard._file("active").touch()
+    guard.discover(read_only=True)
+    guard.recover()
+    assert guard.is_active
+    with pytest.raises(RuntimeError):
+        guard.disable()
+    guard._apply.assert_not_called()
 
-    # 1. No stale state: clean_stale_rules succeeds without elevation
-    assert ks.clean_stale_rules() is True
-    assert not elevate_calls
 
-    # 2. Stale state exists: elevation is attempted
-    state_file.write_text('{"profiles": {"Domain": "Allow"}}', encoding="utf-8")
-    with caplog.at_level("WARNING", logger="killswitch"):
-        # elevate_restart returns False -> clean_stale_rules must return False, not True!
-        assert ks.clean_stale_rules() is False
-    assert len(elevate_calls) == 1
-    assert "start Socksicle as Administrator" in caplog.text
-    assert ks.last_error
+def test_legacy_journal_never_restores_global_profiles(guard, tmp_path, monkeypatch):
+    monkeypatch.setattr(killswitch.platform_utils, "is_windows", lambda: True)
+    monkeypatch.setattr(killswitch.platform_utils, "is_linux", lambda: False)
+    monkeypatch.setattr(killswitch.platform_utils, "get_config_dir", lambda: tmp_path)
+    monkeypatch.setattr(guard, "_acquire", Mock())
+    path = tmp_path / "killswitch_state.json"
+    path.write_text('{"profiles":{"Private":"Block"}}')
+    guard.discover()
+    with pytest.raises(RuntimeError):
+        guard.arm()
+    assert guard.legacy_warning and path.read_text() == '{"profiles":{"Private":"Block"}}'
+    guard._apply.assert_not_called()
 
-    # 3. Successful elevation returns True
-    monkeypatch.setattr("utils.killswitch.elevate_restart",
-                        lambda: (elevate_calls.append(True), True)[1])
-    assert ks.clean_stale_rules() is True
-    assert len(elevate_calls) == 2
 
-    # 4. elevate=False avoids calling elevate_restart
-    elevate_calls.clear()
-    assert ks.clean_stale_rules(elevate=False) is False
-    assert not elevate_calls
+def answer(name, rrtype, records):
+    return {"Status": 0, "TC": False, "Question": [{"name": name + ".", "type": rrtype}], "Answer": records}
 
+
+def test_bootstrap_follows_only_matching_answer_chain(monkeypatch):
+    host = "edge.example"
+    records = [
+        {"name": "unrelated.example.", "type": 28, "data": "2001:4860:4860::8844"},
+        {"name": "edge.example.", "type": 5, "data": "region.example."},
+        {"name": "region.example.", "type": 28, "data": "2606:4700:4700::1111"},
+    ]
+    query = Mock(side_effect=[answer(host, 1, []), answer(host, 28, records)])
+    monkeypatch.setattr(killswitch_dns, "_query", query)
+    assert killswitch_dns.resolve_endpoint("Edge.Example.") == "2606:4700:4700::1111"
+    assert [call.args[1] for call in query.call_args_list] == [1, 28]
+
+
+@pytest.mark.parametrize("data", [
+    {"Status": 3},
+    answer("unrelated.example", 1, []),
+    answer("edge.example", 1, [{"name": "edge.example", "type": 1, "data": "192.168.1.1"}]),
+    answer("edge.example", 1, [{"name": "edge.example", "type": 5, "data": "edge.example"}]),
+])
+def test_bad_answer_does_not_trigger_plain_dns_fallback(monkeypatch, data):
+    monkeypatch.setattr(killswitch_dns, "_query", lambda *args: data)
+    monkeypatch.setattr(killswitch_dns.socket, "getaddrinfo", Mock(side_effect=AssertionError("system DNS")))
+    with pytest.raises(ValueError):
+        killswitch_dns.resolve_endpoint("edge.example")
+
+
+@pytest.mark.parametrize("host", ["bad name.example", "example.com\r\nX: v", "router.local", "a" * 64 + ".com"])
+def test_malformed_and_local_names_never_leave_the_process(monkeypatch, host):
+    monkeypatch.setattr(killswitch_dns, "_query", Mock(side_effect=AssertionError("must not query")))
+    with pytest.raises(ValueError):
+        killswitch_dns.resolve_endpoint(host)

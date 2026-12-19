@@ -75,134 +75,40 @@ def test_connect_disconnect_updates_the_ui(main_win):
         mgr.ping_timer.stop()
 
 
-def test_killswitch_async_execution_and_reporting(qapp, monkeypatch):
-    import utils.killswitch
+def test_killswitch_probe_verifies_off_gui_thread(qapp, monkeypatch):
+    from PySide6.QtCore import QThreadPool
+    from utils.connection_manager import _AsyncProbeJob
 
-    main_tid = threading.get_ident()
-    done = threading.Event()
-    seen = {}
+    main_thread = threading.get_ident()
+    verified = threading.Event()
+    threads = []
 
-    class FakeKS:
-        last_error = "netsh exploded"
+    class FakeGuard:
+        def set_tunnel(self, available):
+            assert available is True
+            threads.append(threading.get_ident())
+            verified.set()
 
-        @staticmethod
-        def get_instance():
-            return FakeKS()
-
-        def enable(self, host, port, engine_path):
-            seen.update(host=host, port=port, path=engine_path, tid=threading.get_ident())
-            done.set()
-            return True
-
-        def disable(self):
-            pass
-
-    monkeypatch.setattr(utils.killswitch, "KillSwitchManager", FakeKS)
-    monkeypatch.setattr("utils.connection_manager.fetch_ip_info_via_proxy", lambda port: None)
-
-    mgr = ConnectionManager({"tun_mode": False})
-    stub = _StartOkEngine()
-    stub.confirm_connected = lambda: None
-    stub.get_current_server = lambda: SimpleNamespace(host="9.9.9.9", port=443)
-    stub.find_binary = lambda: None
-    mgr._engine = stub
-    monkeypatch.setattr(mgr, "_update_ping", lambda: None)
-    monkeypatch.setattr(mgr, "_fetch_geo", lambda: None)
-    mgr.kill_switch_enabled = True
-    mgr.state = CONNECTING
-    mgr._generation = 7
-
-    try:
-        # Off GUI thread execution
-        mgr._on_proxy_ready()
-        assert done.wait(3.0), "kill-switch enable was never called"
-        assert seen["host"] == "9.9.9.9" and seen["port"] == 443 and seen["tid"] != main_tid
-
-        # Aborted on stale generation
-        calls = []
-        FakeKS.enable = lambda self, *args: calls.append(args) or True
-        mgr.state = DISCONNECTED
-        mgr._generation = 9
-        mgr._enable_killswitch_async(gen=8, host="9.9.9.9", port=443)
-        time.sleep(0.1)
-        assert calls == []
-
-        # Failure reported
-        reasons = []
-        FakeKS.enable = lambda self, *args: False
-        mgr.state = CONNECTED
-        mgr._generation = 11
-        mgr.killSwitchFailed.connect(reasons.append)
-        mgr._enable_killswitch_async(gen=11, host="9.9.9.9", port=443)
-        assert reasons == ["netsh exploded"]
-    finally:
-        mgr.probe_timer.stop()
-        mgr.ping_timer.stop()
+    monkeypatch.setattr('utils.killswitch.KillSwitchManager.get_instance', FakeGuard)
+    monkeypatch.setattr('utils.connection_manager.socks5_proxy_ready', lambda *_args, **_kwargs: True)
+    manager = ConnectionManager({'kill_switch_enabled': True, 'tun_mode': True})
+    manager.state = CONNECTING
+    manager._generation = 7
+    pool = QThreadPool()
+    pool.start(_AsyncProbeJob(manager, 7, 1080))
+    assert verified.wait(3.0)
+    assert pool.waitForDone(3000)
+    assert len(threads) == 1 and threads[0] != main_thread
 
 
-def test_killswitch_async_race_conditions(qapp, monkeypatch):
-    import utils.killswitch
+def test_delayed_disconnect_cannot_release_new_generations_guard(qapp, monkeypatch):
+    from unittest.mock import Mock
 
-    # 1. Rollback skips already active session
-    entered = threading.Event()
-    release = threading.Event()
-    disabled = []
-
-    class FakeKS:
-        last_error = ""
-        is_active = True
-
-        @staticmethod
-        def get_instance():
-            return FakeKS()
-
-        def enable(self, *args):
-            entered.set()
-            release.wait(3.0)
-            return True
-
-        def disable(self):
-            disabled.append(True)
-
-    monkeypatch.setattr(utils.killswitch, "KillSwitchManager", FakeKS)
-    mgr = ConnectionManager({"tun_mode": False})
-    try:
-        mgr.state = CONNECTED
-        mgr._generation = 20
-        worker = threading.Thread(target=mgr._enable_killswitch_async, args=(20, "9.9.9.9", 443))
-        worker.start()
-        assert entered.wait(3.0)
-        mgr.state = DISCONNECTED
-        mgr._generation = 21
-        release.set()
-        worker.join(3.0)
-        assert not worker.is_alive() and disabled == []
-    finally:
-        release.set()
-        mgr.probe_timer.stop()
-        mgr.ping_timer.stop()
-
-    # 2. Rules rolled back when disconnect wins
-    entered2 = threading.Event()
-    release2 = threading.Event()
-    disabled2 = []
-    FakeKS.is_active = False
-    FakeKS.enable = lambda self, *args: entered2.set() or release2.wait(3.0) or True
-    FakeKS.disable = lambda self: disabled2.append(True)
-
-    mgr2 = ConnectionManager({"tun_mode": False})
-    try:
-        mgr2.state = CONNECTED
-        mgr2._generation = 12
-        worker2 = threading.Thread(target=mgr2._enable_killswitch_async, args=(12, "9.9.9.9", 443))
-        worker2.start()
-        assert entered2.wait(3.0)
-        mgr2.state = DISCONNECTED
-        mgr2._generation = 13
-        release2.set()
-        worker2.join(3.0)
-        assert not worker2.is_alive() and disabled2 == [True]
-    finally:
-        release2.set()
-        mgr2.probe_timer.stop()
-        mgr2.ping_timer.stop()
+    guard = Mock(is_active=True)
+    monkeypatch.setattr('utils.killswitch.KillSwitchManager.get_instance', lambda: guard)
+    manager = ConnectionManager({'kill_switch_enabled': True, 'tun_mode': True})
+    old_generation = manager._generation
+    manager._rotate_cancel_token()
+    manager._disconnect_generation(old_generation, False, None, None)
+    guard.disable.assert_not_called()
+    assert guard.is_active

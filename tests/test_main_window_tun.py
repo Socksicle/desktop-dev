@@ -292,12 +292,12 @@ def test_quit_app_hides_ui_immediately_and_cleans_up_off_thread(main_win, qapp, 
     events = []
     release_disconnect = threading.Event()
 
-    def fake_disconnect():
+    def fake_disconnect(*, preserve_kill_switch=False):
         events.append(("disconnect_thread", threading.current_thread() is not threading.main_thread()))
+        events.append(("preserve_kill_switch", preserve_kill_switch))
         release_disconnect.wait(timeout=2.0)
 
     monkeypatch.setattr(win.connection_manager, "disconnect", fake_disconnect)
-    monkeypatch.setattr("utils.killswitch.KillSwitchManager.cleanup", lambda self: None)
     monkeypatch.setattr(win.tray_manager, "hide", lambda: events.append(("tray_hide", True)))
     quit_calls = []
     monkeypatch.setattr(QApplication, "quit", lambda: quit_calls.append(True))
@@ -320,4 +320,5 @@ def test_quit_app_hides_ui_immediately_and_cleans_up_off_thread(main_win, qapp, 
         QTest.qWait(20)
 
     assert ("disconnect_thread", True) in events
+    assert ("preserve_kill_switch", True) in events
     assert len(quit_calls) == 1

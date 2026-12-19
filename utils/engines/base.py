@@ -362,6 +362,7 @@ class ProxyEngine(QObject):
                 write_pid_marker(self._marker_name, self.process.pid,
                                  str(binary))
                 self._bind_error_reported = False
+                proc = self.process
                 log.info("Started %s: %s", self.process_name(), binary)
             except (OSError, ValueError, subprocess.SubprocessError) as e:
                 for h in (holder, lan_holder):
@@ -378,11 +379,9 @@ class ProxyEngine(QObject):
                 self._cleanup_config()
                 return False
 
-        threading.Thread(target=self._drain, args=(self.process.stdout, False),
-                         daemon=True).start()
-        threading.Thread(target=self._drain, args=(self.process.stderr, True),
-                         daemon=True).start()
-        threading.Thread(target=self._monitor, daemon=True).start()
+        threading.Thread(target=self._drain, args=(proc, False), daemon=True).start()
+        threading.Thread(target=self._drain, args=(proc, True), daemon=True).start()
+        threading.Thread(target=self._monitor, args=(proc,), daemon=True).start()
         return True
 
     def is_running(self):
@@ -395,31 +394,26 @@ class ProxyEngine(QObject):
             self.is_connected = True
         self.connectionStateChanged.emit(True)
 
-    def _monitor(self):
+    def _monitor(self, proc):
+        code = proc.wait()
         with self._lock:
-            proc = self.process
-        code = proc.wait() if proc else None
-        owned = False
-        was_connected = False
-        with self._lock:
-            if self.process is proc and proc is not None:
-                owned = True
-                self.process = None
-                self.last_exit_code = code
-                was_connected = self.is_connected
-                self.is_connected = False
-        if owned:
-            with self._lock:
-                if self._death_guard:
-                    stop_linux_death_guard(self._death_guard)
-                    self._death_guard = None
-            self.connectionStateChanged.emit(False)
-            if was_connected:
-                log.warning("%s exited unexpectedly (code=%s)",
-                            self.process_name(), code)
-                self.statusChanged.emit(tr("conn.lost"), True)
+            if self.process is not proc:
+                return
+            self.process = None
+            self.last_exit_code = code
+            was_connected = self.is_connected
+            self.is_connected = False
+            if self._death_guard:
+                stop_linux_death_guard(self._death_guard)
+                self._death_guard = None
+        self.connectionStateChanged.emit(False)
+        # ConnectionManager owns user-visible exit status and retry; a second
+        # status signal can arrive after a replacement engine has started.
+        if was_connected:
+            log.warning("%s exited unexpectedly (code=%s)", self.process_name(), code)
 
-    def _drain(self, stream, is_err):
+    def _drain(self, proc, is_err):
+        stream = proc.stderr if is_err else proc.stdout
         try:
             for line in iter(stream.readline, ""):
                 line = line.strip()
@@ -427,17 +421,18 @@ class ProxyEngine(QObject):
                     continue
                 low = line.lower()
                 is_actual_error = any(w in low for w in ("fatal", "panic", "error"))
-                # Only check for startup bind errors before the proxy is confirmed connected
-                hint = self._bind_error_hint(line) if (is_err and not self.is_connected) else None
-                if hint is None:
-                    hint = self._extra_error_hint(line) if (is_err and not self.is_connected) else None
+                hint = None
+                with self._lock:
+                    if self.process is not proc:
+                        return
+                    if is_err and not self.is_connected:
+                        hint = self._bind_error_hint(line) or self._extra_error_hint(line)
+                    if hint and not self._bind_error_reported:
+                        self._bind_error_reported = True
+                        self.statusChanged.emit(tr("engine.failed_hint").format(hint=hint), True)
                 if hint:
                     log.warning("[%s-log] %s", self.process_name(), hint)
                     self.logUpdated.emit(tr("engine.log_hint").format(hint=hint))
-                    if not self._bind_error_reported:
-                        self._bind_error_reported = True
-                        self.statusChanged.emit(
-                            tr("engine.failed_hint").format(hint=hint), True)
                 elif is_err and is_actual_error:
                     log.warning("[%s-log] %s", self.process_name(), line)
                     self.logUpdated.emit(line)

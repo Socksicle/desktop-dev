@@ -18,3 +18,13 @@ The maintainers will review reports and coordinate a fix and disclosure where fe
 ## Local data considerations
 
 Socksicle stores configuration and subscription data on the local machine. Some credential fields are encrypted using AES-GCM, but the key is bundled with the application, so this is not protection against a person who can access the application files or the same user account. Profile exports may contain credentials in plaintext. Treat config files, exports, logs, and subscription URLs as sensitive, and redact them before sharing diagnostic information.
+
+## TUN Kill Switch
+
+The switch in **Settings → Experiments** is off by default. It takes effect on the next protected connection, not when you click the setting. Linux needs root and nftables; Windows needs administrator rights and the packaged WFP helper. A failed installation stops the connection. Do not assume that other applications are protected if Socksicle reports a firewall error.
+
+Socksicle authorizes the first physical proxy hop only. For a hostname it temporarily permits authenticated HTTPS DNS to Cloudflare at `1.1.1.1:443` to resolve that name; it then removes the bootstrap permission and pins one returned address. There is no system DNS fallback. Use an explicit IP for a private or IPv6-only bootstrap network. Direct split rules, LAN sharing and Xray bridge profiles are incompatible; ordinary LAN/torrent bypasses are suppressed for the guarded session.
+
+Engine failures, retry exhaustion and app exit leave the OS guard in place. To release it intentionally, disconnect or use the recovery control in **Settings → Experiments** as administrator. A new session never automatically deletes old firewall rules or restores global firewall policies. If an old-version policy is reported, have an administrator review its original state rather than resetting the system firewall.
+
+This guard covers ordinary routed host IPv4/IPv6 traffic, not privileged programs capable of changing the firewall, raw link-layer traffic, independent network namespaces/virtual switches, or boot-time protection. Blocking forwarding can interrupt container or hotspot networking. [Windows packaging and verification](packaging/windows/KillSwitch.md) describes the additional release checks for that platform.

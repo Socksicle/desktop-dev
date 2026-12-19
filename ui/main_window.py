@@ -66,12 +66,13 @@ log = logging.getLogger("main_window")
 class _ToggleJob(QRunnable):
     """Run one ConnectionManager.toggle() off the GUI thread."""
 
-    def __init__(self, manager, server, connect, *, entry_server=None):
+    def __init__(self, manager, server, connect, *, entry_server=None, finished=None):
         super().__init__()
         self._manager = manager
         self._server = server
         self._connect = connect
         self._entry_server = entry_server
+        self._finished = finished
 
     def run(self):
         try:
@@ -81,6 +82,9 @@ class _ToggleJob(QRunnable):
                 self._manager.toggle(self._server, self._connect, entry_server=self._entry_server)
         except Exception:
             log.exception("Toggle job failed")
+        finally:
+            if self._finished is not None:
+                self._finished.emit()
 
 
 @dataclass
@@ -111,7 +115,7 @@ class _PauseJob(QRunnable):
 
 
 class _ShutdownJob(QRunnable):
-    """Disconnect active tunnel and clean up killswitch off the GUI thread."""
+    """Stop the tunnel without releasing persistent Kill Switch protection."""
 
     def __init__(self, window):
         super().__init__()
@@ -119,26 +123,26 @@ class _ShutdownJob(QRunnable):
 
     def run(self):
         try:
-            self._window.connection_manager.disconnect()
+            self._window.connection_manager.disconnect(preserve_kill_switch=True)
         except Exception as e:
             log.debug("Connection disconnect error on quit: %s", e)
-        try:
-            from utils.killswitch import KillSwitchManager
-            KillSwitchManager.get_instance().cleanup()
-        except (ImportError, AttributeError, OSError, RuntimeError) as e:
-            log.debug("Kill switch cleanup skipped on quit: %s", e)
         self._window._shutdownFinished.emit()
 
 
 class RoundedWindow(QWidget):
 
     _shutdownFinished = Signal()
+    _connectJobFinished = Signal()
+    _wakeDisconnectFinished = Signal(object, bool)
     _pauseFinished = Signal(object, bool, bool)
     _themePaletteReady = Signal(int, object)
 
     def __init__(self):
         super().__init__()
         self._quitting = False
+        self._kill_switch_pending = False
+        self._connect_jobs_pending = 0
+        self._connectJobFinished.connect(self._on_connect_job_finished, Qt.QueuedConnection)
         self._shutdownFinished.connect(self._on_shutdown_finished, Qt.QueuedConnection)
         self.server_manager = ServerManager()
         self.manual_servers = self.server_manager.manual_servers
@@ -193,6 +197,8 @@ class RoundedWindow(QWidget):
         self._pauseFinished.connect(self._on_pause_job_finished, Qt.QueuedConnection)
         self._wake_reconnect_key = None
         self._wake_entry_key = None
+        self._wake_disconnect_cancel = None
+        self._wakeDisconnectFinished.connect(self._on_wake_disconnect_finished, Qt.QueuedConnection)
         self._wake_reconnect_timer = QTimer(self)
         self._wake_reconnect_timer.setSingleShot(True)
         self._wake_reconnect_timer.timeout.connect(self._reconnect_after_wake)
@@ -211,6 +217,7 @@ class RoundedWindow(QWidget):
         self.connection_manager.logUpdated.connect(self.add_log)
         self.connection_manager.geoInfoReady.connect(self._on_geo_info_ready)
         self.connection_manager.killSwitchFailed.connect(self._on_killswitch_failed)
+        self.connection_manager.killSwitchDisabled.connect(self._on_kill_switch_disabled)
         self.subscription_manager.updated.connect(self._on_sub_updated)
         self.subscription_manager.updateFailed.connect(self._on_sub_update_failed)
 
@@ -297,6 +304,11 @@ class RoundedWindow(QWidget):
         self.screen_settings = SettingsScreen(self.settings, self.theme)
         self.screen_settings.themeChanged.connect(self._on_settings_theme_changed)
         self.screen_settings.settingChanged.connect(self._on_setting_value_changed)
+        self.screen_settings.killSwitchRequested.connect(self._on_kill_switch_requested)
+        self.screen_settings.killSwitchRecoveryRequested.connect(self._recover_kill_switch)
+        from utils.killswitch import KillSwitchManager
+        if getattr(KillSwitchManager.get_instance(), "legacy_warning", ""):
+            self.screen_settings.show_legacy_kill_switch_warning()
         self.screen_settings.showLogsRequested.connect(self.show_log_dialog)
         self.screen_stack.addWidget(self.screen_settings)
 
@@ -520,7 +532,10 @@ class RoundedWindow(QWidget):
             self._theme_transition.play(previous)
 
     def _on_setting_value_changed(self, key: str, val):
-        if key in ("engine", "tun_mode"):
+        if key == "tun_mode":
+            self._on_tun_toggled(bool(val))
+            return
+        if key == "engine":
             self._cancel_pause()
             self._cancel_wake_reconnect()
         self.settings[key] = val
@@ -546,11 +561,6 @@ class RoundedWindow(QWidget):
         elif key == "engine":
             if not self.settings.get("tun_mode", False):
                 self.connection_manager.switch_engine(get_current_engine(self.settings))
-        elif key == "tun_mode":
-            self._apply_tun_mode(val)
-            self.header_bar.set_tun_mode(val, animate=True)
-            if hasattr(self, "tray_manager") and self.tray_manager:
-                self.tray_manager.set_tun_mode(val)
 
         self.connection_manager.apply_settings(self.settings)
 
@@ -564,6 +574,13 @@ class RoundedWindow(QWidget):
         self.connection_manager.switch_engine(engine)
 
     def _on_tun_toggled(self, on: bool):
+        if not on and self.settings.get("kill_switch_enabled") is True:
+            self.settings["tun_mode"] = True
+            self.header_bar.set_tun_mode(True, animate=True)
+            self.screen_settings.set_tun_mode(True)
+            self.tray_manager.set_tun_mode(True)
+            MessageBox.warning(self, tr("killswitch.title"), tr("killswitch.tun_disable_first"))
+            return
         self._cancel_pause()
         self._cancel_wake_reconnect()
         self.settings["tun_mode"] = bool(on)
@@ -613,15 +630,71 @@ class RoundedWindow(QWidget):
                 mode=mode,
             )
 
+    @Slot(bool)
+    def _on_kill_switch_requested(self, enabled: bool):
+        self.screen_settings.sync_kill_switch()
+        if self._kill_switch_pending:
+            return
+        if enabled:
+            if not self.settings.get("tun_mode"):
+                MessageBox.warning(self, tr("killswitch.title"), tr("killswitch.reason_tun"))
+                return
+            manager = self.connection_manager
+            if (self._connect_jobs_pending or manager.is_connected or manager.is_connecting
+                    or manager.is_reconnecting
+                    or self._wake_reconnect_timer.isActive()):
+                MessageBox.warning(self, tr("killswitch.title"), tr("killswitch.disconnect_first"))
+                return
+            self._cancel_pause()
+            self._cancel_wake_reconnect()
+            self._on_setting_value_changed("kill_switch_enabled", True)
+            self.screen_settings.sync_kill_switch()
+            return
+        self._request_kill_switch_disable()
+
+    @Slot()
+    def _on_connect_job_finished(self):
+        self._connect_jobs_pending -= 1
+
+    @Slot()
+    def _recover_kill_switch(self):
+        if self._kill_switch_pending:
+            return
+        manager = self.connection_manager
+        if self._connect_jobs_pending or manager.is_connected or manager.is_connecting or manager.is_reconnecting:
+            MessageBox.warning(self, tr("killswitch.title"), tr("killswitch.recovery_disconnect_first"))
+            return
+        answer = MessageBox.question(
+            self, tr("killswitch.title"), tr("killswitch.recovery_confirm"),
+            MessageBox.Yes | MessageBox.No, MessageBox.No,
+        )
+        if answer == MessageBox.Yes:
+            self._request_kill_switch_disable()
+
+    def _request_kill_switch_disable(self):
+        self._cancel_pause()
+        self._cancel_wake_reconnect()
+        self._kill_switch_pending = True
+        self.screen_settings.sync_kill_switch(pending=True)
+        self.connection_manager.disable_kill_switch_async()
+
+    @Slot(bool)
+    def _on_kill_switch_disabled(self, ok: bool):
+        self._kill_switch_pending = False
+        if ok:
+            self.settings["kill_switch_enabled"] = False
+            self.server_manager.save_settings()
+        self.screen_settings.sync_kill_switch(pending=False)
+        self._sync_pause_tray()
+
     @Slot(str)
     def _on_killswitch_failed(self, reason: str):
-        """Stop the session when the requested Kill Switch cannot be enabled."""
         self._cancel_pause()
         message = tr("killswitch.failed").format(reason=reason)
         log.warning("Kill Switch failed: %s", reason)
-        if self.connection_manager.is_connected:
-            self.connection_manager.disconnect()
-            self.screen_main.set_status(tr("status.error"), False, is_error=True)
+        from utils.killswitch import KillSwitchManager
+        if getattr(KillSwitchManager.get_instance(), "legacy_warning", ""):
+            self.screen_settings.show_legacy_kill_switch_warning()
         self.notification_manager.notify_killswitch_failed(reason)
         MessageBox.warning(self, tr("killswitch.title"), message)
 
@@ -841,7 +914,7 @@ class RoundedWindow(QWidget):
                 self.toggle_connection(True, target_identity=exit_key, entry_identity=entry_key)
 
     def toggle_connection(self, connect=None, *, target_identity=None, pause_request=None, entry_identity=None):
-        if getattr(self, "_quitting", False):
+        if getattr(self, "_quitting", False) or self._kill_switch_pending:
             return False
         busy = self.connection_manager.is_connected or self.connection_manager.is_connecting
         if connect is None:
@@ -875,6 +948,10 @@ class RoundedWindow(QWidget):
                     is_admin, elevate_restart, is_windows, is_linux,
                     grant_tun_capabilities
                 )
+                protected = self.settings.get("kill_switch_enabled") is True
+                if is_linux() and protected and not is_admin():
+                    self._on_killswitch_failed(tr("killswitch.reason_admin"))
+                    return False
                 if is_windows() and not is_admin():
                     reply = MessageBox.question(
                         self, tr("dlg.admin_title"), tr("dlg.admin_text"),
@@ -883,7 +960,7 @@ class RoundedWindow(QWidget):
                     if reply == MessageBox.Yes:
                         elevate_restart()
                     return
-                if is_linux():
+                if is_linux() and not protected:
                     # grant_tun_capabilities is a silent no-op when privileges
                     # are already in place; prompts once through Polkit otherwise.
                     engine = self.connection_manager.engine
@@ -950,7 +1027,9 @@ class RoundedWindow(QWidget):
                     job = _PauseJob(pause_request, self.connection_manager.resume_paused_connection,
                                     self._pauseFinished, resume=True)
                 else:
-                    job = _ToggleJob(self.connection_manager, server, True, entry_server=entry_server)
+                    self._connect_jobs_pending += 1
+                    job = _ToggleJob(self.connection_manager, server, True, entry_server=entry_server,
+                                     finished=self._connectJobFinished)
                 QThreadPool.globalInstance().start(job)
                 return True
             else:
@@ -1119,6 +1198,9 @@ class RoundedWindow(QWidget):
             self._sync_pause_tray()
 
     def _cancel_wake_reconnect(self):
+        if self._wake_disconnect_cancel is not None:
+            self._wake_disconnect_cancel.set()
+            self._wake_disconnect_cancel = None
         self._wake_reconnect_key = None
         self._wake_entry_key = None
         self._wake_reconnect_timer.stop()
@@ -1127,7 +1209,8 @@ class RoundedWindow(QWidget):
         if self._pause is not None:
             self._check_pause_deadline()
             return
-        if self._quitting or not self.connection_manager.is_connected:
+        if (self._quitting or self._wake_disconnect_cancel is not None
+                or not self.connection_manager.is_connected):
             return
         active = self.connection_manager.current_server
         entry = self.connection_manager.multihop_entry
@@ -1138,10 +1221,28 @@ class RoundedWindow(QWidget):
         if entry is not None and self._pause_target(server_identity(entry), candidates) is None:
             return
         log.info("System resumed or network restored, reconnecting proxy...")
-        self.connection_manager.disconnect()
-        self.screen_main.set_status(tr("status.disconnected"), False)
         self._wake_reconnect_key = key
         self._wake_entry_key = server_identity(entry) if entry is not None else None
+        if self.connection_manager.kill_switch_enabled:
+            cancel_event = Event()
+            self._wake_disconnect_cancel = cancel_event
+            self.connection_manager.disconnect_async(
+                preserve_kill_switch=True, cancel_event=cancel_event, finished=self._wakeDisconnectFinished,
+            )
+            return
+        self.connection_manager.disconnect(preserve_kill_switch=True)
+        self.screen_main.set_status(tr("status.disconnected"), False)
+        self._wake_reconnect_timer.start(1500)
+
+    @Slot(object, bool)
+    def _on_wake_disconnect_finished(self, cancel_event, ok: bool):
+        if cancel_event is not self._wake_disconnect_cancel:
+            return
+        self._wake_disconnect_cancel = None
+        if not ok:
+            self._cancel_wake_reconnect()
+            return
+        self.screen_main.set_status(tr("status.disconnected"), False)
         self._wake_reconnect_timer.start(1500)
 
     def _reconnect_after_wake(self):

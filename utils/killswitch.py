@@ -1,94 +1,31 @@
-"""Kill Switch implementation for Socksicle.
-
-Provides OS firewall-level traffic blocking (Windows firewall policy /
-Linux nftables) to prevent real IP leaks if the VPN proxy tunnel drops
-unexpectedly.
-"""
-import atexit
-import ipaddress
-import json
-import logging
+"""Persistent, explicitly released protection for the physical proxy hop."""
+import ctypes
 import os
-import socket
-import subprocess
+from pathlib import Path
+import sys
 import threading
+from typing import BinaryIO
+
+from . import platform_utils
 from .i18n import tr
-from .linux_tun import TUN_INTERFACE_NAME
-from .platform_utils import is_windows, is_linux, is_admin, elevate_restart
+from .killswitch_dns import endpoint_literal, resolve_endpoint
 
-log = logging.getLogger("killswitch")
-
-# Firewall rule names for Windows. BlockOut is only deleted here: older
-# versions created it as an explicit rule, and explicit block rules override
-# allow rules on Windows, so the current implementation switches the profile
-# default outbound action instead.
-_WIN_RULE_PREFIX = "Socksicle_KS_"
-_WIN_RULES = [
-    f"{_WIN_RULE_PREFIX}BlockOut",
-    f"{_WIN_RULE_PREFIX}AllowLoopback",
-    f"{_WIN_RULE_PREFIX}AllowLAN",
-    f"{_WIN_RULE_PREFIX}AllowServer",
-    f"{_WIN_RULE_PREFIX}AllowApp",
-]
-
-_WIN_PROFILES = ("Domain", "Private", "Public")
-_WIN_ACTIONS = ("Allow", "Block", "NotConfigured")
-
-_LAN_RANGES_V4 = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16"]
-_LAN_RANGES_V6 = ["fe80::/10", "fc00::/7"]
-
-_LINUX_TABLE = "socksicle_ks"
-_LINUX_CHAIN = "output"
-
-_STATE_FILE = "killswitch_state.json"
-
-_PS_CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+Endpoint = tuple[str, int, str]
 
 
-def _resolve_ips(host: str) -> list[str]:
-    """Resolve a host to every address the proxy may connect to.
-
-    Returning all answers matters for CDN-hosted endpoints: allowing only
-    the first address would block the engine whenever it dials another one.
-    """
-    if not host:
-        return []
-    try:
-        ipaddress.ip_address(host)
-    except ValueError:
-        pass
-    else:
-        return [host]
-    try:
-        infos = socket.getaddrinfo(host, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
-    except (OSError, UnicodeError) as e:
-        log.warning("Cannot resolve kill switch target %r: %s", host, e)
-        return []
-    addresses: list[str] = []
-    for info in infos:
-        text = info[4][0]
-        try:
-            address = ipaddress.ip_address(text)
-        except ValueError:
-            continue
-        text = str(address)
-        if text not in addresses:
-            addresses.append(text)
-    return addresses
-
-
-def _resolve_ip(host: str) -> str | None:
-    """Resolve a domain host to an IPv4/IPv6 address string."""
-    addresses = _resolve_ips(host)
-    return addresses[0] if addresses else None
+def _runtime_directory() -> Path:
+    if sys.platform == "win32":
+        # CSIDL_COMMON_APPDATA is shared by the elevated and unelevated app.
+        buf = ctypes.create_unicode_buffer(32768)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, 0x23, None, 0, buf) or not buf.value:
+            raise OSError("Cannot locate the system-wide Kill Switch state")
+        return Path(buf.value)
+    return Path("/run")
 
 
 class KillSwitchManager:
-    """Manages OS firewall rules for Kill Switch protection."""
-
-    _instance = None
+    _instance: "KillSwitchManager | None" = None
     _instance_lock = threading.Lock()
-    _lock = threading.RLock()
 
     @classmethod
     def get_instance(cls) -> "KillSwitchManager":
@@ -97,403 +34,162 @@ class KillSwitchManager:
                 cls._instance = cls()
             return cls._instance
 
-    def __init__(self):
+    def __init__(self, *, runtime_dir: Path | None = None):
+        self._runtime_dir = runtime_dir
+        self._lock = threading.RLock()
+        self._lease: BinaryIO | None = None
         self._active = False
-        self._engine_allowed = False
-        self.last_error = ""
-        self._registered_atexit = True
-        atexit.register(self.cleanup)
+        self._verified = False
+        self._read_only = False
+        self._endpoint: Endpoint | None = None
+        self._engine_path: str | None = None
+        self.legacy_warning = ""
 
     @property
     def is_active(self) -> bool:
+        """Includes retained/uncertain state: never treat it as permission to dial unprotected."""
         return self._active
 
-    # ---- public lifecycle -------------------------------------------------
+    def _file(self, suffix: str) -> Path:
+        return (self._runtime_dir or _runtime_directory()) / ("socksicle-killswitch-v2." + suffix)
 
-    def clean_stale_rules(self, elevate: bool = True) -> bool:
-        """Restore the firewall policy and remove leftover rules.
-
-        Returns False when the previous policy could not be restored; in that
-        case the allow rules are intentionally left in place so the machine is
-        not left without any path back to its proxy engine.
-        """
-        if is_windows():
-            if not is_admin():
-                if self._state_path().exists():
-                    if elevate and elevate_restart():
-                        return True
-                    self.last_error = tr("killswitch.reason_admin")
-                    log.warning(
-                        "A previous Kill Switch session left the firewall policy "
-                        "blocked; start Socksicle as Administrator to restore it")
-                    return False
-                return True
-            log.info("Checking and cleaning stale Socksicle Kill Switch rules...")
-            if not self._restore_windows_policy():
-                return False
-            self._delete_windows_rules()
-            self._engine_allowed = False
-            return True
-        if is_linux():
-            if not is_admin():
-                # nftables requires root even to list the table, so a stale
-                # drop policy cannot be detected or removed from here.
-                log.debug(
-                    "Cannot verify or remove a previous Kill Switch table "
-                    "without root; if network access is blocked, start "
-                    "Socksicle as root to clean it")
-                return False
-            self._delete_linux_table()
-            self._engine_allowed = False
-            return True
-        return True
-
-    def enable(self, server_host: str, server_port: int | None = None,
-               engine_path: str | None = None) -> bool:
-        """Enable Kill Switch protection for the given server and engine.
-
-        Every allow rule (and, on Windows, the profile policy change) is
-        verified before the machine is cut off, and a partial setup is rolled
-        back. The method never leaves the machine unable to reach its proxy.
-        """
-        with self._lock:
-            if not is_admin():
-                self.last_error = tr("killswitch.reason_admin")
-                log.warning("Cannot enable Kill Switch: %s", self.last_error)
-                return False
-
-            # The engine executable is allowed as a whole, so switching the
-            # server does not require touching the firewall again.
-            if self._active and self._engine_allowed:
-                log.info("Kill Switch already covers the engine; rules unchanged")
-                return True
-
-            self._active = False
-            self.last_error = ""
-            self._engine_allowed = False
-            server_ips = _resolve_ips(server_host)
-            if not server_ips:
-                self.last_error = tr("killswitch.reason_resolve").format(host=server_host)
-                log.warning("Cannot enable Kill Switch: %s", self.last_error)
-                return False
-
-            if not self.clean_stale_rules():
-                self.last_error = tr("killswitch.reason_restore")
-                log.error("Cannot enable Kill Switch: previous firewall policy was not restored")
-                return False
-
-            if is_windows():
-                error = self._enable_windows(server_ips, engine_path)
-            elif is_linux():
-                error = self._enable_linux(server_ips)
-            else:
-                error = tr("killswitch.reason_platform")
-
-            if error:
-                self.clean_stale_rules()
-                self.last_error = error
-                log.warning("Kill Switch not enabled: %s", error)
-                return False
-
+    def discover(self, *, read_only: bool = False) -> None:
+        """Only read recovery hints; a second GUI or --debug must not release a live guard."""
+        self._read_only = read_only
+        try:
+            self._active = self._file("active").exists()
+        except OSError:
             self._active = True
-            log.info("Kill Switch ENABLED (Target server: %s, port: %s)",
-                     ", ".join(server_ips), server_port)
-            return True
+        if platform_utils.is_windows() and (platform_utils.get_config_dir() / "killswitch_state.json").exists():
+            self.legacy_warning = tr("killswitch.reason_legacy")
 
-    def disable(self) -> bool:
-        """Disable Kill Switch protection and restore the firewall policy.
-
-        On Windows the previous outbound policy is restored before the allow
-        rules are deleted, so a failed restore cannot lock the machine out.
-        """
+    def recover(self) -> None:
+        """Drop stale endpoint/TUN allowances without ever removing an existing guard."""
         with self._lock:
-            if is_windows():
-                if not self._restore_windows_policy():
-                    self.last_error = tr("killswitch.reason_restore")
-                    log.error("Kill Switch stays active: %s", self.last_error)
-                    return False
-                self._delete_windows_rules()
-            elif is_linux():
-                self._delete_linux_table()
-            self._active = False
-            self._engine_allowed = False
-            self.last_error = ""
-            log.info("Kill Switch DISABLED")
-            return True
+            if not self._active or self._read_only or self._lease is not None or not platform_utils.is_admin():
+                return
+            # Recheck under the same lock as explicit release: a queued recovery
+            # must not re-arm after the user has asked to disconnect.
+            if self._file("active").exists():
+                self.arm()
 
-    def cleanup(self) -> None:
-        """Teardown handler on application shutdown."""
-        with self._lock:
-            if self._active or is_admin():
-                if self.clean_stale_rules(elevate=False):
-                    self._active = False
-
-    # ---- Windows ----------------------------------------------------------
-
-    def _state_path(self):
-        from .platform_utils import get_config_dir
-        return get_config_dir() / _STATE_FILE
-
-    def _read_state(self) -> dict[str, str] | None:
-        path = self._state_path()
+    def _acquire(self) -> None:
+        if self._read_only:
+            raise RuntimeError("Kill Switch changes require a normal, single-instance launch")
+        if not platform_utils.is_admin():
+            raise PermissionError(tr("killswitch.reason_admin"))
+        if self._lease is not None:
+            return
+        if not (platform_utils.is_linux() or platform_utils.is_windows()):
+            raise OSError(tr("killswitch.reason_platform"))
+        path = self._file("lock")
+        fd = os.open(path, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        lease = os.fdopen(fd, "r+b", buffering=0)
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
-        if not isinstance(data, dict):
-            return None
-        profiles = data.get("profiles")
-        if not isinstance(profiles, dict):
-            return None
-        result = {}
-        for name in _WIN_PROFILES:
-            action = profiles.get(name)
-            if action not in _WIN_ACTIONS:
-                return None
-            result[name] = action
-        return result
+            if sys.platform == "win32":
+                import msvcrt
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            lease.close()
+            raise OSError("Another Socksicle instance owns the Kill Switch") from exc
+        self._lease = lease
 
-    def _write_state(self, profiles: dict[str, str]) -> bool:
-        path = self._state_path()
-        try:
-            tmp = path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"profiles": profiles}), encoding="utf-8")
-            os.replace(tmp, path)
-            return True
-        except OSError as e:
-            log.error("Cannot persist kill switch firewall state: %s", e)
-            return False
-
-    def _remove_state(self) -> None:
-        try:
-            self._state_path().unlink(missing_ok=True)
-        except OSError as e:
-            log.debug("Cannot remove kill switch firewall state: %s", e)
-
-    def _run_powershell(self, script: str) -> subprocess.CompletedProcess:
-        try:
-            return subprocess.run(
-                [
-                    "powershell", "-NoProfile", "-NonInteractive",
-                    "-ExecutionPolicy", "Bypass", "-Command", script,
-                ],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                creationflags=_PS_CREATE_NO_WINDOW,
-                timeout=20,
-                check=False,
-            )
-        except (OSError, subprocess.SubprocessError) as e:
-            log.error("PowerShell firewall command failed: %s", e)
-            return subprocess.CompletedProcess(["powershell"], 1, "", str(e))
-
-    def _read_windows_policy(self) -> dict[str, str] | None:
-        script = (
-            "Get-NetFirewallProfile | ForEach-Object "
-            '{ "$($_.Name)=$($_.DefaultOutboundAction)" }'
-        )
-        res = self._run_powershell(script)
-        if res.returncode != 0:
-            log.error("Cannot read firewall profiles: %s",
-                      (res.stderr or res.stdout or "").strip())
-            return None
-        profiles: dict[str, str] = {}
-        for line in (res.stdout or "").splitlines():
-            name, sep, action = line.strip().partition("=")
-            if not sep or name not in _WIN_PROFILES:
-                continue
-            action = action.strip()
-            if action not in _WIN_ACTIONS:
-                log.error("Unexpected firewall action %r for profile %s", action, name)
-                return None
-            profiles[name] = action
-        if set(profiles) != set(_WIN_PROFILES):
-            log.error("Firewall profile list is incomplete: %s", profiles)
-            return None
-        return profiles
-
-    def _set_windows_policy(self, profiles: dict[str, str]) -> bool:
-        statements = ["$ErrorActionPreference='Stop'"]
-        for name in _WIN_PROFILES:
-            action = profiles.get(name)
-            if action not in _WIN_ACTIONS:
-                return False
-            statements.append(
-                f"Set-NetFirewallProfile -Profile {name} "
-                f"-DefaultOutboundAction {action}")
-        res = self._run_powershell("; ".join(statements))
-        if res.returncode != 0:
-            log.error("Cannot set firewall outbound policy: %s",
-                      (res.stderr or res.stdout or "").strip())
-            return False
-        return True
-
-    def _windows_firewall_enabled(self) -> bool:
-        res = self._run_powershell(
-            "@(Get-NetFirewallProfile | Where-Object { -not $_.Enabled }).Count")
-        if res.returncode != 0:
-            return False
-        return (res.stdout or "").strip() == "0"
-
-    def _restore_windows_policy(self) -> bool:
-        path = self._state_path()
-        if not path.exists():
-            return True
-        previous = self._read_state()
-        if previous is None:
-            log.error("Kill switch firewall state is corrupt; policy not restored")
-            return False
-        if not self._set_windows_policy(previous):
-            return False
-        self._remove_state()
-        return True
-
-    def _add_win_rule(self, suffix: str, extra: list[str]) -> bool:
-        res = self._run_netsh([
-            "advfirewall", "firewall", "add", "rule",
-            f"name={_WIN_RULE_PREFIX}{suffix}",
-            "dir=out",
-            "action=allow",
-            "profile=any",
-            *extra,
-        ])
-        if res.returncode != 0:
-            detail = (res.stderr or res.stdout or "").strip()
-            log.error("Failed to add kill switch rule %s: %s", suffix, detail)
-            return False
-        return True
-
-    def _delete_windows_rules(self) -> None:
-        for rule in _WIN_RULES:
-            self._run_netsh(["advfirewall", "firewall", "delete", "rule", f"name={rule}"])
-
-    def _enable_windows(self, server_ips: list[str], engine_path: str | None) -> str:
-        """Set up a fail-closed Windows firewall policy with allow rules.
-
-        An explicit "block all outbound" rule would override the allow rules
-        (Windows gives block rules precedence), so the profile default action
-        is switched to Block instead. The previous actions are persisted and
-        restored on disconnect or on the next start after a crash.
-        """
-        previous = self._read_windows_policy()
-        if previous is None:
-            return tr("killswitch.reason_policy")
-        if not self._windows_firewall_enabled():
-            return tr("killswitch.reason_firewall")
-        if not self._write_state(previous):
-            return tr("killswitch.reason_state")
-
-        # Allow rules are added while outbound traffic is still permitted;
-        # switching the default action first would cut the running proxy
-        # before its own exception exists.
-        lan_ips = ",".join(_LAN_RANGES_V4 + _LAN_RANGES_V6)
-        rules = [
-            ("AllowLoopback", ["remoteip=127.0.0.1,::1"]),
-            ("AllowLAN", [f"remoteip={lan_ips}"]),
-        ]
-        if engine_path and os.path.exists(engine_path):
-            rules.append(("AllowApp", [f"program={engine_path}"]))
-            self._engine_allowed = True
+    def _apply(self, endpoint: Endpoint | None, *, bootstrap: bool = False, tunnel: bool = False) -> None:
+        if platform_utils.is_windows():
+            from . import killswitch_windows
+            killswitch_windows.apply(endpoint, engine_path=self._engine_path, bootstrap=bootstrap, tunnel=tunnel)
+        elif platform_utils.is_linux():
+            from . import killswitch_linux
+            killswitch_linux.apply(endpoint, bootstrap=bootstrap, tunnel=tunnel)
         else:
-            # Without a verified engine path only the endpoint is allowed;
-            # DNS resolution may then be limited to the LAN resolver.
-            rules.append(("AllowServer", [f"remoteip={','.join(server_ips)}"]))
+            raise OSError(tr("killswitch.reason_platform"))
 
-        for suffix, extra in rules:
-            if not self._add_win_rule(suffix, extra):
-                self._delete_windows_rules()
-                self._remove_state()
-                return tr("killswitch.reason_rule").format(
-                    name=f"{_WIN_RULE_PREFIX}{suffix}")
+    def _read_legacy_state(self) -> None:
+        if platform_utils.is_linux():
+            from . import killswitch_linux
+            legacy = killswitch_linux.legacy_present()
+        else:
+            legacy = (platform_utils.get_config_dir() / "killswitch_state.json").exists()
+        self.legacy_warning = tr("killswitch.reason_legacy") if legacy else ""
 
-        if not self._set_windows_policy({name: "Block" for name in _WIN_PROFILES}):
-            if self._restore_windows_policy():
-                self._delete_windows_rules()
-            return tr("killswitch.reason_policy")
+    def arm(self) -> None:
+        with self._lock:
+            self._acquire()
+            self._read_legacy_state()
+            if self.legacy_warning:
+                raise RuntimeError(self.legacy_warning)
+            # Write intent BEFORE the OS transaction; a crash between these two
+            # is recovered conservatively rather than reported as an unguarded session.
+            try:
+                self._file("active").open("xb").close()
+            except FileExistsError:
+                pass
+            self._active = True
+            self._endpoint = None
+            self._engine_path = None
+            self._verified = False
+            self._apply(None)
+            self._verified = True
 
-        current = self._read_windows_policy()
-        if current is None or any(action != "Block" for action in current.values()):
-            if self._restore_windows_policy():
-                self._delete_windows_rules()
-            return tr("killswitch.reason_policy")
-        return ""
+    def prepare(self, server, engine_path: str | os.PathLike | None) -> Endpoint:
+        from .engines.killswitch_config import endpoint_transport
 
-    # ---- Linux ------------------------------------------------------------
+        with self._lock:
+            if not self._active or not self._verified or self._lease is None:
+                raise RuntimeError("Kill Switch is not armed")
+            port, transport = server.port, endpoint_transport(server)
+            if type(port) is not int or not 1 <= port <= 65535:
+                raise ValueError("Invalid physical endpoint port")
+            if not isinstance(server.host, str) or not server.host or len(server.host) > 253:
+                raise ValueError("Invalid physical endpoint host")
+            self._engine_path = str(engine_path) if engine_path else None
+            self._endpoint = None
+            addr = endpoint_literal(server.host)
+            try:
+                if addr is None:
+                    self._apply(None, bootstrap=True)
+                    addr = resolve_endpoint(server.host)
+                ep = addr, port, transport
+                self._apply(ep)
+            except (OSError, ValueError, RuntimeError):
+                # Verification can fail after commit; retire the temporary
+                # resolver exception, never clear the firewall.
+                self._apply(None)
+                raise
+            self._endpoint = ep
+            return ep
 
-    def _run_netsh(self, args: list[str]) -> subprocess.CompletedProcess:
-        """Run netsh command hidden without opening console window."""
-        creationflags = 0
-        if is_windows():
-            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
-        try:
-            return subprocess.run(
-                ["netsh"] + args,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                creationflags=creationflags,
-                check=False
-            )
-        except (OSError, subprocess.SubprocessError) as e:
-            log.error("netsh failed: %s", e)
-            return subprocess.CompletedProcess(["netsh"] + args, 1, "", str(e))
+    def set_tunnel(self, available: bool) -> None:
+        with self._lock:
+            if not self._active or self._lease is None:
+                raise RuntimeError("Kill Switch is not armed")
+            if available and (not self._verified or self._endpoint is None):
+                raise RuntimeError("Missing protected proxy endpoint")
+            if not available:
+                self._endpoint = None
+            self._apply(self._endpoint, tunnel=available)
 
-    def _delete_linux_table(self) -> None:
-        try:
-            subprocess.run(
-                ["nft", "delete", "table", "inet", _LINUX_TABLE],
-                capture_output=True, check=False,
-            )
-        except (OSError, subprocess.SubprocessError) as e:
-            log.debug("Could not delete nftables table %s: %s", _LINUX_TABLE, e)
-
-    def _enable_linux(self, server_ips: list[str]) -> str:
-        """Set up an nftables output chain with fail-closed policy.
-
-        The whole rule set is applied as one nft transaction so a failure cannot
-        leave a half-configured drop policy behind.
-        """
-        ipv4 = [ip for ip in server_ips if ":" not in ip]
-        ipv6 = [ip for ip in server_ips if ":" in ip]
-        lines = [
-            f"add table inet {_LINUX_TABLE}",
-            (f"add chain inet {_LINUX_TABLE} {_LINUX_CHAIN} "
-             "{ type filter hook output priority 0; policy drop; }"),
-            f'add rule inet {_LINUX_TABLE} {_LINUX_CHAIN} oifname "lo" accept',
-            (f"add rule inet {_LINUX_TABLE} {_LINUX_CHAIN} "
-             f'oifname "{TUN_INTERFACE_NAME}" accept'),
-            (f"add rule inet {_LINUX_TABLE} {_LINUX_CHAIN} "
-             f"ip daddr {{ {', '.join(_LAN_RANGES_V4)} }} accept"),
-            (f"add rule inet {_LINUX_TABLE} {_LINUX_CHAIN} "
-             f"ip6 daddr {{ {', '.join(_LAN_RANGES_V6)} }} accept"),
-        ]
-        if ipv4:
-            lines.append(
-                f"add rule inet {_LINUX_TABLE} {_LINUX_CHAIN} "
-                f"ip daddr {{ {', '.join(ipv4)} }} accept")
-        if ipv6:
-            lines.append(
-                f"add rule inet {_LINUX_TABLE} {_LINUX_CHAIN} "
-                f"ip6 daddr {{ {', '.join(ipv6)} }} accept")
-        script = "\n".join(lines) + "\n"
-        try:
-            res = subprocess.run(
-                ["nft", "-f", "-"],
-                input=script,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                check=False,
-            )
-        except (OSError, subprocess.SubprocessError) as e:
-            log.error("Failed to enable Linux Kill Switch: %s", e)
-            return tr("killswitch.reason_nft")
-        if res.returncode != 0:
-            log.error("nftables rejected kill switch rules: %s",
-                      (res.stderr or res.stdout or "").strip())
-            return tr("killswitch.reason_nft")
-        return ""
+    def disable(self) -> None:
+        """User-requested recovery also works with no journal or after a process crash."""
+        with self._lock:
+            self._acquire()
+            if platform_utils.is_windows():
+                from . import killswitch_windows
+                killswitch_windows.remove()
+            else:
+                from . import killswitch_linux
+                killswitch_linux.remove()
+            self._file("active").unlink(missing_ok=True)
+            self._endpoint = None
+            self._engine_path = None
+            self._active = False
+            self._verified = False
+            if self._lease is not None:
+                self._lease.close()
+                self._lease = None
+            self._read_legacy_state()
+            if self.legacy_warning:
+                raise RuntimeError(self.legacy_warning)

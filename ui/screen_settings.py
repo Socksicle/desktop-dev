@@ -586,6 +586,8 @@ class SettingsScreen(QWidget):
 
     themeChanged = Signal(str)
     settingChanged = Signal(str, object)
+    killSwitchRequested = Signal(bool)
+    killSwitchRecoveryRequested = Signal()
     showLogsRequested = Signal()
 
     def __init__(self, settings_dict: dict, theme, parent=None):
@@ -594,6 +596,8 @@ class SettingsScreen(QWidget):
         self.theme = theme
         self._swatches = []
         self._active_section = None
+        self._kill_switch_pending = False
+        self._legacy_kill_switch_warning = False
         # Sub-screen sections are built lazily on first open (P2 memory):
         # the hub shows ~5 rows, while all five sections together hold
         # hundreds of widgets. Builders fill these in; until then they stay
@@ -615,6 +619,9 @@ class SettingsScreen(QWidget):
         self.engine_combo = None
         self.sw_tun = None
         self.sw_hy2_insecure = None
+        self.sw_kill_switch = None
+        self.btn_kill_switch_recovery = None
+        self.lbl_legacy_kill_switch = None
         self.sw_bypass_lan = None
         self.sw_bypass_torrents = None
         self.sw_tls_fragment = None
@@ -839,7 +846,7 @@ class SettingsScreen(QWidget):
         app_layout.addWidget(self.hub_row_notifications)
 
         self.hub_row_experiments = HubRow(
-            "sub_rocket_launch", tr("set.hub_experiments"), "Multi-Hop",
+            "sub_rocket_launch", tr("set.hub_experiments"), f"Multi-Hop, {tr('killswitch.title')}",
             self.theme, self.group_app, position="middle", role="tertiary",
         )
         self.hub_row_experiments.clicked.connect(
@@ -1824,6 +1831,21 @@ class SettingsScreen(QWidget):
         )
         self.sw_multihop.toggled.connect(lambda on: self._emit_setting("multihop_enabled", on))
 
+        self.lbl_legacy_kill_switch = QLabel(tr("killswitch.reason_legacy"))
+        self.lbl_legacy_kill_switch.setWordWrap(True)
+        self.lbl_legacy_kill_switch.setVisible(self._legacy_kill_switch_warning)
+        layout.addWidget(self.lbl_legacy_kill_switch)
+
+        self.sw_kill_switch = self._add_toggle_row(
+            layout, tr("killswitch.title"), tr("killswitch.setting_help"),
+            self.settings.get("kill_switch_enabled") is True,
+        )
+        self.sw_kill_switch.toggled.connect(self.killSwitchRequested)
+        self.btn_kill_switch_recovery = QPushButton(tr("killswitch.recovery_button"))
+        self.btn_kill_switch_recovery.clicked.connect(self.killSwitchRecoveryRequested)
+        layout.addWidget(self.btn_kill_switch_recovery, 0, Qt.AlignLeft)
+        self.sync_kill_switch()
+
     def _build_system(self):
         sys_layout = QVBoxLayout(self.card_system)
         sys_layout.setContentsMargins(16, 16, 16, 16)
@@ -2290,8 +2312,26 @@ class SettingsScreen(QWidget):
         set_autostart(checked)
         self._emit_setting("auto_start", checked)
 
+    def show_legacy_kill_switch_warning(self):
+        self._legacy_kill_switch_warning = True
+        if self.lbl_legacy_kill_switch is not None:
+            self.lbl_legacy_kill_switch.show()
+
     def set_tun_mode(self, on: bool):
-        pass
+        self.sync_kill_switch(tun_mode=on)
+
+    def sync_kill_switch(self, *, pending: bool | None = None, tun_mode: bool | None = None):
+        if pending is not None:
+            self._kill_switch_pending = pending
+        if self.sw_kill_switch is None:
+            return
+        if tun_mode is None:
+            tun_mode = bool(self.settings.get("tun_mode"))
+        checked = self.settings.get("kill_switch_enabled") is True
+        self.sw_kill_switch.setChecked(checked)
+        self.sw_kill_switch.setEnabled((tun_mode or checked) and not self._kill_switch_pending)
+        self.btn_kill_switch_recovery.setVisible(not checked)
+        self.btn_kill_switch_recovery.setEnabled(not self._kill_switch_pending)
 
     def _update_hub_live_values(self):
         pm = self.settings.get("ping_method", "thp")
@@ -2651,7 +2691,7 @@ class SettingsScreen(QWidget):
             if group is not None:
                 group.apply_theme(theme)
 
-        for sw in [self.sw_multihop, self.sw_amoled, self.sw_invert_scroll, self.sw_show_traffic_speed, self.sw_show_flags, self.sw_hy2_insecure, self.sw_bypass_lan, self.sw_bypass_torrents, self.sw_tls_fragment, self.sw_mux, self.sw_lan_enabled, self.sw_lan_auth, self.sw_autostart, self.sw_run_as_admin, self.sw_tray, self.sw_auto_update_subs, self.sw_update_subs_on_startup, self.sw_ping_on_startup, self.sw_fake_hwid, self.sw_notif_master, self.sw_notif_connecting, self.sw_notif_connected, self.sw_notif_disconnected, self.sw_notif_connection_error, self.sw_notif_sub_updated, self.sw_notif_sub_error, self.sw_notif_tray_minimized]:
+        for sw in [self.sw_kill_switch, self.sw_multihop, self.sw_amoled, self.sw_invert_scroll, self.sw_show_traffic_speed, self.sw_show_flags, self.sw_hy2_insecure, self.sw_bypass_lan, self.sw_bypass_torrents, self.sw_tls_fragment, self.sw_mux, self.sw_lan_enabled, self.sw_lan_auth, self.sw_autostart, self.sw_run_as_admin, self.sw_tray, self.sw_auto_update_subs, self.sw_update_subs_on_startup, self.sw_ping_on_startup, self.sw_fake_hwid, self.sw_notif_master, self.sw_notif_connecting, self.sw_notif_connected, self.sw_notif_disconnected, self.sw_notif_connection_error, self.sw_notif_sub_updated, self.sw_notif_sub_error, self.sw_notif_tray_minimized]:
             if sw is not None:
                 sw.apply_theme(theme)
 

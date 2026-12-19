@@ -105,6 +105,8 @@ class ServerManager:
                         "lan_auth_enabled": False, "lan_username": "",
                         "lan_password": ""}
 
+        settings["kill_switch_enabled"] = settings.get("kill_switch_enabled") is True
+        settings.pop("killswitch", None)
         return settings
 
     def get_share_key(self) -> str:

@@ -249,6 +249,17 @@ jobs:
             throw "Modular Socksicle.exe --help smoke check failed with exit code $LASTEXITCODE"
           }
 
+      - name: Build native Windows Kill Switch backend
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ([Environment]::GetFolderPath("ProgramFilesX86")) "Microsoft Visual Studio/Installer/vswhere.exe"
+          $visualStudio = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $visualStudio) { throw "Visual Studio C++ toolchain not found" }
+          & (Join-Path $visualStudio "Common7/Tools/Launch-VsDevShell.ps1") -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          .\packaging\windows\build-kill-switch.ps1 -Destination "dist/Socksicle.dist"
+          python -c "import ctypes, pathlib; dll = ctypes.WinDLL(str(pathlib.Path('dist/Socksicle.dist/socksicle-wfp.dll').resolve()), winmode=0x800); [getattr(dll, 'socksicle_wfp_' + op) for op in ('present', 'apply', 'remove')]"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Package Windows Distributions
         shell: pwsh
         run: |

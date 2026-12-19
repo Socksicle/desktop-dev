@@ -46,6 +46,7 @@ from .singbox_config import (
 )
 
 from .singbox_multihop import build_multihop_config, valid_multihop_pair
+from .killswitch_config import GuardedEndpoint, build_killswitch_config, endpoint_transport, guarded_rules
 
 log = logging.getLogger("engine.singbox")
 
@@ -180,6 +181,7 @@ class SingBoxEngine(ProxyEngine):
     def __init__(self):
         super().__init__()
         self.tun_mode = False
+        self.kill_switch_endpoint: GuardedEndpoint | None = None
         self.custom_dns = None
         self.hy2_insecure = False
         self.bypass_lan = True
@@ -367,6 +369,15 @@ class SingBoxEngine(ProxyEngine):
             log.debug("TUN adapter cleanup skipped: %s", e)
 
     def start(self, server, *, entry_server=None):
+        if self.kill_switch_endpoint is not None:
+            try:
+                if not self.tun_mode:
+                    raise ValueError("Kill Switch requires TUN mode.")
+                endpoint_transport(entry_server or server)
+                guarded_rules(self.routing_rules, lan_enabled=self.lan_enabled)
+            except ValueError as e:
+                self.statusChanged.emit(str(e), True)
+                return False
         if entry_server is not None:
             if self.lan_enabled or not valid_multihop_pair(entry_server, server):
                 self.statusChanged.emit(tr("multihop.unavailable"), True)
@@ -380,8 +391,9 @@ class SingBoxEngine(ProxyEngine):
                 self.disconnect_from_server()
 
             self._multihop_entry = entry_server
-            self._api_port = _find_free_port() if entry_server is None else None
-            self._api_secret = secrets.token_hex(16) if entry_server is None else None
+            selector = entry_server is None and self.kill_switch_endpoint is None
+            self._api_port = _find_free_port() if selector else None
+            self._api_secret = secrets.token_hex(16) if selector else None
 
             if entry_server is None and self._needs_xray_bridge(server):
                 if not self._start_xray_bridge(server):
@@ -437,6 +449,16 @@ class SingBoxEngine(ProxyEngine):
         return _check_usable(path)
 
     def build_config(self, server):
+        if self.kill_switch_endpoint is not None:
+            if not self.tun_mode:
+                raise ValueError("Kill Switch requires TUN mode.")
+            return build_killswitch_config(
+                server, self.local_port, self.kill_switch_endpoint, entry_server=self._multihop_entry,
+                custom_dns=self.custom_dns, hy2_insecure=self.hy2_insecure,
+                tls_fragment=self.tls_fragment, mux_enabled=self.mux_enabled,
+                mux_protocol=self.mux_protocol, mux_max_connections=self.mux_max_connections,
+                routing_rules=self.routing_rules, lan_enabled=self.lan_enabled,
+            )
         if self._multihop_entry is not None:
             return build_multihop_config(
                 self._multihop_entry, server, self.local_port,

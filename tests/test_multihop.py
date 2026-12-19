@@ -166,7 +166,8 @@ def test_wake_reconnect_keeps_both_roles(main_win, pair, monkeypatch):
     mgr._multihop_entry = entry
     monkeypatch.setattr(mgr.engine, "get_current_server", lambda: exit_node)
 
-    def simulate_disconnect():
+    def simulate_disconnect(*, preserve_kill_switch):
+        assert preserve_kill_switch
         mgr.state = DISCONNECTED
         mgr._multihop_entry = None
 
