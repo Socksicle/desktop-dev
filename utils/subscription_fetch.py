@@ -220,7 +220,9 @@ def _create_ssl_context():
 
 
 def open_safe_request(req, timeout=10, *, http_ip: str | None = None):
-    handlers = [_SafeRedirectHandler, _PinnedHTTPSHandler(context=_create_ssl_context())]
+    handlers: list[urllib.request.BaseHandler | type[urllib.request.BaseHandler]] = [
+        _SafeRedirectHandler, _PinnedHTTPSHandler(context=_create_ssl_context())
+    ]
     if req.type == "http":
         if http_ip is None:
             raise _BlockedSubscription(tr("sub.http_only"))
