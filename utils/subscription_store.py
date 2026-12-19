@@ -9,6 +9,7 @@ import secrets
 import tempfile
 import urllib.error
 import urllib.request
+from functools import partial
 from urllib.parse import quote, urlparse
 
 from .platform_utils import get_config_dir, get_socksicle_user_agent
@@ -307,6 +308,7 @@ from .subscription_fetch import (
     _open_subscription_request,
     _read_limited_body,
     _require_public_url,
+    _resolve_confirmed_http_ip,
     _safe_url_host,
     format_subscription_error,
 )
@@ -343,7 +345,12 @@ def parse_subscription(url, settings=None):
         log.warning("Blocked subscription URL with scheme: %s", parsed.scheme)
         return [], {}
     try:
-        _require_public_url(url, allow_http=settings.get("confirmed_http_url") == url)
+        if parsed.scheme == "http" and settings.get("confirmed_http_url") == url:
+            ip = _resolve_confirmed_http_ip(parsed.hostname)
+            open_request = partial(_open_subscription_request, http_ip=ip)
+        else:
+            _require_public_url(url)
+            open_request = _open_subscription_request
         ua_key = settings.get("user_agent_key", "socksicle")
         user_agent = USER_AGENT_PRESETS.get(ua_key, get_socksicle_user_agent())
 
@@ -365,7 +372,7 @@ def parse_subscription(url, settings=None):
                 req_timeout = 10.0
 
         req = urllib.request.Request(url, headers=headers)
-        with _open_subscription_request(req, timeout=req_timeout) as response:
+        with open_request(req, timeout=req_timeout) as response:
             raw_content = _read_limited_body(response, timeout=req_timeout).decode('utf-8').strip()
             content_type = response.headers.get('Content-Type', '')
 

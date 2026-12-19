@@ -61,9 +61,27 @@ def _require_public_host(host):
         raise urllib.error.URLError(e)
 
 
-def _require_public_url(url, *, allow_http=False):
+_LAN_NETWORKS = tuple(ipaddress.ip_network(cidr) for cidr in (
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7",
+))
+
+
+def _resolve_confirmed_http_ip(host: str | None) -> str:
+    """Only an explicit LAN address shown in the prompt may bypass public DNS checks."""
+    if not host:
+        raise _BlockedSubscription(tr("sub.empty_host"))
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return _resolve_public_ip(host)
+    if any(address in network for network in _LAN_NETWORKS):
+        return str(address)
+    return _resolve_public_ip(host)
+
+
+def _require_public_url(url):
     target = urlparse(url)
-    if target.scheme != "https" and not (allow_http and target.scheme == "http"):
+    if target.scheme != "https":
         raise _BlockedSubscription(tr("sub.http_only"))
     host = target.hostname
     if not host:
@@ -94,12 +112,15 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
 
 
 class _PinnedHTTPHandler(urllib.request.HTTPHandler):
+    def __init__(self, ip: str):
+        super().__init__()
+        self._ip = ip
+
     def http_open(self, req):
         target = urlparse(req.full_url)
-        ip = _resolve_public_ip(target.hostname)
         # urllib supplies the original Host header even when TCP uses the pinned IP.
         return self.do_open(
-            lambda host, **kw: http.client.HTTPConnection(ip, _effective_port(target), **kw), req)
+            lambda host, **kw: http.client.HTTPConnection(self._ip, _effective_port(target), **kw), req)
 
 
 class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
@@ -198,11 +219,13 @@ def _create_ssl_context():
     return ctx
 
 
-def open_safe_request(req, timeout=10):
+def open_safe_request(req, timeout=10, *, http_ip: str | None = None):
     handlers = [_SafeRedirectHandler, _PinnedHTTPSHandler(context=_create_ssl_context())]
     if req.type == "http":
+        if http_ip is None:
+            raise _BlockedSubscription(tr("sub.http_only"))
         # Keep the validated destination and avoid ambient proxy credentials.
-        handlers.extend([urllib.request.ProxyHandler({}), _PinnedHTTPHandler])
+        handlers.extend([urllib.request.ProxyHandler({}), _PinnedHTTPHandler(http_ip)])
     return urllib.request.build_opener(*handlers).open(req, timeout=timeout)
 
 

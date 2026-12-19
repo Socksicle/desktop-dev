@@ -328,3 +328,43 @@ def test_http_redirect_blocked_after_consent():
     with pytest.raises(sf._BlockedSubscription):
         sf._SafeRedirectHandler().redirect_request(
             urllib.request.Request("http://8.8.8.8/sub"), None, 302, "Found", {}, "http://8.8.8.8/next")
+
+
+def test_continue_imports_explicit_lan_subscription_once(main_win, monkeypatch):
+    from PySide6.QtWidgets import QPushButton
+    from ui.message_box import MessageBox
+    from utils.i18n import tr
+
+    url = "http://192.168.1.101:8080/sub"
+    link = "hysteria2://secret@9.9.9.9:443#LAN"
+
+    def proceed(dialog):
+        assert "192.168.1.101" in dialog.lbl_text.text()
+        next(b for b in dialog.findChildren(QPushButton) if b.text() == tr("dlg.continue_anyway")).click()
+
+    def respond(handler, factory, req):
+        conn = factory(req.host)
+        assert (conn.host, conn.port) == ("192.168.1.101", 8080)
+        response = _sized_resp(base64.b64encode(link.encode()))
+        response.code, response.msg = 200, "OK"
+        response.info = lambda: response.headers
+        return response
+
+    monkeypatch.setattr(MessageBox, "exec", proceed)
+    monkeypatch.setattr(urllib.request.HTTPHandler, "do_open", respond)
+    assert main_win.import_from_text(url)
+    assert main_win.subscription_manager.get("192.168.1.101")["servers"][0].host == "9.9.9.9"
+    assert sm.parse_subscription(url)[0] == []
+    assert sm.parse_subscription(url, {"confirmed_http_url": url + "/other"})[0] == []
+
+
+def test_http_consent_does_not_authorize_lan_dns_or_link_local(monkeypatch):
+    monkeypatch.setattr(sf.socket, "getaddrinfo", lambda *a, **kw: [
+        (sf.socket.AF_INET, sf.socket.SOCK_STREAM, 6, "", ("192.168.1.101", 0)),
+    ])
+    with mock.patch.object(sm, "_open_subscription_request") as opener:
+        for host in ("example.com", "169.254.169.254"):
+            url = f"http://{host}/sub"
+            links, meta = sm.parse_subscription(url, {"confirmed_http_url": url})
+            assert not links and host in meta["error"]
+        opener.assert_not_called()
