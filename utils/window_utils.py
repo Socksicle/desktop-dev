@@ -171,7 +171,30 @@ def restore_window_geometry(window, settings: dict) -> bool:
     return True
 
 
-def apply_hyprland_window_rules() -> None:
+def _watch_hyprland_reloads(window) -> None:
+    signature = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if not signature or not runtime:
+        return
+
+    from pathlib import Path
+    from PySide6.QtNetwork import QLocalSocket
+
+    events = QLocalSocket(window)
+
+    def read_events():
+        reloaded = False
+        while events.canReadLine():
+            if bytes(events.readLine()).startswith(b"configreloaded>>"):
+                reloaded = True
+        if reloaded:
+            apply_hyprland_window_rules(restore_float=True)
+
+    events.readyRead.connect(read_events)
+    events.connectToServer(str(Path(runtime) / "hypr" / signature / ".socket2.sock"))
+
+
+def apply_hyprland_window_rules(*, restore_float: bool = False) -> None:
     """If running inside Hyprland, configure window rules to prevent compositor decoration artifacts.
 
     Hyprland renders compositor corner rounding, background blur, and drop shadows around the
@@ -188,17 +211,29 @@ def apply_hyprland_window_rules() -> None:
     try:
         # Hyprland 0.56+ (Lua configuration)
         lua = (
-            'pcall(function() '
             'hl.window_rule({match = {class = "^([Ss]ocksicle.*)$"}, '
             'float = true, rounding = 0, no_blur = true, no_shadow = true, border_size = 0}) '
-            'end)'
         )
+        # Float is a static rule, so re-registering it only covers future maps.
+        if restore_float:
+            lua += (
+                'for _, w in ipairs(hl.get_windows()) do '
+                f'if w.pid == {os.getpid()} and w.initial_title == "Socksicle" and not w.floating then '
+                'hl.dispatch(hl.dsp.window.float({ action = "set", window = w })) '
+                'end end'
+            )
         res = subprocess.run(["hyprctl", "eval", lua], capture_output=True, timeout=1)
         # If legacy config parser is active, fallback to keyword
         if res.returncode != 0 or b"keyword" in res.stdout:
             for rule in ("float", "rounding 0", "noblur", "noshadow", "noborder"):
                 subprocess.run(
                     ["hyprctl", "keyword", "windowrulev2", f"{rule}, class:^(Socksicle.*)$"],
+                    capture_output=True,
+                    timeout=1,
+                )
+            if restore_float:
+                subprocess.run(
+                    ["hyprctl", "dispatch", "setfloating", f"pid:{os.getpid()}"],
                     capture_output=True,
                     timeout=1,
                 )
@@ -248,6 +283,7 @@ def configure_main_window(window, width: int = 440, height: int = 800) -> None:
 
     if is_tiling_wm():
         apply_hyprland_window_rules()
+        _watch_hyprland_reloads(window)
         # Hint tiling compositors to float by temporarily setting max size on spawn
         window.setMaximumSize(target_w, target_h)
         from PySide6.QtCore import QTimer

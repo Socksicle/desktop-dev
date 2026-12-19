@@ -56,7 +56,8 @@ def test_tiling_desktops():
 
 def test_configure_main_window_tiling(qapp):
     w = QWidget()
-    with mock.patch("utils.window_utils.is_tiling_wm", return_value=True), \
+    with mock.patch.dict(os.environ, {"HYPRLAND_INSTANCE_SIGNATURE": "", "HYPRLAND_CMD": ""}), \
+            mock.patch("utils.window_utils.is_tiling_wm", return_value=True), \
             mock.patch("utils.window_utils.get_phone_window_size",
                        return_value=(440, 800)):
         configure_main_window(w, 440, 800)
@@ -109,6 +110,31 @@ def test_apply_hyprland_window_rules():
             assert "rounding = 0" in args[2]
             assert "no_shadow = true" in args[2]
             assert "no_blur = true" in args[2]
+
+
+def test_hyprland_reload_restores_main_window_float(qapp, tmp_path):
+    env = {"HYPRLAND_INSTANCE_SIGNATURE": "sig123", "XDG_RUNTIME_DIR": str(tmp_path)}
+    with mock.patch.dict(os.environ, env), \
+            mock.patch("utils.window_utils.is_tiling_wm", return_value=True), \
+            mock.patch("shutil.which", return_value="/usr/bin/hyprctl"), \
+            mock.patch("PySide6.QtNetwork.QLocalSocket") as socket, \
+            mock.patch("subprocess.run", return_value=mock.Mock(returncode=0, stdout=b"ok")) as run:
+        window = QWidget()
+        configure_main_window(window)
+        events = socket.return_value
+        events.connectToServer.assert_called_once_with(str(tmp_path / "hypr" / "sig123" / ".socket2.sock"))
+        receive = events.readyRead.connect.call_args.args[0]
+        events.canReadLine.side_effect = [True, False, True, False]
+        events.readLine.side_effect = [b"workspace>>2\n", b"configreloaded>>\n"]
+        receive()
+        assert run.call_count == 1
+        receive()
+        assert run.call_count == 2
+        lua = run.call_args.args[0][2]
+        assert "hl.window_rule" in lua
+        assert f"w.pid == {os.getpid()}" in lua
+        assert 'w.initial_title == "Socksicle"' in lua
+        assert 'hl.dsp.window.float({ action = "set", window = w })' in lua
 
 
 def test_default_window_size_scales_for_desktop_and_compact():
