@@ -63,7 +63,7 @@ def test_experiment_hidden_at_start_even_if_saved(main_win, stored):
         win.screen_settings.open_section("appearance", "Appearance", animated=False)
         assert not hasattr(win.screen_settings, "sw_experimental_ui")
     finally:
-        win.close()
+        win.hide()
         win.deleteLater()
 
 
@@ -81,7 +81,7 @@ def test_experiment_gate_does_not_replace_saved_window_geometry(main_win):
         assert win.settings["experimental_ui"] is True
         assert not win.theme.experimental_ui
     finally:
-        win.close()
+        win.hide()
         win.deleteLater()
 
 def test_dashboard_has_no_summary_or_ip_even_with_saved_card_options(main_win, monkeypatch):
@@ -110,5 +110,5 @@ def test_dashboard_has_no_summary_or_ip_even_with_saved_card_options(main_win, m
         assert not hasattr(win.screen_settings, "sw_show_server_card")
         assert not hasattr(win.screen_settings, "sw_show_ip_card")
     finally:
-        win.close()
+        win.hide()
         win.deleteLater()

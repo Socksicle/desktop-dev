@@ -35,7 +35,7 @@ def main_win(qapp, monkeypatch, tmp_path):
     win._refresh_server_list()
     yield win
     try:
-        win.close()
+        win.hide()
         win.deleteLater()
         qapp.processEvents()
     except Exception:

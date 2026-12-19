@@ -108,10 +108,10 @@
     "semantic_hash": "61f5c62db583272c25f94c6af1ad0cb9"
   },
   "tests/test_expressive_desktop.py": {
-    "mtime": 1797270269.3175445,
-    "seen": 1797690782.9488842,
-    "ast_hash": "511017ae0885faa4bf69f987b460713b",
-    "semantic_hash": "511017ae0885faa4bf69f987b460713b"
+    "mtime": 1797695367.4716432,
+    "seen": 1797695436.6346366,
+    "ast_hash": "fa7310d2450c8e9e721eaa476d5c0756",
+    "semantic_hash": ""
   },
   "tests/test_geo_utils.py": {
     "mtime": 1796394540.570941,
@@ -174,10 +174,10 @@
     "semantic_hash": "a799ac6be1b9ea1c7c16bf81dd475e51"
   },
   "tests/test_main_window_tun.py": {
-    "mtime": 1797270269.3175445,
-    "seen": 1797690782.9488928,
-    "ast_hash": "e4da1c9ff54e51f333c34aeb7ba0188d",
-    "semantic_hash": "e4da1c9ff54e51f333c34aeb7ba0188d"
+    "mtime": 1797695367.4776137,
+    "seen": 1797695436.6346498,
+    "ast_hash": "a790a60bcdacbab676135fa50c596595",
+    "semantic_hash": ""
   },
   "tests/test_multihop.py": {
     "mtime": 1797694067.9435546,
@@ -330,10 +330,10 @@
     "semantic_hash": "f22edf30ca49f53e60cf3d5f1d158ce5"
   },
   "tests/test_single_instance.py": {
-    "mtime": 1796394540.5720732,
-    "seen": 1797690782.9489143,
-    "ast_hash": "f2ade03fa281c99402beae3c5178768f",
-    "semantic_hash": "f2ade03fa281c99402beae3c5178768f"
+    "mtime": 1797695367.471774,
+    "seen": 1797695436.634679,
+    "ast_hash": "8caabbd66575fcefeaa60c35b256c94d",
+    "semantic_hash": ""
   },
   "tests/test_smart_search.py": {
     "mtime": 1796394540.5720732,
@@ -396,10 +396,10 @@
     "semantic_hash": "f7aa82ddd2e0ab2a55e726cd0ae41ca9"
   },
   "tests/test_tray_menu.py": {
-    "mtime": 1797270269.3185441,
-    "seen": 1797690782.9489233,
-    "ast_hash": "73665d586723a1b76de3760a15c9c322",
-    "semantic_hash": "73665d586723a1b76de3760a15c9c322"
+    "mtime": 1797695367.4718883,
+    "seen": 1797695436.6346908,
+    "ast_hash": "23f31705e6d67b18bba84bdc963eb0c2",
+    "semantic_hash": ""
   },
   "tests/test_tray_pause.py": {
     "mtime": 1797270269.3185441,

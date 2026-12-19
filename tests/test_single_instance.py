@@ -138,7 +138,7 @@ def test_window_show_and_activate(qapp, monkeypatch, tmp_path):
                 mock_activate.assert_called_once()
         modal.close()
     finally:
-        win.close()
+        win.hide()
         win.deleteLater()
 
 

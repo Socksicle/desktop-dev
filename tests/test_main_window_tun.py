@@ -297,6 +297,7 @@ def test_quit_app_hides_ui_immediately_and_cleans_up_off_thread(main_win, qapp, 
         release_disconnect.wait(timeout=2.0)
 
     monkeypatch.setattr(win.connection_manager, "disconnect", fake_disconnect)
+    monkeypatch.setattr("utils.killswitch.KillSwitchManager.cleanup", lambda self: None)
     monkeypatch.setattr(win.tray_manager, "hide", lambda: events.append(("tray_hide", True)))
     quit_calls = []
     monkeypatch.setattr(QApplication, "quit", lambda: quit_calls.append(True))
