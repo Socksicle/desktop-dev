@@ -1,4 +1,4 @@
-"""HTTPS fetching for subscriptions: SSRF guard, pinning, and body limits."""
+"""HTTP(S) fetching for subscriptions: SSRF guard, pinning, and body limits."""
 import http.client
 import ipaddress
 import logging
@@ -36,7 +36,7 @@ def _resolve_public_ip(host: str) -> str:
     except ValueError:
         pass
     else:
-        if not literal.is_global:
+        if not literal.is_global or literal.is_multicast:
             raise _BlockedSubscription(tr("sub.blocked_nonpublic").format(host=host))
         return host
     infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
@@ -46,7 +46,7 @@ def _resolve_public_ip(host: str) -> str:
             addrs.append(ipaddress.ip_address(sockaddr[0]))
         except ValueError:
             raise _BlockedSubscription(tr("sub.blocked_bad_resolve").format(host=host))
-    if any(not addr.is_global for addr in addrs):
+    if any(not addr.is_global or addr.is_multicast for addr in addrs):
         raise _BlockedSubscription(tr("sub.blocked_private").format(host=host))
     return str(addrs[0])
 
@@ -61,9 +61,9 @@ def _require_public_host(host):
         raise urllib.error.URLError(e)
 
 
-def _require_public_url(url):
+def _require_public_url(url, *, allow_http=False):
     target = urlparse(url)
-    if target.scheme.lower() != "https":
+    if target.scheme != "https" and not (allow_http and target.scheme == "http"):
         raise _BlockedSubscription(tr("sub.http_only"))
     host = target.hostname
     if not host:
@@ -91,6 +91,15 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
         self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         server_hostname = self._tunnel_host if self._tunnel_host else self.host
         self.sock = self._context.wrap_socket(self.sock, server_hostname=server_hostname)
+
+
+class _PinnedHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        target = urlparse(req.full_url)
+        ip = _resolve_public_ip(target.hostname)
+        # urllib supplies the original Host header even when TCP uses the pinned IP.
+        return self.do_open(
+            lambda host, **kw: http.client.HTTPConnection(ip, _effective_port(target), **kw), req)
 
 
 class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
@@ -190,10 +199,11 @@ def _create_ssl_context():
 
 
 def open_safe_request(req, timeout=10):
-    return urllib.request.build_opener(
-        _SafeRedirectHandler,
-        _PinnedHTTPSHandler(context=_create_ssl_context())
-    ).open(req, timeout=timeout)
+    handlers = [_SafeRedirectHandler, _PinnedHTTPSHandler(context=_create_ssl_context())]
+    if req.type == "http":
+        # Keep the validated destination and avoid ambient proxy credentials.
+        handlers.extend([urllib.request.ProxyHandler({}), _PinnedHTTPHandler])
+    return urllib.request.build_opener(*handlers).open(req, timeout=timeout)
 
 
 _open_subscription_request = open_safe_request

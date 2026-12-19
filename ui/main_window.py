@@ -1318,18 +1318,35 @@ class RoundedWindow(QWidget):
         if key:
             self._set_card_refreshing(key, False)
 
+    def _confirm_http_subscription(self, host: str) -> bool:
+        dialog = MessageBox(self, MessageBox.Icon.Warning, tr("dlg.http_title"),
+                            buttons=MessageBox.StandardButton.Cancel, theme=self.theme)
+        dialog.lbl_text.setTextFormat(Qt.PlainText)
+        dialog.setText(tr("dlg.http_warning").format(host=host))
+        proceed = dialog.addButton(tr("dlg.continue_anyway"))
+        dialog.setDefaultButton(MessageBox.StandardButton.Cancel)
+        dialog.exec()
+        return dialog.clickedButton() is proceed
+
     def _refresh_subscription(self, key: str):
         if self._refreshing_key is not None:
             return
         sub = self.subscription_manager.get(key)
         if not sub:
             return
+        url = sub["url"]
+        target = urlparse(url)
+        if target.scheme == "http" and not self._confirm_http_subscription(target.hostname):
+            return
         self._refreshing_key = key
         self._set_group_refresh_enabled(False)
         self._set_card_refreshing(key, True)
         # SubscriptionManager.update() fetches off the GUI thread and
         # reports back via updated/updateFailed, so the UI never blocks.
-        self.subscription_manager.update(sub)
+        if target.scheme == "http":
+            self.subscription_manager.update(sub, confirmed_http_url=url)
+        else:
+            self.subscription_manager.update(sub)
 
     def _toggle_group_pin(self, key: str):
         sub = self.subscription_manager.get(key)
@@ -1493,6 +1510,7 @@ class RoundedWindow(QWidget):
         imported_subs_count = 0
         last_imported_srv = None
         attempted_urls = []
+        cancelled_http = False
 
         for single_link in links_to_import:
             is_http_sub = (
@@ -1500,12 +1518,17 @@ class RoundedWindow(QWidget):
                 and urlparse(single_link).username is None
             )
             if is_http_sub:
+                name = urlparse(single_link).hostname or tr("sub.default_name")
+                is_http = single_link.startswith("http://")
+                if is_http and not self._confirm_http_subscription(name):
+                    cancelled_http = True
+                    continue
                 attempted_urls.append(single_link)
-                name = urlparse(single_link).hostname or urlparse(single_link).netloc or tr("sub.default_name")
                 try:
                     if self.subscription_manager.add(
                             name, single_link, lock_export=lock_export,
-                            expires_at=expires_at, use_remote_title=True):
+                            expires_at=expires_at, use_remote_title=True,
+                            confirmed_http_url=single_link if is_http else None):
                         imported_subs_count += 1
                 except Exception as e:
                     safe_url = f"{urlparse(single_link).scheme}://{urlparse(single_link).hostname or 'subscription'}"
@@ -1542,6 +1565,8 @@ class RoundedWindow(QWidget):
                 )
 
         if imported_servers_count == 0 and imported_subs_count == 0:
+            if cancelled_http and not attempted_urls:
+                return False
             err = next((get_last_fetch_error(u) for u in attempted_urls if get_last_fetch_error(u)), None)
             if err:
                 MessageBox.warning(

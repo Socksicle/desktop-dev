@@ -360,10 +360,10 @@
     "semantic_hash": "973a74a0ef8c378cb946c361d55de2cd"
   },
   "tests/test_subscription_fetch.py": {
-    "mtime": 1796578202.9851627,
-    "seen": 1797690782.9489186,
-    "ast_hash": "0521e973a210ea80afeb7feaa33c986a",
-    "semantic_hash": "0521e973a210ea80afeb7feaa33c986a"
+    "mtime": 1797696285.671357,
+    "seen": 1797696294.0586545,
+    "ast_hash": "6bf2179aa2f4ca83f04ba8cf11223879",
+    "semantic_hash": ""
   },
   "tests/test_subscription_multinode.py": {
     "mtime": 1797270269.3175445,
@@ -612,9 +612,9 @@
     "semantic_hash": "0c4d894bb1e13ca182fcb17a9b64be14"
   },
   "ui/main_window.py": {
-    "mtime": 1797694539.6011996,
-    "seen": 1797694576.6688473,
-    "ast_hash": "d3a7a8220affee5a226a0a30af8e011d",
+    "mtime": 1797696285.671018,
+    "seen": 1797696294.0586913,
+    "ast_hash": "1acd855a209d653a53b5b6a811ff2cfe",
     "semantic_hash": ""
   },
   "ui/message_box.py": {
@@ -942,21 +942,21 @@
     "semantic_hash": "66bc6b432d91b089e96b5a6c38f52140"
   },
   "utils/i18n_en.py": {
-    "mtime": 1797694539.6014936,
-    "seen": 1797694576.6688983,
-    "ast_hash": "912a04b94adc4469f7beff8ea76edb95",
+    "mtime": 1797696218.211637,
+    "seen": 1797696294.0587394,
+    "ast_hash": "071c41a653b0d99b85712a6449182bfd",
     "semantic_hash": ""
   },
   "utils/i18n_ru.py": {
-    "mtime": 1797694539.6021855,
-    "seen": 1797694576.668899,
-    "ast_hash": "822fbe449cf1e7556c9c59855fa68921",
+    "mtime": 1797696218.2120273,
+    "seen": 1797696294.0587401,
+    "ast_hash": "b83e2fb9a19efa9bb70e7b5b85beb7a3",
     "semantic_hash": ""
   },
   "utils/i18n_zh.py": {
-    "mtime": 1797694539.6017776,
-    "seen": 1797694576.6688998,
-    "ast_hash": "a41dbcf54a4b35ec3bbcdac16528b828",
+    "mtime": 1797696218.2122602,
+    "seen": 1797696294.0587413,
+    "ast_hash": "f87f0038cd600f9d28147814c7a1f32b",
     "semantic_hash": ""
   },
   "utils/icon_resolver.py": {
@@ -1092,22 +1092,22 @@
     "semantic_hash": "6246608d7c0215ab6356789e52d7ea13"
   },
   "utils/subscription_fetch.py": {
-    "mtime": 1796581160.679513,
-    "seen": 1797690782.9490204,
-    "ast_hash": "e08a5645ff549c2850b581b69404d911",
-    "semantic_hash": "e08a5645ff549c2850b581b69404d911"
+    "mtime": 1797696285.6712148,
+    "seen": 1797696294.058761,
+    "ast_hash": "761a5ff9eb6dcc3a8301aaedfa2d6b65",
+    "semantic_hash": ""
   },
   "utils/subscription_manager.py": {
-    "mtime": 1797270269.3215435,
-    "seen": 1797690782.949021,
-    "ast_hash": "98c2de9d5b9d3ec102d37a07fb7d33ad",
-    "semantic_hash": "98c2de9d5b9d3ec102d37a07fb7d33ad"
+    "mtime": 1797696218.2100942,
+    "seen": 1797696294.0587618,
+    "ast_hash": "2a3ad6ddfa9e2a41000e2547832d7580",
+    "semantic_hash": ""
   },
   "utils/subscription_store.py": {
-    "mtime": 1796394540.577073,
-    "seen": 1797690782.949022,
-    "ast_hash": "29f5212aad806e918d504bb3c1d67e25",
-    "semantic_hash": "29f5212aad806e918d504bb3c1d67e25"
+    "mtime": 1797696218.2099216,
+    "seen": 1797696294.0587626,
+    "ast_hash": "2244822b1cfcf4cb90dd975ec87f31ae",
+    "semantic_hash": ""
   },
   "utils/theme.py": {
     "mtime": 1797270269.3215435,
@@ -1374,10 +1374,10 @@
     "semantic_hash": "1b54f472957e0d7cbf46a74b13980c48"
   },
   "assets/icons/msg_warning.svg": {
-    "mtime": 1796394540.568264,
-    "seen": 1797690782.9490578,
-    "ast_hash": "fafc5c57bb6cd2938cc6cb3d445c4a81",
-    "semantic_hash": "fafc5c57bb6cd2938cc6cb3d445c4a81"
+    "mtime": 1797696218.2151604,
+    "seen": 1797696294.0588028,
+    "ast_hash": "37731fddad7316619935e7b4af46eea7",
+    "semantic_hash": ""
   },
   "assets/icons/pencil.svg": {
     "mtime": 1796394540.568264,

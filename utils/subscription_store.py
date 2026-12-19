@@ -339,13 +339,11 @@ def parse_subscription(url, settings=None):
     """
     settings = settings or {}
     parsed = urlparse(url)
-    if parsed.scheme.lower() == "http":
-        return _refuse(url, tr("sub.http_only"))
-    if parsed.scheme.lower() != "https":
+    if parsed.scheme not in ("http", "https"):
         log.warning("Blocked subscription URL with scheme: %s", parsed.scheme)
         return [], {}
     try:
-        _require_public_url(url)
+        _require_public_url(url, allow_http=settings.get("confirmed_http_url") == url)
         ua_key = settings.get("user_agent_key", "socksicle")
         user_agent = USER_AGENT_PRESETS.get(ua_key, get_socksicle_user_agent())
 

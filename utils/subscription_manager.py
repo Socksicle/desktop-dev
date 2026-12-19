@@ -61,9 +61,10 @@ class SubscriptionManager(QObject):
         self._auto_timer.timeout.connect(self._check_auto_update)
         self._auto_timer.start(AUTO_UPDATE_INTERVAL_MS)
 
-    def _get_sub_settings(self):
+    def _get_sub_settings(self, confirmed_http_url: str | None = None):
         """Extract subscription-related settings for parse_subscription."""
         return {
+            "confirmed_http_url": confirmed_http_url,
             "user_agent_key": self._settings.get("user_agent_key", "socksicle"),
             "fake_hwid": self._settings.get("fake_hwid", False),
             "hwid_value": self._settings.get("hwid_value", ""),
@@ -91,14 +92,14 @@ class SubscriptionManager(QObject):
             return next((s for s in self.subscriptions if s['name'] == name), None)
 
     def add(self, name, url, lock_export: bool = False, expires_at: int | None = None,
-            use_remote_title: bool = False):
+            use_remote_title: bool = False, *, confirmed_http_url: str | None = None):
         """Fetch and store a new subscription. Returns True on success.
 
         When ``use_remote_title`` is set (app add-flow where ``name`` is just
         the URL hostname default), the provider ``Profile-Title`` is used as
         the group name when present - matching the Android client.
         """
-        links, meta = parse_subscription(url, self._get_sub_settings())
+        links, meta = parse_subscription(url, self._get_sub_settings(confirmed_http_url))
         if not links:
             return False
         servers = []
@@ -166,13 +167,14 @@ class SubscriptionManager(QObject):
             save_subscriptions(self._serialize_unlocked())
         return True
 
-    def update(self, sub):
+    def update(self, sub, *, confirmed_http_url: str | None = None):
         """Refresh a subscription off the GUI thread; emits `updated` when done."""
-        threading.Thread(target=self._update_worker, args=(sub,), daemon=True).start()
+        threading.Thread(target=self._update_worker, args=(sub,),
+                         kwargs={"confirmed_http_url": confirmed_http_url}, daemon=True).start()
 
-    def _update_worker(self, sub, emit_signal=True, persist=True):
+    def _update_worker(self, sub, emit_signal=True, persist=True, *, confirmed_http_url=None):
         """Refresh a subscription; emits `updated` only when emit_signal is True."""
-        links, meta = parse_subscription(sub['url'], self._get_sub_settings())
+        links, meta = parse_subscription(sub['url'], self._get_sub_settings(confirmed_http_url))
         if not links:
             err_msg = meta.get('error') or get_last_fetch_error(sub.get('url'))
             self._record_failure(sub, "fetch_failed" if err_msg else "no_nodes",

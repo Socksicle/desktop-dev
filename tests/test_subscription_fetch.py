@@ -270,3 +270,61 @@ def test_is_cross_origin():
     assert sf._is_cross_origin("https://example.com/a", "http://example.com/a")
 
 
+def test_http_import_requires_one_time_consent(main_win, monkeypatch):
+    from PySide6.QtWidgets import QPushButton
+    from ui.message_box import MessageBox
+    from utils.i18n import tr
+
+    url = "http://example.com:8080/sub?token=test-token"
+    link = "hysteria2://secret@9.9.9.9:443?sni=x.com#N1"
+    choices = iter([tr("dlg.cancel"), tr("dlg.continue_anyway")])
+
+    def choose(dialog):
+        assert "example.com" in dialog.lbl_text.text()
+        assert "test-token" not in dialog.lbl_text.text()
+        assert dialog.button(MessageBox.StandardButton.Cancel).isDefault()
+        label = next(choices)
+        next(btn for btn in dialog.findChildren(QPushButton) if btn.text() == label).click()
+
+    def respond(handler, factory, req):
+        conn = factory(req.host)
+        assert (conn.host, conn.port) == ("8.8.8.8", 8080)
+        assert req.get_header("Host") == "example.com:8080"
+        response = _sized_resp(base64.b64encode(link.encode()))
+        response.code, response.msg = 200, "OK"
+        response.info = lambda: response.headers
+        return response
+
+    monkeypatch.setattr(MessageBox, "exec", choose)
+    resolve = mock.Mock(return_value="8.8.8.8")
+    monkeypatch.setattr(sf, "_resolve_public_ip", resolve)
+    monkeypatch.setattr(urllib.request.HTTPHandler, "do_open", respond)
+    assert not main_win.import_from_text(url)
+    resolve.assert_not_called()
+    assert main_win.import_from_text(url)
+    sub = main_win.subscription_manager.get("example.com")
+    assert sub["servers"][0].host == "9.9.9.9"
+    assert sm.parse_subscription(url)[0] == []
+
+    update = mock.Mock()
+    monkeypatch.setattr(main_win.subscription_manager, "update", update)
+    choices = iter([tr("dlg.cancel"), tr("dlg.continue_anyway")])
+    main_win._refresh_subscription("example.com")
+    update.assert_not_called()
+    main_win._refresh_subscription("example.com")
+    update.assert_called_once_with(sub, confirmed_http_url=url)
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "224.0.0.1"])
+def test_http_consent_still_blocks_nonpublic_hosts(host):
+    url = f"http://{host}/sub"
+    with mock.patch.object(sm, "_open_subscription_request") as opener:
+        links, meta = sm.parse_subscription(url, {"confirmed_http_url": url})
+        assert not links and host in meta["error"]
+        opener.assert_not_called()
+
+
+def test_http_redirect_blocked_after_consent():
+    with pytest.raises(sf._BlockedSubscription):
+        sf._SafeRedirectHandler().redirect_request(
+            urllib.request.Request("http://8.8.8.8/sub"), None, 302, "Found", {}, "http://8.8.8.8/next")
