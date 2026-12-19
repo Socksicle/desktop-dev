@@ -393,6 +393,8 @@ class ServerListPanel(QWidget):
 
         layout = self.layout()
         self.setUpdatesEnabled(False)
+        # Spacer changes can trigger resizeEvent while rows are still detached.
+        layout.setEnabled(False)
         self._button_group.blockSignals(True)
         try:
             for b in self._button_group.buttons():
@@ -504,6 +506,8 @@ class ServerListPanel(QWidget):
 
             layout.addItem(self._bottom_spacer)
         finally:
+            layout.setEnabled(True)
+            layout.activate()
             self._button_group.blockSignals(False)
             self.setUpdatesEnabled(True)
 

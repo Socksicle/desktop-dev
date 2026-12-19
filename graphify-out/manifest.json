@@ -282,10 +282,10 @@
     "semantic_hash": "0fcf28b37824741241b74b1164a37265"
   },
   "tests/test_server_list_virtualization.py": {
-    "mtime": 1797270269.3175445,
-    "seen": 1797690782.948908,
-    "ast_hash": "19669abd35e5c01cbd0e8f7c551cd0b5",
-    "semantic_hash": "19669abd35e5c01cbd0e8f7c551cd0b5"
+    "mtime": 1797697473.6681612,
+    "seen": 1797697503.2544003,
+    "ast_hash": "a27644afca028cc231dde964205fbe07",
+    "semantic_hash": ""
   },
   "tests/test_server_manager.py": {
     "mtime": 1796394540.571073,
@@ -732,16 +732,16 @@
     "semantic_hash": "9f99eced8792110a5aa2a4226a8fd7ea"
   },
   "ui/server_list_panel.py": {
-    "mtime": 1797270269.3195438,
-    "seen": 1797690782.9489717,
-    "ast_hash": "448491241ebdff35e39d30fe48156ec9",
-    "semantic_hash": "448491241ebdff35e39d30fe48156ec9"
+    "mtime": 1797697486.1550517,
+    "seen": 1797697503.2544816,
+    "ast_hash": "e0ae8a892a683cceac4a51735e8f3ddc",
+    "semantic_hash": ""
   },
   "ui/server_list_virtualizer.py": {
-    "mtime": 1797270269.3195438,
-    "seen": 1797690782.9489725,
-    "ast_hash": "a21911446be7ab7c2d4ec009ec600997",
-    "semantic_hash": "a21911446be7ab7c2d4ec009ec600997"
+    "mtime": 1797697133.3931425,
+    "seen": 1797697149.212068,
+    "ast_hash": "73a74a5a937ded536fce005861d55642",
+    "semantic_hash": ""
   },
   "ui/settings_options.py": {
     "mtime": 1796581941.5662491,

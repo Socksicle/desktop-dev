@@ -197,16 +197,21 @@ class ServerListVirtualizer:
         if not self.virtual_groups:
             return
         visible_top, visible_bottom = self.calculate_viewport_range()
+        cards = iter(self.panel._group_cards)
+        spacing = self.panel.layout().spacing()
         curr_y = 0
         for vg in self.virtual_groups:
+            # Collapsed groups still occupy a header, but have no virtual rows.
+            if vg.card is not None:
+                for card in cards:
+                    curr_y += card.sizeHint().height() + spacing
+                    if card is vg.card:
+                        break
             if not vg.is_expanded or not vg.servers:
                 self.sync_group_widgets(vg, 0, 0, take_fn)
                 continue
-            card_h = (vg.card.height() or 56) if vg.card else 0
-            card_spacing = 6 if vg.card else 0
-            group_y = curr_y + card_h + card_spacing
+            group_y = curr_y
             total_h = vg.total_height()
-            curr_y = group_y + total_h + 6
 
             if group_y >= visible_bottom:
                 self.sync_group_widgets(vg, 0, 0, take_fn)
@@ -218,6 +223,11 @@ class ServerListVirtualizer:
                 first = max(0, int(rel_top // vg.ROW_STEP) - 4)
                 last = min(len(vg.servers), int(rel_bottom // vg.ROW_STEP) + 5)
                 self.sync_group_widgets(vg, first, last, take_fn)
+            curr_y += total_h
+            if vg.first_idx > 0:
+                curr_y += spacing
+            if vg.last_idx < len(vg.servers):
+                curr_y += spacing
         self.panel._server_items = [it for vg in self.virtual_groups for it in vg.items]
 
     def clear_spacers(self):

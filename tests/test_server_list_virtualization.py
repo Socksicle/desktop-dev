@@ -104,6 +104,75 @@ def test_virtualization_scrolling_updates_visible_window():
     assert vg.bottom_spacer.height() == (200 - 70) * vg.ROW_STEP
 
 
+def test_virtual_rows_across_collapsed_headers_and_middle_expansion(qapp):
+    scroll = QScrollArea()
+    scroll.resize(400, 600)
+    scroll.setWidgetResizable(True)
+    panel = ServerListPanel(M3Theme())
+    scroll.setWidget(panel)
+    scroll.show()
+    servers = [Server(name=str(i), host=f"s{i}.example", port=443) for i in range(90)]
+    groups = [
+        {"key": "first", "servers": servers[:40]},
+        *[{"key": str(i), "collapsed": True, "servers": [servers[i]]} for i in range(40, 48)],
+        {"key": "middle", "collapsed": True, "servers": servers[48:88]},
+        {"key": "last", "servers": servers[88:]},
+    ]
+    panel.refresh(servers, groups=groups)
+    qapp.processEvents()
+    bar = scroll.verticalScrollBar()
+    bar.setValue(bar.maximum())
+    qapp.processEvents()
+
+    def visible_rows():
+        rows = [item for item in panel.findChildren(ServerItem) if not item.visibleRegion().isEmpty()]
+        return [item.server.name for item in sorted(rows, key=lambda row: row.y())]
+
+    assert visible_rows() == ["88", "89"]
+    groups[-2]["collapsed"] = False
+    panel.refresh(servers, groups=groups)
+    qapp.processEvents()
+    assert visible_rows()[:3] == ["48", "49", "50"]
+    bar.setValue(bar.maximum())
+    qapp.processEvents()
+    names = visible_rows()
+    assert names == [str(i) for i in range(90 - len(names), 90)]
+    assert names[-2:] == ["88", "89"]
+    scroll.close()
+
+
+def test_expanding_large_middle_group_keeps_rows_in_order(qapp):
+    from ui.screen_main import ScreenMain
+
+    screen = ScreenMain(M3Theme())
+    screen.resize(400, 650)
+    screen.show()
+    panel = screen.server_panel
+    servers = [Server(name=str(i), host=f"s{i}.example", port=443) for i in range(1500)]
+    groups = [
+        {"key": str(i), "servers": servers[i * 500:(i + 1) * 500], "collapsed": i == 1}
+        for i in range(3)
+    ]
+    panel.refresh(servers, groups=groups)
+    qapp.processEvents()
+    middle = panel._group_cards[1]
+    bar = screen.scroll.verticalScrollBar()
+    bar.setValue(middle.mapTo(screen.content, QPoint()).y() - 300)
+    qapp.processEvents()
+    with panel.animate_group_change("1", expanding=True):
+        groups[1]["collapsed"] = False
+        panel.refresh(servers, groups=groups)
+    # Propagate layout requests through the panel, list pane and scroll content.
+    for _ in range(3):
+        qapp.processEvents()
+
+    rows = sorted(panel.findChildren(ServerItem), key=lambda row: row.y())
+    visible = [int(row.radio.text()) for row in rows if not row.visibleRegion().isEmpty()]
+    assert 499 in visible and 500 in visible
+    assert visible == list(range(visible[0], visible[-1] + 1))
+    screen.close()
+
+
 def test_virtualization_selection_persistence_outside_window():
     theme = M3Theme()
     panel = ServerListPanel(theme)
