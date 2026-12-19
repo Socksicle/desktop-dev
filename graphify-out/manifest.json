@@ -48,10 +48,10 @@
     "semantic_hash": "d41d8cd98f00b204e9800998ecf8427e"
   },
   "tests/conftest.py": {
-    "mtime": 1796394540.570941,
-    "seen": 1797690782.9488754,
-    "ast_hash": "d7bf5594c26aaffe581b057231acf242",
-    "semantic_hash": "d7bf5594c26aaffe581b057231acf242"
+    "mtime": 1797695747.6872826,
+    "seen": 1797695757.3192592,
+    "ast_hash": "ddc09d25de41e29bbe4f1f9d477b725f",
+    "semantic_hash": ""
   },
   "tests/test_about_update_check.py": {
     "mtime": 1797270269.3165445,

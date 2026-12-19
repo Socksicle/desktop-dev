@@ -114,9 +114,7 @@ def main_win(qapp, monkeypatch, tmp_path):
     if win.server_panel._server_items:
         win.server_panel._server_items[0].radio.setChecked(True)
     yield win
-    try:
-        win.close()
-        win.deleteLater()
-    except Exception:
-        pass
+    # close() starts background firewall cleanup on hosts without a system tray.
+    win.hide()
+    win.deleteLater()
 

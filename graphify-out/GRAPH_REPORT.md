@@ -1,46 +1,46 @@
 # Graph Report - Socksicle  (2026-12-19)
 
 ## Corpus Check
-- 198 files · ~193,611 words
+- 198 files · ~193,619 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 8 file(s) not represented in the graph (top: (none) 2, .graphify-bak 1, .policy 1)
 
 ## Summary
-- 4403 nodes · 11461 edges · 206 communities (103 shown, 103 thin omitted)
-- Extraction: 91% EXTRACTED · 9% INFERRED · 0% AMBIGUOUS · INFERRED: 1052 edges (avg confidence: 0.88)
+- 4403 nodes · 11458 edges · 205 communities (110 shown, 95 thin omitted)
+- Extraction: 91% EXTRACTED · 9% INFERRED · 0% AMBIGUOUS · INFERRED: 1049 edges (avg confidence: 0.88)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `df595a7d`
+- Built from commit: `fac9601a`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - Server
 - pytest
-- get_primary_lan_ip
+- test_lan_proxy.py
 - Connection Manager Settings
-- SecureConfigFileTest
+- server_identity
 - ping.py
 - Animation and Stylesheets
 - set_language
-- ElidedLabel
+- GroupHeaderCard
 - Proxy Link Parsing
 - message_box.py
 - geo_utils.py
 - Settings and Server Sorting
-- singbox_engine.py
+- json
 - updater.py
 - MessageBox
 - AddRoutingRuleDialog
-- Main Window Dashboard
+- RoundedWindow
 - EditSubscriptionDialog
 - KillSwitchManager
 - Virtual Server Lists
 - UpdateDialog
 - test_routing.py
 - startup_utils.py
-- test_xray_configs.py
+- xray_engine.py
 - message_box.py
 - ScreenAbout
 - screen_about.py
@@ -49,15 +49,15 @@
 - .start
 - Tray and Overlay Widgets
 - Color Picker
-- Sing-box Multihop Chains
+- server_model.py
 - THP Subscription Processing
 - test_smart_search.py
 - RoutingExportDialog
-- server_model.py
+- test_connection_manager.py
 - Test Workflow
 - Server Row Rendering
 - ._on_setting_value_changed
-- test_single_instance.py
+- subscription_store.py
 - Sing-box Outbound Transports
 - Release Workflow
 - Routing Profile Controls
@@ -74,7 +74,7 @@
 - Server Import Dialog
 - SlideContainer
 - Experimental Power Button
-- get_portal_accent_color
+- UpdateDialog
 - Native Startup Events
 - Animated Radio Buttons
 - Dashboard Traffic and Multihop
@@ -87,7 +87,7 @@
 - Ping List Reordering
 - Animated Copy Button
 - subscription_store.py
-- HubRow
+- .apply_theme
 - Multihop Selection
 - Routing Import Dialog
 - Traffic Speed Display
@@ -100,72 +100,73 @@
 - Windows Job Objects
 - Subscription Management
 - theme.py
-- test_about_update_check.py
+- ProxyProtocol
 - Telemetry Card
 - Material Scroll Area
 - Settings Option Cards
 - Server Filter Tabs
 - Theme Palette Transitions
 - Shared Test Fixtures
-- test_singbox_version.py
+- SlideDeck
 - .apply_theme
 - Connection Logs
 - Desktop Features and Security
 - WavyLinearProgressBar
 - test_shadowsocks_parser.py
-- test_multihop.py
+- test_killswitch.py
 - M3Theme
 - Tray Menu Tests
 - Circular Avatar Cache
-- .start
+- .clean_stale_rules
 - server_list_panel.py
 - platform_utils.py
 - pytest
 - test_killswitch_async_race_conditions
 - SegmentedPillBar
 - Animated Avatar
-- Settings Combo Box
-- _FaviconFetchWorker
+- RoutingRule
+- CardActiveServer
 - ExpressiveStack
-- Settings Persistence
+- test_platform_admin_utils.py
 - Scrollbar Overlay
 - SingBoxControlAPI
 - Third-party Licensing
-- FaviconResolver
+- SignalBarsView
 - Connection Thread Dispatch
 - Ping Reorder Motion
 - .auto_import_from_clipboard
-- icon_resolver.py
+- _find_binary
 - Desktop Engineering Guidelines
 - Dashboard Screenshot
-- _AccentCard
-- ._setup_ui
+- _AsyncProbeJob
+- set_autostart
 - ui/notification.py
-- importlib_rmtree
-- SquircleIconWidget
-- .test_engine_propagation_and_cert_hint
+- GroupReveal
+- detect_flag
 - _Socks5RateLimitedServer
 - ThemeSwatchButton
 - _AvatarFetchJob
+- test_subscription_ui_and_management_flow
 - Privacy and Subscriptions
 - Windows OTA Updates
-- is_singbox_version_supported
+- _SmoothTile
 - _conflict_manager
 - Hardware ID Field
 - About Screen Preview
 - Settings Screen Preview
 - server_model.py
-- show_lan_qr_dialog
+- routing_import_dialog.py
 - get_single_instance_name
 - geo_utils.py
+- prepare_file_dialog_theme
 - Traffic Direction Arrows
 - Wintun Permissions
-- Server Dialog Tests
+- _lerp_color
+- _qapp_available
 - Connection Toggle Shortcut
 - test_subscription_multinode.py
 - _FakeProc
 - Settings Card Spacing
-- .test_port_availability_and_selection
 - Usage and Ping Icons
 - Alert Icons
 - Globe Icons
@@ -215,55 +216,56 @@
 - validate_github_url
 - _QuicPingProtocol
 - BottomFadeOverlay
-- humanize_error
-- export_payload
-- server_filter.py
 - test_about_update_check.py
 
 ## God Nodes (most connected - your core abstractions)
 1. `tr()` - 288 edges
-2. `M3Theme` - 160 edges
+2. `M3Theme` - 159 edges
 3. `Server` - 141 edges
 4. `RoundedWindow` - 119 edges
 5. `SettingsScreen` - 100 edges
-6. `ProxyProtocol` - 99 edges
+6. `ProxyProtocol` - 98 edges
 7. `ConnectionManager` - 89 edges
 8. `MessageBox` - 88 edges
 9. `SingBoxEngine` - 68 edges
 10. `ServerListPanel` - 66 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `main_win()` --uses--> `ProxyProtocol`  [INFERRED]
-  tests/conftest.py → utils/server_model.py
-- `test_xray_custom_dns()` --uses--> `ProxyProtocol`  [INFERRED]
-  tests/test_custom_dns.py → utils/server_model.py
-- `test_xray_rejects_dot_dns()` --uses--> `ProxyProtocol`  [INFERRED]
-  tests/test_custom_dns.py → utils/server_model.py
-- `ResolveEngineRoutingTest` --uses--> `ProxyProtocol`  [INFERRED]
-  tests/test_engine_manager.py → utils/server_model.py
-- `TestSingBoxHysteria2Config` --uses--> `ProxyProtocol`  [INFERRED]
+- `TestHysteria2LinkParser` --uses--> `ProxyProtocol`  [INFERRED]
   tests/test_hysteria2.py → utils/server_model.py
+- `TestServerModelRoundTrip` --uses--> `ProxyProtocol`  [INFERRED]
+  tests/test_link_parser.py → utils/server_model.py
+- `NeedsXrayBridgeTest` --uses--> `ProxyProtocol`  [INFERRED]
+  tests/test_xray_bridge_auto.py → utils/server_model.py
+- `SingBoxBridgeConfigGenerationTest` --uses--> `ProxyProtocol`  [INFERRED]
+  tests/test_xray_bridge_auto.py → utils/server_model.py
+- `XrayEngineStreamSettingsNormalizationTest` --uses--> `ProxyProtocol`  [INFERRED]
+  tests/test_xray_bridge_auto.py → utils/server_model.py
 
 ## Import Cycles
 - 2-file cycle: `utils/routing_profiles.py -> utils/routing_rules.py -> utils/routing_profiles.py`
 
-## Communities (206 total, 103 thin omitted)
+## Communities (205 total, 95 thin omitted)
 
 ### Community 0 - "Server"
-Cohesion: 0.07
-Nodes (31): test_singbox_tun_custom_dns(), TestHysteria2LinkParser, TestServerModelRoundTrip, test_singbox_config_includes_routing_rules(), _flat_names(), test_expired_selection_keeps_connected_server(), test_hotswap_xhttp_shows_info_dialog(), test_selection_subscription_update_and_fallback() (+23 more)
+Cohesion: 0.06
+Nodes (26): TestHysteria2LinkParser, TestServerModelRoundTrip, _chain_config(), pair(), test_config_has_no_direct_or_single_hop_route(), test_ip_entry_needs_no_direct_dns(), test_linux_tun_chain_uses_native_redirect_without_bypass(), test_unsupported_expired_or_same_endpoint_fails_before_build() (+18 more)
 
 ### Community 1 - "pytest"
-Cohesion: 0.07
-Nodes (13): _make_getcap_output(), fake_run(), TestCapabilities, TestWriteConfig, test_windows_transaction_keeps_or_restores_correct_files(), wait_for(), windows_host(), find_free_api_port() (+5 more)
+Cohesion: 0.04
+Nodes (24): LinuxDeathGuardTest, launcher(), _qapp_available(), _make_getcap_output(), fake_run(), TestCapabilities, TestWriteConfig, test_base_test_exit_status_and_no_real_startup() (+16 more)
 
-### Community 2 - "get_primary_lan_ip"
-Cohesion: 0.17
-Nodes (6): test_build_socks5_uri_and_password_generation(), test_lan_ip_discovery_filters_loopback_linklocal_and_tun(), test_lan_ip_discovery_prefers_default_route_ip(), build_socks5_uri(), generate_lan_password(), get_primary_lan_ip()
+### Community 2 - "test_lan_proxy.py"
+Cohesion: 0.09
+Nodes (17): test_xray_custom_dns(), test_xray_rejects_dot_dns(), _sample_server(), test_build_socks5_uri_and_password_generation(), test_lan_ip_discovery_filters_loopback_linklocal_and_tun(), test_lan_ip_discovery_prefers_default_route_ip(), test_singbox_and_xray_reject_invalid_lan_config(), test_singbox_lan_inbound_disabled_noauth_and_auth() (+9 more)
 
 ### Community 3 - "Connection Manager Settings"
-Cohesion: 0.05
-Nodes (22): test_connect_disconnect_updates_the_ui(), ConnectionManagerApplySettingsTest, ConnectionManagerDisconnectTest, ConnectionManagerInitTest, ConnectionManagerPingTest, ConnectionManagerProbeTest, ConnectionManagerSwitchEngineTest, ConnectionManagerToggleSerializationTest (+14 more)
+Cohesion: 0.06
+Nodes (18): test_connect_disconnect_updates_the_ui(), ConnectionManagerApplySettingsTest, ConnectionManagerDisconnectTest, ConnectionManagerInitTest, ConnectionManagerPingTest, ConnectionManagerProbeTest, ConnectionManagerSwitchEngineTest, ConnectionManagerToggleSerializationTest (+10 more)
+
+### Community 4 - "server_identity"
+Cohesion: 0.13
+Nodes (4): test_tun_linux_grant_capabilities_success_and_failure(), _PauseRequest, valid_multihop_pair(), server_identity()
 
 ### Community 5 - "ping.py"
 Cohesion: 0.04
@@ -271,15 +273,15 @@ Nodes (49): test_disconnect_cancels_inflight_geo_and_ping_token(), _auto_cleanup
 
 ### Community 6 - "Animation and Stylesheets"
 Cohesion: 0.07
-Nodes (7): motion_on(), test_real_classic_page_and_group_transitions(), test_shortcuts_registered_on_main_window(), fluid_easing(), motion_enabled(), spatial_easing(), set_role()
+Nodes (9): test_shortcuts_registered_on_main_window(), fluid_easing(), motion_enabled(), spatial_easing(), set_role(), get_installed_applications(), _parse_desktop_file(), _resolve_linux_icon() (+1 more)
 
 ### Community 7 - "set_language"
 Cohesion: 0.06
-Nodes (26): _format_signature(), _restore_language(), test_i18n_catalogs_integrity(), test_live_language_switch_retranslates_open_settings_and_navigation(), test_lookup_fallbacks_and_plural_rules(), _used_tr_keys(), test_expiry_display_distinguishes_unlimited_expired_and_partial_days(), test_platform_elevation_and_killswitch_rules() (+18 more)
+Nodes (25): _format_signature(), _restore_language(), test_i18n_catalogs_integrity(), test_live_language_switch_retranslates_open_settings_and_navigation(), test_lookup_fallbacks_and_plural_rules(), _used_tr_keys(), test_expiry_display_distinguishes_unlimited_expired_and_partial_days(), test_platform_elevation_and_killswitch_rules() (+17 more)
 
-### Community 8 - "ElidedLabel"
+### Community 8 - "GroupHeaderCard"
 Cohesion: 0.06
-Nodes (5): CardActiveServer, _SmoothTile, ChevronView, ElidedLabel, RoutingSectionHeader
+Nodes (5): ChevronView, ElidedLabel, GroupHeaderCard, _solid_icon(), RoutingSectionHeader
 
 ### Community 9 - "Proxy Link Parsing"
 Cohesion: 0.07
@@ -293,13 +295,13 @@ Nodes (28): test_apply_hyprland_window_rules(), test_configure_main_window_float
 Cohesion: 0.29
 Nodes (7): FakeSocket, _response(), test_parser_reads_valid_responses(), test_parser_rejects_errors_and_malformed_input(), test_parser_sets_socket_timeout(), test_parser_trims_body_to_content_length(), _read_http_response()
 
-### Community 13 - "singbox_engine.py"
-Cohesion: 0.04
-Nodes (38): LinuxDeathGuardTest, launcher(), _qapp_available(), test_base_test_exit_status_and_no_real_startup(), CleanupTest, ProcessLivenessPlatformTest, _sleep_proc(), _secure_config_file() (+30 more)
+### Community 13 - "json"
+Cohesion: 0.06
+Nodes (28): CleanupTest, EngineIntegrationTest, FreePortTest, importlib_rmtree(), MarkerTest, ProcessLivenessPlatformTest, _sleep_proc(), cleanup_stale_engines() (+20 more)
 
 ### Community 14 - "updater.py"
-Cohesion: 0.11
-Nodes (22): build_bundle(), main(), exact_version(), module_files(), parse_manifest(), runtime_id(), safe_child(), sha256_file() (+14 more)
+Cohesion: 0.13
+Nodes (20): build_bundle(), main(), exact_version(), module_files(), parse_manifest(), runtime_id(), safe_child(), sha256_file() (+12 more)
 
 ### Community 15 - "MessageBox"
 Cohesion: 0.07
@@ -309,117 +311,113 @@ Nodes (4): MessageBox, apply_button_style(), ButtonRole, StandardButton
 Cohesion: 0.13
 Nodes (3): test_add_routing_rule_dialog(), AddRoutingRuleDialog, _create_input()
 
-### Community 17 - "Main Window Dashboard"
-Cohesion: 0.06
-Nodes (13): test_dashboard_has_no_summary_or_ip_even_with_saved_card_options(), test_experiment_gate_does_not_replace_saved_window_geometry(), test_experiment_hidden_at_start_even_if_saved(), test_tun_linux_grant_capabilities_success_and_failure(), test_sub_update_failed_modal_suppression(), test_ctrl_r_refreshes_selected_subscription(), test_ctrl_r_suppressed_when_focus_in_line_edit(), test_main_window_server_sort_and_ping_finished() (+5 more)
-
-### Community 18 - "EditSubscriptionDialog"
-Cohesion: 0.10
-Nodes (4): test_switch_handles_rapid_second_click(), test_subscription_ui_and_management_flow(), EditSubscriptionDialog, _toggle_desc()
+### Community 17 - "RoundedWindow"
+Cohesion: 0.05
+Nodes (14): main_win(), _qapp_available(), test_dashboard_has_no_summary_or_ip_even_with_saved_card_options(), test_experiment_gate_does_not_replace_saved_window_geometry(), test_experiment_hidden_at_start_even_if_saved(), main_win(), test_sub_update_failed_modal_suppression(), test_ctrl_r_refreshes_selected_subscription() (+6 more)
 
 ### Community 19 - "KillSwitchManager"
-Cohesion: 0.06
-Nodes (19): _NetshResult, test_clean_stale_linux_without_root_warns(), test_clean_stale_windows_without_admin(), test_killswitch_basics_and_admin_check(), test_killswitch_cleanup_and_encoding_safety(), test_killswitch_linux_nftables_lifecycle_and_rollback(), test_killswitch_windows_failure_safeties(), test_killswitch_windows_lifecycle_and_multinode() (+11 more)
+Cohesion: 0.17
+Nodes (3): test_killswitch_cleanup_and_encoding_safety(), test_read_windows_policy(), KillSwitchManager
 
 ### Community 20 - "Virtual Server Lists"
-Cohesion: 0.08
-Nodes (11): _qapp_available(), test_grouped_search_filters_each_group_once(), test_server_row_reuses_text_without_country_tiles(), test_shared_fonts_across_animated_radio_buttons(), test_virtualization_ping_result_updates_when_scrolled_into_view(), test_virtualization_rebinds_only_rows_entering_the_window(), track(), test_virtualization_scrolling_updates_visible_window() (+3 more)
+Cohesion: 0.11
+Nodes (10): test_grouped_search_filters_each_group_once(), test_server_row_reuses_text_without_country_tiles(), test_shared_fonts_across_animated_radio_buttons(), test_virtualization_ping_result_updates_when_scrolled_into_view(), test_virtualization_rebinds_only_rows_entering_the_window(), track(), test_virtualization_scrolling_updates_visible_window(), test_virtualization_selection_persistence_outside_window() (+2 more)
 
 ### Community 21 - "UpdateDialog"
-Cohesion: 0.08
-Nodes (10): test_git_update_source_checkout(), test_update_dialog_falls_back_to_official_installer_on_verification_error(), test_update_dialog_prepares_helper_then_uses_normal_shutdown(), _LegalTextEdit, _DeltaDownloadJob, _DeltaDownloadWorker, _GitUpdateJob, UpdateDialog (+2 more)
+Cohesion: 0.09
+Nodes (8): test_git_update_source_checkout(), _LegalTextEdit, _DeltaDownloadJob, _DeltaDownloadWorker, _GitUpdateJob, apply_git_update(), can_apply_git_update(), restart_source_app()
 
 ### Community 22 - "test_routing.py"
-Cohesion: 0.09
-Nodes (33): test_save_and_load_routing_rules_active_profile_sync(), _qapp_available(), test_add_routing_rule_dialog_action_bar(), test_build_singbox_rules(), test_build_xray_rules(), test_clean_rule_value(), test_clean_rule_value_query_and_fragment(), test_export_routing_payload() (+25 more)
+Cohesion: 0.06
+Nodes (25): _qapp_available(), test_add_routing_rule_dialog_action_bar(), test_build_singbox_rules(), test_build_xray_rules(), test_clean_rule_value(), test_clean_rule_value_query_and_fragment(), test_favicon_cache_dir_isolation_and_getattr(), test_favicon_resolver_offline() (+17 more)
 
 ### Community 23 - "startup_utils.py"
 Cohesion: 0.03
-Nodes (34): _apply_platform_style(), main(), parse_args(), _show_update_result(), CLIMinimizedTest, ExitCodeTest, LinuxPathTest, NoConsoleStreamTest (+26 more)
+Nodes (41): _apply_platform_style(), main(), parse_args(), _show_update_result(), CLIMinimizedTest, ExitCodeTest, LinuxPathTest, NoConsoleStreamTest (+33 more)
 
-### Community 24 - "test_xray_configs.py"
-Cohesion: 0.09
-Nodes (16): test_xray_custom_dns(), test_xray_rejects_dot_dns(), _FakeServer, _qapp_available(), XrayDnsAndProtocolTest, XrayFullConfigTest, XraySSAndTrojanConfigTest, XrayStreamSettingsTest (+8 more)
+### Community 24 - "xray_engine.py"
+Cohesion: 0.04
+Nodes (34): CheckLocalPortTest, EngineBinaryDiscoveryAndUsabilityTest, EngineMetadataAndTargetTest, EngineTypeTest, _magic_for_this_platform(), _make_file(), _qapp_available(), _free_port() (+26 more)
 
 ### Community 25 - "message_box.py"
-Cohesion: 0.07
-Nodes (8): BadgeWidget, get_card_stylesheet(), get_icon_style(), Icon, _parse_badge_color(), resolve_theme(), configure_window(), find_overlay_target()
+Cohesion: 0.12
+Nodes (6): BadgeWidget, get_card_stylesheet(), get_icon_style(), Icon, _parse_badge_color(), resolve_theme()
 
 ### Community 26 - "ScreenAbout"
 Cohesion: 0.10
-Nodes (9): run_base_test(), test_app_version_does_not_probe_cwd(), test_screen_about_full_flow(), test_update_dialog_renders_markdown_and_screen_about_integration(), ScreenAbout, get_real_app_version(), get_socksicle_user_agent(), format_v() (+1 more)
+Nodes (9): test_screen_about_full_flow(), test_system_info_and_device_name_retrieval(), get_real_core_engine(), get_real_hwid(), get_real_os_version(), _make_line_pixmap(), _rgba_css(), ScreenAbout (+1 more)
 
 ### Community 27 - "screen_about.py"
-Cohesion: 0.08
-Nodes (11): test_system_info_and_device_name_retrieval(), format_legal_html(), LegalDialog, apply_m3_scrollbar(), get_m3_scrollbar_stylesheet(), Contributor, get_real_core_engine(), get_real_hwid() (+3 more)
+Cohesion: 0.09
+Nodes (7): format_legal_html(), LegalDialog, load_legal_text(), apply_m3_scrollbar(), get_m3_scrollbar_stylesheet(), Contributor, ui_font()
 
 ### Community 28 - "Routing Profile Management"
-Cohesion: 0.11
-Nodes (23): test_create_and_clone_routing_profile(), test_delete_routing_profile(), test_export_and_import_all_profiles_bundle(), test_export_and_import_single_profile(), test_get_profile_rules(), test_migration_empty_settings(), test_migration_legacy_flat_config_to_default_profile(), test_switch_routing_profile() (+15 more)
+Cohesion: 0.08
+Nodes (30): test_delete_routing_profile(), test_export_and_import_all_profiles_bundle(), test_export_and_import_single_profile(), test_list_and_get_active_profiles(), test_rename_routing_profile(), test_switch_routing_profile(), test_export_routing_payload(), test_import_routing_corrupt_json() (+22 more)
+
+### Community 29 - "Proxy Engine Lifecycle"
+Cohesion: 0.05
+Nodes (4): humanize_error(), ProxyEngine, _reserve_port(), humanize_error()
 
 ### Community 30 - ".start"
-Cohesion: 0.10
-Nodes (9): test_singbox_engine_get_clash_api_info(), PdeathsigAndProcessLifecycleTest, ProxyEngineBaseTest, SingBoxEngineTunCapabilitiesTest, test_linux_engine_starts_chain_with_both_nodes(), ConnectionFlowTest, SingBoxEngineBridgeLifecycleTest, SingBoxEngine (+1 more)
+Cohesion: 0.05
+Nodes (12): test_singbox_engine_get_clash_api_info(), PdeathsigAndProcessLifecycleTest, ProxyEngineBaseTest, SecureConfigFileTest, SingBoxEngineTunCapabilitiesTest, test_linux_engine_starts_chain_with_both_nodes(), ConnectionFlowTest, _completed() (+4 more)
 
 ### Community 32 - "Color Picker"
 Cohesion: 0.07
 Nodes (4): ColorPickerDialogTest, ColorPickerDialog, _HueBar, _SVPlane
 
-### Community 33 - "Sing-box Multihop Chains"
-Cohesion: 0.08
-Nodes (23): _sample_server(), test_singbox_and_xray_reject_invalid_lan_config(), test_singbox_lan_inbound_disabled_noauth_and_auth(), test_xray_lan_inbound_noauth_and_auth(), _apply_tunnel_options(), _build_dns_servers(), _build_mux_block(), _build_node_outbound() (+15 more)
+### Community 33 - "server_model.py"
+Cohesion: 0.05
+Nodes (26): _qapp_available(), SingBoxDnsServerTest, test_get_singbox_version_no_binary(), test_get_singbox_version_parses_stdout(), test_get_singbox_version_unknown_on_failure(), test_is_singbox_version_supported(), test_parse_singbox_version_invalid(), test_parse_singbox_version_supported_formats() (+18 more)
 
 ### Community 34 - "THP Subscription Processing"
 Cohesion: 0.08
 Nodes (11): test_thp_async_probe_and_queue(), test_thp_dns_cache_and_single_flight(), test_thp_dns_timeout_does_not_poison_cache(), test_thp_probe_sync_scenarios(), test_thp_sort_key_order(), fake_probe(), parse_target_endpoint(), Thp (+3 more)
 
 ### Community 35 - "test_smart_search.py"
-Cohesion: 0.16
-Nodes (13): sample_servers(), test_combined_filters(), test_filter_by_country(), test_filter_by_ping(), test_filter_by_protocol(), test_filter_offline(), test_free_text_search_remains_functional(), test_parse_search_query_empty() (+5 more)
-
-### Community 36 - "RoutingExportDialog"
 Cohesion: 0.12
-Nodes (3): get_file_dialog_style(), prepare_file_dialog_theme(), RoutingExportDialog
+Nodes (15): sample_servers(), test_combined_filters(), test_filter_by_country(), test_filter_by_ping(), test_filter_by_protocol(), test_filter_offline(), test_free_text_search_remains_functional(), test_parse_search_query_empty() (+7 more)
 
-### Community 37 - "server_model.py"
-Cohesion: 0.03
-Nodes (48): _qapp_available(), EngineRegistryAndLookupTest, _qapp_available(), ResolveEngineRoutingTest, fake_check(), CheckLocalPortTest, EngineBinaryDiscoveryAndUsabilityTest, EngineMetadataAndTargetTest (+40 more)
+### Community 37 - "test_connection_manager.py"
+Cohesion: 0.05
+Nodes (22): _qapp_available(), EngineRegistryAndLookupTest, _qapp_available(), ResolveEngineRoutingTest, fake_check(), test_connecting_animation_and_status(), test_opening_search_keeps_main_page_scroll(), test_quit_app_hides_ui_immediately_and_cleans_up_off_thread() (+14 more)
 
 ### Community 38 - "Test Workflow"
 Cohesion: 0.06
 Nodes (37): concurrency, cancel-in-progress, group, QT_QPA_PLATFORM, jobs, lint, test, permissions (+29 more)
 
 ### Community 39 - "Server Row Rendering"
-Cohesion: 0.10
-Nodes (4): test_lazy_timer_and_animation_allocation(), ServerItem, WidgetPool, SignalBarsView
+Cohesion: 0.17
+Nodes (3): test_lazy_timer_and_animation_allocation(), ServerItem, WidgetPool
 
 ### Community 40 - "._on_setting_value_changed"
-Cohesion: 0.07
-Nodes (11): main_win(), _qapp_available(), main_win(), _qapp_available(), test_header_buttons_emit(), _click_event(), test_engine_setting_selection_and_transitions(), test_header_tun_badge_lifecycle_and_sync() (+3 more)
+Cohesion: 0.20
+Nodes (3): _click_event(), test_engine_setting_selection_and_transitions(), test_header_tun_badge_lifecycle_and_sync()
 
-### Community 41 - "test_single_instance.py"
-Cohesion: 0.14
-Nodes (7): test_notify_nonexistent_server_fails_cleanly(), test_server_and_client_notification(), test_setup_single_instance_server_registers_about_to_quit(), test_setup_single_instance_server_without_qapp(), notify_running_instance(), setup_single_instance_server(), SingleInstanceServer
+### Community 41 - "subscription_store.py"
+Cohesion: 0.11
+Nodes (17): test_subscription_metadata_and_description(), _mock_resp(), test_subscription_fetch_and_manager_errors(), format_subscription_error(), _safe_url_host(), _decode_maybe_base64(), _extract_description(), _extract_inbody_metadata() (+9 more)
 
 ### Community 42 - "Sing-box Outbound Transports"
-Cohesion: 0.06
-Nodes (27): TestSingBoxHysteria2Config, _qapp_available(), SingBoxDnsServerTest, SingBoxTransportTest, SingBoxTrojanConfigTest, SingBoxTuicConfigTest, SingBoxVlessConfigTest, SingBoxVmessConfigTest (+19 more)
+Cohesion: 0.07
+Nodes (25): TestSingBoxHysteria2Config, _qapp_available(), SingBoxTransportTest, SingBoxTrojanConfigTest, SingBoxTuicConfigTest, SingBoxVmessConfigTest, _build_singbox_anytls_outbound(), _build_singbox_http_outbound() (+17 more)
 
 ### Community 43 - "Release Workflow"
 Cohesion: 0.07
 Nodes (31): name, runs-on, steps, name, runs-on, steps, jobs, build-linux (+23 more)
 
 ### Community 44 - "Routing Profile Controls"
-Cohesion: 0.10
-Nodes (14): _qapp_available(), test_routing_export_dialog_save_and_copy(), test_routing_profile_bar_export_actions(), test_routing_profile_bar_import_action_invalid_json(), test_routing_profile_bar_import_action_success(), test_routing_profile_bar_initialization(), test_routing_profile_bar_new_profile_action(), test_format_routing_error() (+6 more)
+Cohesion: 0.11
+Nodes (10): _qapp_available(), test_routing_profile_bar_import_action_invalid_json(), test_routing_profile_bar_import_action_success(), test_routing_profile_bar_initialization(), test_routing_profile_bar_new_profile_action(), test_format_routing_error(), RoutingProfileBar, clone_routing_profile() (+2 more)
 
 ### Community 45 - "_generate_config"
-Cohesion: 0.10
-Nodes (7): _FakeServer, SingBoxPortsConfigTest, SingBoxSelectorActiveServerTest, SingBoxSSConfigTest, SingBoxTunConfigTest, SingBoxTunnelOptionsTest, _generate_config()
+Cohesion: 0.12
+Nodes (9): test_singbox_tun_custom_dns(), test_singbox_config_includes_routing_rules(), _FakeServer, SingBoxPortsConfigTest, SingBoxSelectorActiveServerTest, SingBoxTunConfigTest, SingBoxTunnelOptionsTest, SingBoxVlessConfigTest (+1 more)
 
 ### Community 46 - "TwinSock Cryptography"
-Cohesion: 0.11
-Nodes (22): test_share_token_roundtrips_and_bundles(), test_vault_sealing_properties(), test_vault_tamper_and_legacy_handling(), _seal_subscription(), _b64url(), _b64url_decode(), decrypt_field(), decrypt_share() (+14 more)
+Cohesion: 0.06
+Nodes (34): test_save_manual_servers_atomic(), test_save_manual_servers_failure_preserves_original(), _ss_link(), test_export_import_and_file_safety(), test_save_settings_is_atomic_and_handles_oserror(), test_share_key_generation_and_persistence(), test_share_token_edge_cases_and_tampering(), test_share_token_roundtrips_and_bundles() (+26 more)
 
 ### Community 48 - "Desktop Notifications"
 Cohesion: 0.30
@@ -429,33 +427,45 @@ Nodes (4): test_notification_manager_all_types_enabled(), test_notification_mana
 Cohesion: 0.14
 Nodes (15): test_generate_singbox_vless_outbounds(), test_generate_xray_vless_outbounds(), test_parse_vless_variants_and_invalid_inputs(), test_round_trip_export_and_parse(), test_to_server_and_from_server_bridge(), _default_alpn(), effective_sni(), export_vless_url() (+7 more)
 
+### Community 51 - "RoutingRuleRow"
+Cohesion: 0.16
+Nodes (5): test_routing_rule_row_app_subtitle(), test_squircle_icon_widget(), _color_alpha(), RoutingRuleRow, SquircleIconWidget
+
 ### Community 52 - "Routing Screen Persistence"
 Cohesion: 0.14
-Nodes (7): test_routing_screen_view_with_profile_bar_integration(), test_routing_screen_empty_state_and_theme(), test_routing_screen_rule_deletion_isolated(), RoutingScreenView, get_profile_rules(), save_section_rules(), load_routing_rules()
+Nodes (10): test_routing_screen_view_with_profile_bar_integration(), test_migration_empty_settings(), test_migration_legacy_flat_config_to_default_profile(), test_routing_screen_empty_state_and_theme(), test_routing_screen_rule_deletion_isolated(), RoutingScreenView, ensure_routing_profiles(), get_profile_rules() (+2 more)
 
 ### Community 53 - "Clash Traffic Monitoring"
 Cohesion: 0.08
 Nodes (5): test_clash_traffic_monitor_handles_closed_fp_attribute_error(), test_clash_traffic_monitor_handles_timeout_then_data(), test_clash_traffic_monitor_streams_and_stops(), on_traffic(), ClashTrafficMonitor
 
 ### Community 54 - "Floating Action Buttons"
+Cohesion: 0.06
+Nodes (6): motion_on(), test_real_classic_page_and_group_transitions(), FloatingAddButton, FloatingButton, FloatingSearchButton, _mix()
+
+### Community 55 - "Server Import Dialog"
 Cohesion: 0.09
-Nodes (4): FloatingAddButton, FloatingButton, FloatingSearchButton, _mix()
+Nodes (3): test_show_add_dialog_adds_server(), test_add_server_dialog_hints_tws3(), AddServerDialog
 
 ### Community 56 - "SlideContainer"
-Cohesion: 0.10
-Nodes (4): test_slide_container_sizing_and_transitions(), SlideContainer, _on_done(), SlideDeck
+Cohesion: 0.17
+Nodes (3): test_slide_container_sizing_and_transitions(), SlideContainer, _on_done()
 
-### Community 58 - "get_portal_accent_color"
-Cohesion: 0.14
-Nodes (6): XDGPortalThemeTest, get_portal_accent_color(), get_portal_color_scheme(), _parse_portal_accent_color(), read_portal_setting(), _unwrap_dbus_variant()
+### Community 58 - "UpdateDialog"
+Cohesion: 0.12
+Nodes (10): run_base_test(), test_app_version_does_not_probe_cwd(), test_update_dialog_falls_back_to_official_installer_on_verification_error(), test_update_dialog_prepares_helper_then_uses_normal_shutdown(), test_update_dialog_renders_markdown_and_screen_about_integration(), UpdateDialog, get_real_app_version(), can_apply_windows_delta() (+2 more)
 
 ### Community 59 - "Native Startup Events"
 Cohesion: 0.14
 Nodes (5): _make_msg(), __new__(), test_tray_and_power_native_filters(), LinuxDBusPowerNetworkFilter, _subscribe_dbus_signal()
 
 ### Community 60 - "Animated Radio Buttons"
-Cohesion: 0.11
+Cohesion: 0.12
 Nodes (3): AnimatedRadioButton, _get_shared_fonts(), role_colors()
+
+### Community 61 - "Dashboard Traffic and Multihop"
+Cohesion: 0.19
+Nodes (3): test_screen_main_traffic_widget_setting_toggle(), test_conditional_badge_tracks_status_without_empty_space(), ScreenMain
 
 ### Community 62 - "TaskbarView"
 Cohesion: 0.16
@@ -474,24 +484,36 @@ Cohesion: 0.09
 Nodes (21): patterns, prefix, prefix-development, default-days, actions, python-minor-patch, patterns, update-types (+13 more)
 
 ### Community 68 - "Ping List Reordering"
-Cohesion: 0.10
-Nodes (4): GroupReveal, PingReorder, _Row, row_identity()
+Cohesion: 0.15
+Nodes (3): PingReorder, _Row, row_identity()
+
+### Community 69 - "Animated Copy Button"
+Cohesion: 0.08
+Nodes (3): _AccentCard, _lerp_color(), _MorphCopyButton
 
 ### Community 70 - "subscription_store.py"
-Cohesion: 0.04
-Nodes (45): test_subscription_metadata_and_description(), _mock_resp(), _sized_resp(), test_is_cross_origin(), test_pinned_connection_tcp_to_ip_tls_to_hostname(), test_read_limited_body_chunked(), test_read_limited_body_slowloris_timeout(), test_redirect_cross_origin_strips_xhwid() (+37 more)
+Cohesion: 0.05
+Nodes (26): _sized_resp(), test_is_cross_origin(), test_pinned_connection_tcp_to_ip_tls_to_hostname(), test_read_limited_body_chunked(), test_read_limited_body_slowloris_timeout(), test_redirect_cross_origin_strips_xhwid(), test_redirect_hop_count_capped(), test_redirect_same_origin_preserves_xhwid() (+18 more)
+
+### Community 71 - ".apply_theme"
+Cohesion: 0.07
+Nodes (4): test_settings_screen_card_routing_theme(), HubRow, _SettingsComboBox, _style_beta_badge()
 
 ### Community 72 - "Multihop Selection"
 Cohesion: 0.18
 Nodes (17): item_by_key(), node(), test_alt_click_selects_and_clears_without_touching_live_connection(), test_alt_on_ping_animation_surface_does_not_dispatch_ordinary_click(), test_alt_x_clears_prepared_pair(), test_configure_shortcut_is_gone_and_status_badge_is_not_an_action(), test_connect_rechecks_both_hops_for_xray_bridge(), test_draft_dialog_does_not_offer_live_connection_swap() (+9 more)
 
 ### Community 74 - "Traffic Speed Display"
-Cohesion: 0.18
-Nodes (7): _app(), test_format_speed_units(), test_screen_main_traffic_widget_setting_toggle(), test_screen_main_traffic_widget_visibility_and_position(), test_traffic_speed_widget_updates_and_resets(), TrafficSpeedWidget, format_speed()
+Cohesion: 0.21
+Nodes (6): _app(), test_format_speed_units(), test_screen_main_traffic_widget_visibility_and_position(), test_traffic_speed_widget_updates_and_resets(), TrafficSpeedWidget, format_speed()
 
 ### Community 76 - "Tray Pause Tests"
-Cohesion: 0.12
+Cohesion: 0.11
 Nodes (4): pause_context(), test_kill_switch_blocks_pause_and_never_touches_rules(), test_tray_pause_uses_exact_active_server_even_if_other_row_selected(), test_unavailable_target_cancels_pause_without_changing_servers()
+
+### Community 78 - "TunToggleBar"
+Cohesion: 0.08
+Nodes (4): _qapp_available(), test_header_buttons_emit(), HeaderBar, TunToggleBar
 
 ### Community 79 - "Ping Animation Tests"
 Cohesion: 0.15
@@ -506,12 +528,12 @@ Cohesion: 0.09
 Nodes (10): _link(), test_subscription_add_remote_title_and_deduplication(), test_subscription_update_remote_title_and_custom_overrides(), test_subscription_import_drops_insecure_flag(), test_subscription_pinned_cert_does_not_disable_singbox_tls(), test_multinode_same_host_and_format_parsing(), _drop_untrusted_insecure(), SubscriptionManager (+2 more)
 
 ### Community 83 - "theme.py"
-Cohesion: 0.07
-Nodes (32): M3ThemeTest, test_amoled_palette_is_pure_monochrome(), test_custom_seed_resolution(), test_dislike_analyzer(), test_dominant_color_extraction(), test_hct_blue_seed_keeps_its_hue_in_palette(), test_hct_matches_material_reference(), test_hct_to_rgb_gamut_and_round_trip() (+24 more)
+Cohesion: 0.06
+Nodes (35): M3ThemeTest, test_amoled_palette_is_pure_monochrome(), test_custom_seed_resolution(), test_dislike_analyzer(), test_dominant_color_extraction(), test_hct_blue_seed_keeps_its_hue_in_palette(), test_hct_matches_material_reference(), test_hct_to_rgb_gamut_and_round_trip() (+27 more)
 
-### Community 84 - "test_about_update_check.py"
+### Community 84 - "ProxyProtocol"
 Cohesion: 0.18
-Nodes (10): _release_response(), test_about_button_checks_selected_channel(), test_update_channel_urls_and_settings_combo(), _UpdateCheckJob, fetch_latest_release(), get_releases_api_url(), get_releases_base_url(), _is_official_asset() (+2 more)
+Nodes (12): SingBoxSSConfigTest, test_anytls_link_parsing_roundtrip_and_singbox_outbound(), test_config_tag_badge_for_socks_and_http(), test_parse_http_and_https_variants(), test_parse_socks_variants(), test_server_dict_roundtrip_preserves_socks_and_http_fields(), test_singbox_outbound_generation_for_socks_and_http(), test_ssh_link_parsing_roundtrip_and_singbox_outbound() (+4 more)
 
 ### Community 89 - "Theme Palette Transitions"
 Cohesion: 0.13
@@ -521,13 +543,9 @@ Nodes (4): apply_theme_tokens(), theme_tokens(), ThemeSnapshotFade, clear_cache(
 Cohesion: 0.14
 Nodes (8): _disable_sub_auto_update(), _drain_qt_threadpool(), _forbid_privileged_commands(), guarded(), _isolate_app_config_dir(), main_win(), _mock_system_tray_and_elevation(), qapp()
 
-### Community 91 - "test_singbox_version.py"
-Cohesion: 0.19
-Nodes (8): test_get_singbox_version_no_binary(), test_get_singbox_version_parses_stdout(), test_get_singbox_version_unknown_on_failure(), test_parse_singbox_version_invalid(), test_parse_singbox_version_supported_formats(), _find_binary(), get_singbox_version(), parse_singbox_version()
-
 ### Community 92 - ".apply_theme"
-Cohesion: 0.10
-Nodes (9): _exit_palette(), _hct(), _coerce_seed(), _harmonize_hue(), tone(), _palette_tone(), _piecewise_value(), _rotated_hue() (+1 more)
+Cohesion: 0.09
+Nodes (11): _exit_palette(), _hct(), _coerce_seed(), get_portal_accent_color(), _harmonize_hue(), tone(), _palette_tone(), _parse_portal_accent_color() (+3 more)
 
 ### Community 94 - "Desktop Features and Security"
 Cohesion: 0.19
@@ -537,41 +555,41 @@ Nodes (13): MPL-2.0, Local profile data, LAN Proxy Gateway, Local SOCKS5 and HTT
 Cohesion: 0.21
 Nodes (11): _b64_encode(), _make_aead2022_link(), _make_legacy_link(), _make_sip002_link(), test_server_model_formats_and_serialization(), test_sip008_json_parsing_and_security(), test_ss_parser_plugins_and_decoding(), decode_ss_link() (+3 more)
 
-### Community 97 - "test_multihop.py"
-Cohesion: 0.18
-Nodes (8): _chain_config(), pair(), test_config_has_no_direct_or_single_hop_route(), test_ip_entry_needs_no_direct_dns(), test_linux_tun_chain_uses_native_redirect_without_bypass(), test_unsupported_expired_or_same_endpoint_fails_before_build(), test_wake_reconnect_keeps_both_roles(), supported_multihop_server()
+### Community 97 - "test_killswitch.py"
+Cohesion: 0.17
+Nodes (10): _NetshResult, test_clean_stale_linux_without_root_warns(), test_clean_stale_windows_without_admin(), test_killswitch_basics_and_admin_check(), test_killswitch_linux_nftables_lifecycle_and_rollback(), test_killswitch_windows_failure_safeties(), test_killswitch_windows_lifecycle_and_multinode(), _windows_killswitch() (+2 more)
 
 ### Community 98 - "M3Theme"
 Cohesion: 0.06
-Nodes (21): test_settings_screen_lan_section_and_qr_dialog(), _qapp_available(), test_settings_screen_notifications_hub_and_navigation(), test_settings_screen_notifications_toggles_and_live_values(), test_routing_screen_dynamic_live_height_updates(), test_settings_screen_routing_section(), _qapp_available(), test_appearance_scale_control_persists_value() (+13 more)
+Nodes (22): test_settings_screen_lan_section_and_qr_dialog(), _qapp_available(), test_settings_screen_notifications_hub_and_navigation(), test_settings_screen_notifications_toggles_and_live_values(), test_routing_screen_dynamic_live_height_updates(), test_settings_screen_routing_section(), _qapp_available(), test_appearance_scale_control_persists_value() (+14 more)
 
 ### Community 99 - "Tray Menu Tests"
 Cohesion: 0.13
 Nodes (7): _menu_texts(), _walk(), _qapp_available(), test_collapse_toggle_does_not_rebuild_tray_menu(), test_subscription_update_rebuilds_tray_menu(), test_tray_connect_to_unknown_server_is_noop(), test_tray_disconnect_action_requests_disconnect()
 
 ### Community 102 - "server_list_panel.py"
-Cohesion: 0.05
-Nodes (12): GroupHeaderCard, _solid_icon(), create_or_update_group_card(), app_icon(), icon(), pixmap(), resolve_group_icon(), set_button_icon() (+4 more)
+Cohesion: 0.09
+Nodes (10): is_multihop_gesture(), create_or_update_group_card(), app_icon(), icon(), pixmap(), set_button_icon(), set_label_icon(), svg_file() (+2 more)
 
 ### Community 103 - "platform_utils.py"
-Cohesion: 0.07
-Nodes (28): test_check_tun_capabilities(), test_files_match(), test_get_log_dir_is_inside_config_dir_on_linux(), test_grant_tun_capabilities_and_polkit(), test_grant_tun_capabilities_copies_from_read_only_appimage(), test_grant_tun_capabilities_syncs_from_appdir_when_passed_config_path(), test_grant_tun_capabilities_updates_when_sha256_differs_same_size(), test_grant_tun_capabilities_windows_missing_statvfs() (+20 more)
+Cohesion: 0.10
+Nodes (19): test_check_tun_capabilities(), test_get_log_dir_is_inside_config_dir_on_linux(), test_platform_admin_and_elevation(), test_systemd_resolved_and_rule_sync_marker(), check_tun_capabilities(), _cleanup_for_restart(), elevate_restart(), _find_getcap() (+11 more)
 
 ### Community 104 - "pytest"
-Cohesion: 0.14
-Nodes (19): _fake_runtime(), _make_fake_resp(), _synthetic_release(), test_bad_manifest_or_file_does_not_leave_staging(), test_confirmed_byte_ranges_are_bounded_and_reassembled(), opened(), test_download_and_stage_delta_rejects_bad_archive_sha256(), test_download_and_stage_delta_stages_verified_files_without_installing() (+11 more)
+Cohesion: 0.12
+Nodes (25): _fake_runtime(), _make_fake_resp(), _synthetic_release(), test_bad_manifest_or_file_does_not_leave_staging(), test_confirmed_byte_ranges_are_bounded_and_reassembled(), opened(), test_download_and_stage_delta_rejects_bad_archive_sha256(), test_download_and_stage_delta_stages_verified_files_without_installing() (+17 more)
 
 ### Community 106 - "SegmentedPillBar"
 Cohesion: 0.23
 Nodes (3): test_segmented_pill_bar(), test_segmented_pill_bar_rapid_clicks(), SegmentedPillBar
 
-### Community 109 - "_FaviconFetchWorker"
-Cohesion: 0.14
-Nodes (3): test_favicon_worker_ssrf_and_limits(), _FaviconFetchWorker, _WorkerSignals
+### Community 108 - "RoutingRule"
+Cohesion: 0.21
+Nodes (10): test_routing_profile_bar_export_actions(), test_create_and_clone_routing_profile(), test_get_profile_rules(), test_save_and_load_routing_rules_active_profile_sync(), test_export_routing_rules_file(), test_import_routing_rules_roundtrip(), test_routing_rule_auto_id_and_load_dedup(), test_routing_rule_model() (+2 more)
 
-### Community 111 - "Settings Persistence"
-Cohesion: 0.14
-Nodes (10): test_save_manual_servers_atomic(), test_save_manual_servers_failure_preserves_original(), _ss_link(), test_export_import_and_file_safety(), test_save_settings_is_atomic_and_handles_oserror(), test_share_key_generation_and_persistence(), test_share_token_edge_cases_and_tampering(), test_subscription_and_secret_fields_sealing() (+2 more)
+### Community 111 - "test_platform_admin_utils.py"
+Cohesion: 0.15
+Nodes (6): test_grant_tun_capabilities_and_polkit(), test_grant_tun_capabilities_copies_from_read_only_appimage(), test_grant_tun_capabilities_syncs_from_appdir_when_passed_config_path(), test_grant_tun_capabilities_updates_when_sha256_differs_same_size(), test_grant_tun_capabilities_windows_missing_statvfs(), test_tun_polkit_rule_guards_ppid()
 
 ### Community 113 - "SingBoxControlAPI"
 Cohesion: 0.06
@@ -580,10 +598,6 @@ Nodes (11): TestBuildConfig, TestControlAPI, TestDaemon, TestPreMatchRules, buil
 ### Community 114 - "Third-party Licensing"
 Cohesion: 0.22
 Nodes (10): GPL-3.0, Material Design Symbols, MIT License, PySide6 and Qt 6, Third-party licenses, Лицензии стороннего ПО, Acceptable use, Terms of service (+2 more)
-
-### Community 115 - "FaviconResolver"
-Cohesion: 0.22
-Nodes (5): test_favicon_resolver_offline(), test_favicon_resolver_privacy_rules(), test_favicon_resolver_thread_safety_signals(), test_favicon_safe_filename_windows_chars(), FaviconResolver
 
 ### Community 116 - "Connection Thread Dispatch"
 Cohesion: 0.07
@@ -597,9 +611,9 @@ Nodes (7): prepare(), respond(), test_actually_reorders_and_click_tracks_painted
 Cohesion: 0.20
 Nodes (4): test_ctrl_v_auto_import_empty_clipboard(), test_ctrl_v_auto_import_valid_server(), test_ctrl_v_inside_line_edit_performs_paste_without_import(), test_ctrl_v_switches_to_main_tab_when_on_settings()
 
-### Community 119 - "icon_resolver.py"
-Cohesion: 0.22
-Nodes (6): test_render_squircle_pixmap(), get_installed_applications(), _parse_desktop_file(), render_squircle_pixmap(), _resolve_linux_icon(), resolve_process_icon()
+### Community 119 - "_find_binary"
+Cohesion: 0.20
+Nodes (7): test_files_match(), _binary_name(), _find_binary(), _local_bin_subdir(), _binary_name(), _binary_name(), _files_match()
 
 ### Community 120 - "Desktop Engineering Guidelines"
 Cohesion: 0.25
@@ -608,6 +622,18 @@ Nodes (6): Desktop engineering rules, Graphify code navigation, Proxy DNS routin
 ### Community 121 - "Dashboard Screenshot"
 Cohesion: 0.22
 Nodes (9): Search magnifier, Speedometer dial, World map globe, Speed gauge, Home tab, Disconnected proxy and TUN switch, Server protocol and latency, Socksicle server list (+1 more)
+
+### Community 122 - "_AsyncProbeJob"
+Cohesion: 0.20
+Nodes (4): test_async_probe_job_delivers_result_via_signal(), test_chain_readiness_checks_end_to_end(), _AsyncProbeJob, _WorkerJob
+
+### Community 123 - "set_autostart"
+Cohesion: 0.28
+Nodes (4): test_autostart_lifecycle_cross_platform(), get_autostart_desktop_path(), is_autostart_enabled(), set_autostart()
+
+### Community 127 - "detect_flag"
+Cohesion: 0.25
+Nodes (4): clean_server_name_and_emoji(), detect_flag(), extract_name_and_emoji(), country_key()
 
 ### Community 132 - "Privacy and Subscriptions"
 Cohesion: 0.29
@@ -618,8 +644,8 @@ Cohesion: 0.29
 Nodes (4): Update rollback, utils.ota_bundle, Windows modular OTA, GitHub Releases
 
 ### Community 135 - "_conflict_manager"
-Cohesion: 0.20
-Nodes (5): _conflict_manager(), _qapp_available(), _StubEngine, test_tun_conflict_retry_lifecycle(), test_wait_for_tun_adapter_gone_scenarios()
+Cohesion: 0.14
+Nodes (7): _conflict_manager(), _qapp_available(), _StubEngine, test_tun_conflict_retry_lifecycle(), test_wait_for_tun_adapter_gone_scenarios(), tun_adapter_present(), wait_for_tun_adapter_gone()
 
 ### Community 137 - "About Screen Preview"
 Cohesion: 0.33
@@ -633,13 +659,17 @@ Nodes (6): Settings gear tab, Appearance and notifications, Connection and routi
 Cohesion: 0.24
 Nodes (10): _make_server(), test_sort_servers_by_alphabet(), test_sort_servers_by_country(), test_sort_servers_by_ping(), test_sort_servers_by_ping_tie_breaker(), test_sort_servers_by_protocol(), test_sort_servers_default(), test_subscription_groups_not_mixed() (+2 more)
 
-### Community 140 - "show_lan_qr_dialog"
-Cohesion: 0.11
-Nodes (8): is_multihop_gesture(), _build_qr_overlay_dialog(), mousePressEvent(), paintEvent(), _qr_image(), show_lan_qr_dialog(), _copy_uri(), show_server_qr_dialog()
+### Community 140 - "routing_import_dialog.py"
+Cohesion: 0.09
+Nodes (10): _build_qr_overlay_dialog(), mousePressEvent(), paintEvent(), _qr_image(), show_lan_qr_dialog(), _copy_uri(), show_server_qr_dialog(), resolve_group_icon() (+2 more)
+
+### Community 141 - "get_single_instance_name"
+Cohesion: 0.22
+Nodes (3): SingleInstanceLockTest, acquire_single_instance_lock(), get_single_instance_name()
 
 ### Community 142 - "geo_utils.py"
-Cohesion: 0.15
-Nodes (11): clean_server_name_and_emoji(), detect_flag(), _drain_trailers(), extract_name_and_emoji(), fetch_ip_info_via_proxy(), get_flag_emoji(), _read_chunked_body(), _recv_exact() (+3 more)
+Cohesion: 0.27
+Nodes (7): _drain_trailers(), fetch_ip_info_via_proxy(), get_flag_emoji(), _read_chunked_body(), _recv_exact(), _recv_line(), _recv_until()
 
 ### Community 147 - "Wintun Permissions"
 Cohesion: 0.40
@@ -647,39 +677,35 @@ Nodes (5): Wintun License, TUN permissions, Linux Polkit authorization, System-w
 
 ### Community 151 - "test_subscription_multinode.py"
 Cohesion: 0.06
-Nodes (12): _capture_req_urlopen(), _finish_subscription_batch(), _header(), _refusing_open(), mock_open(), _stub_public_dns(), test_http_client_exceptions_handled_gracefully(), test_subscription_manager_sends_stable_installation_hwid() (+4 more)
+Nodes (14): _capture_req_urlopen(), _finish_subscription_batch(), _header(), _refusing_open(), mock_open(), _stub_public_dns(), test_http_client_exceptions_handled_gracefully(), test_installation_id_and_hwid_headers() (+6 more)
 
 ### Community 208 - "validate_github_url"
 Cohesion: 0.33
 Nodes (3): test_validate_github_url_allowlist(), _SafeRedirectHandler, validate_github_url()
 
-### Community 222 - "server_filter.py"
-Cohesion: 0.18
-Nodes (3): matches_server(), ParsedSearchQuery, ping_key()
-
 ### Community 223 - "test_about_update_check.py"
-Cohesion: 0.27
-Nodes (7): _copy_body(), download_archive(), advance(), content_length(), fetch(), opened(), sequential()
+Cohesion: 0.16
+Nodes (9): _release_response(), test_about_button_checks_selected_channel(), _copy_body(), download_archive(), advance(), content_length(), fetch(), opened() (+1 more)
 
 ## Knowledge Gaps
 - **83 isolated node(s):** `socksicle`, `Material Design Symbols`, `MIT License`, `PySide6 and Qt 6`, `Acceptable use` (+78 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1533 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **103 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **95 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `tr()` connect `set_language` to `Server`, `pytest`, `get_primary_lan_ip`, `Connection Manager Settings`, `ping.py`, `Animation and Stylesheets`, `ElidedLabel`, `Proxy Link Parsing`, `message_box.py`, `Settings and Server Sorting`, `singbox_engine.py`, `MessageBox`, `AddRoutingRuleDialog`, `Main Window Dashboard`, `EditSubscriptionDialog`, `KillSwitchManager`, `Virtual Server Lists`, `UpdateDialog`, `test_routing.py`, `startup_utils.py`, `test_xray_configs.py`, `message_box.py`, `ScreenAbout`, `screen_about.py`, `Routing Profile Management`, `Proxy Engine Lifecycle`, `.start`, `Tray and Overlay Widgets`, `Color Picker`, `Sing-box Multihop Chains`, `RoutingExportDialog`, `server_model.py`, `Server Row Rendering`, `._on_setting_value_changed`, `Routing Profile Controls`, `_generate_config`, `Desktop Notifications`, `Floating Taskbar`, `RoutingRuleRow`, `Routing Screen Persistence`, `Floating Action Buttons`, `Server Import Dialog`, `Animated Radio Buttons`, `Dashboard Traffic and Multihop`, `subscription_store.py`, `HubRow`, `Multihop Selection`, `Routing Import Dialog`, `TunToggleBar`, `Profile Name Dialog`, `Subscription Management`, `test_about_update_check.py`, `Telemetry Card`, `Server Filter Tabs`, `Theme Palette Transitions`, `Connection Logs`, `M3Theme`, `.start`, `server_list_panel.py`, `platform_utils.py`, `Settings Persistence`, `Connection Thread Dispatch`, `._setup_ui`, `ui/notification.py`, `.test_engine_propagation_and_cert_hint`, `show_lan_qr_dialog`, `test_subscription_multinode.py`, `humanize_error`?**
-  _High betweenness centrality (0.161) - this node is a cross-community bridge._
-- **Are the 13 inferred relationships involving `M3Theme` (e.g. with `_mock_system_tray_and_elevation()` and `ColorPickerDialogTest`) actually correct?**
-  _`M3Theme` has 13 INFERRED edges - model-reasoned connections that need verification._
+- **Why does `tr()` connect `set_language` to `Server`, `pytest`, `test_lan_proxy.py`, `Connection Manager Settings`, `server_identity`, `ping.py`, `Animation and Stylesheets`, `GroupHeaderCard`, `Proxy Link Parsing`, `message_box.py`, `Settings and Server Sorting`, `json`, `MessageBox`, `AddRoutingRuleDialog`, `RoundedWindow`, `EditSubscriptionDialog`, `KillSwitchManager`, `Virtual Server Lists`, `UpdateDialog`, `test_routing.py`, `startup_utils.py`, `xray_engine.py`, `message_box.py`, `ScreenAbout`, `screen_about.py`, `Routing Profile Management`, `Proxy Engine Lifecycle`, `.start`, `Tray and Overlay Widgets`, `Color Picker`, `server_model.py`, `RoutingExportDialog`, `test_connection_manager.py`, `Server Row Rendering`, `._on_setting_value_changed`, `subscription_store.py`, `Routing Profile Controls`, `_generate_config`, `TwinSock Cryptography`, `Desktop Notifications`, `Floating Taskbar`, `RoutingRuleRow`, `Routing Screen Persistence`, `Floating Action Buttons`, `Server Import Dialog`, `UpdateDialog`, `Animated Radio Buttons`, `Dashboard Traffic and Multihop`, `subscription_store.py`, `.apply_theme`, `Multihop Selection`, `Routing Import Dialog`, `TunToggleBar`, `Profile Name Dialog`, `Subscription Management`, `ProxyProtocol`, `Telemetry Card`, `Material Scroll Area`, `Settings Option Cards`, `Server Filter Tabs`, `Theme Palette Transitions`, `Connection Logs`, `test_killswitch.py`, `M3Theme`, `.clean_stale_rules`, `server_list_panel.py`, `platform_utils.py`, `CardActiveServer`, `Connection Thread Dispatch`, `ui/notification.py`, `ThemeSwatchButton`, `test_subscription_ui_and_management_flow`, `routing_import_dialog.py`, `.apply_theme`, `prepare_file_dialog_theme`, `test_subscription_multinode.py`, `test_about_update_check.py`?**
+  _High betweenness centrality (0.186) - this node is a cross-community bridge._
+- **Are the 12 inferred relationships involving `M3Theme` (e.g. with `ColorPickerDialogTest` and `M3ThemeTest`) actually correct?**
+  _`M3Theme` has 12 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `socksicle`, `Material Design Symbols`, `MIT License` to the rest of the system?**
   _83 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Server` be split into smaller, more focused modules?**
-  _Cohesion score 0.07005649717514124 - nodes in this community are weakly interconnected._
-- **Why does `M3Theme` connect `M3Theme` to `pytest`, `ping.py`, `Animation and Stylesheets`, `set_language`, `message_box.py`, `Settings and Server Sorting`, `AddRoutingRuleDialog`, `EditSubscriptionDialog`, `Virtual Server Lists`, `UpdateDialog`, `test_routing.py`, `startup_utils.py`, `message_box.py`, `ScreenAbout`, `screen_about.py`, `Routing Profile Management`, `Tray and Overlay Widgets`, `Color Picker`, `Sing-box Multihop Chains`, `RoutingExportDialog`, `Server Row Rendering`, `._on_setting_value_changed`, `Routing Profile Controls`, `.get_button_style`, `Routing Screen Persistence`, `Server Import Dialog`, `Experimental Power Button`, `get_portal_accent_color`, `Dashboard Traffic and Multihop`, `TaskbarView`, `Routing List Virtualization`, `Multihop Selection`, `Routing Import Dialog`, `Traffic Speed Display`, `Ping Animation Tests`, `Profile Name Dialog`, `theme.py`, `test_about_update_check.py`, `Shared Test Fixtures`, `.apply_theme`, `test_multihop.py`, `server_list_panel.py`, `pytest`, `SegmentedPillBar`, `Settings Persistence`, `server_model.py`?**
-  _High betweenness centrality (0.097) - this node is a cross-community bridge._
+  _Cohesion score 0.06103896103896104 - nodes in this community are weakly interconnected._
+- **Why does `M3Theme` connect `M3Theme` to `Server`, `test_lan_proxy.py`, `ping.py`, `Animation and Stylesheets`, `set_language`, `message_box.py`, `AddRoutingRuleDialog`, `Virtual Server Lists`, `test_routing.py`, `startup_utils.py`, `message_box.py`, `ScreenAbout`, `screen_about.py`, `Routing Profile Management`, `Tray and Overlay Widgets`, `Color Picker`, `RoutingExportDialog`, `test_connection_manager.py`, `Server Row Rendering`, `Routing Profile Controls`, `TwinSock Cryptography`, `.get_button_style`, `Routing Screen Persistence`, `Floating Action Buttons`, `Server Import Dialog`, `Experimental Power Button`, `UpdateDialog`, `Dashboard Traffic and Multihop`, `TaskbarView`, `Routing List Virtualization`, `.apply_theme`, `Multihop Selection`, `Routing Import Dialog`, `Traffic Speed Display`, `TunToggleBar`, `Ping Animation Tests`, `Profile Name Dialog`, `theme.py`, `Shared Test Fixtures`, `.apply_theme`, `server_list_panel.py`, `pytest`, `SegmentedPillBar`, `RoutingRule`, `ThemeSwatchButton`, `test_subscription_ui_and_management_flow`, `server_model.py`, `routing_import_dialog.py`, `prepare_file_dialog_theme`, `test_about_update_check.py`?**
+  _High betweenness centrality (0.087) - this node is a cross-community bridge._
 - **Are the 22 inferred relationships involving `Server` (e.g. with `ResolveEngineRoutingTest` and `TestHysteria2LinkParser`) actually correct?**
   _`Server` has 22 INFERRED edges - model-reasoned connections that need verification._
 - **Should `pytest` be split into smaller, more focused modules?**
-  _Cohesion score 0.07084785133565621 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.04396266184884071 - nodes in this community are weakly interconnected._
