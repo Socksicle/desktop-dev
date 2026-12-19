@@ -272,7 +272,6 @@ STRINGS = {
     "multihop.disabled": "请在设置 → 实验功能中启用 Multi-Hop。",
     "multihop.ready": "Multi-Hop 已就绪",
     "multihop.configure": "配置 Multi-Hop…",
-    "multihop.confirm_in_menu": "已选择一组 Multi-Hop 节点。请从服务器的右键菜单连接，或清除组合后连接单个节点。",
     "multihop.prepared_only": "此处只选择了节点组合。当前连接仍只使用一个节点。",
     "multihop.clear": "清除已选择的 Multi-Hop 节点",
     "multihop.alt_hint": "选择入口，然后按 Alt 点击出口。也可以在对话框中选择两个节点。",

@@ -255,9 +255,15 @@ def test_prepared_pair_never_becomes_a_single_hop_on_main_connect(main_win, monk
     backend = mock.Mock(return_value=True)
     monkeypatch.setattr(win, "_multihop_message", explain)
     monkeypatch.setattr(win, "_ensure_backend", backend)
-    win.on_vpn_switch_clicked()
-    explain.assert_called_once_with("multihop.confirm_in_menu")
-    backend.assert_not_called()
+    with mock.patch("ui.main_window.QThreadPool") as pool:
+        win.on_vpn_switch_clicked()
+        job = pool.globalInstance.return_value.start.call_args.args[0]
+    with mock.patch.object(win.connection_manager, "toggle") as toggle:
+        job.run()
+    toggle.assert_called_once_with(servers[1], True, entry_server=servers[0])
+    explain.assert_not_called()
+    backend.assert_called_once()
+    backend.reset_mock()
     assert win._multihop_pair == ("node-0", "node-1")
 
     with mock.patch("ui.main_window.QThreadPool") as pool:
@@ -290,3 +296,54 @@ def test_experiments_controls_multihop(main_win):
     assert not win.multihop_reset_action.isVisible()
     assert not win.multihop_config_action.isVisible()
     assert win.connection_manager.multihop_unavailable_reason() == "multihop.disabled"
+
+
+def test_alt_x_clears_prepared_pair(main_win, qapp):
+    win = main_win
+    win._on_setting_value_changed("multihop_enabled", True)
+    win.server_manager.manual_servers = [node(0), node(1)]
+    win._refresh_server_list()
+    win.show()
+    win.activateWindow()
+    qapp.processEvents()
+    assert win._prepare_multihop_pair("node-0", "node-1")
+    QTest.keyClick(win, Qt.Key_X, Qt.AltModifier)
+    assert win._multihop_pair is None
+    assert not win.multihop_reset_action.isVisible()
+    assert not item_by_key(win.server_panel, "node-0").radio.multihop_role
+    assert not item_by_key(win.server_panel, "node-1").radio.multihop_role
+
+
+def test_xray_bridge_rejected_in_either_role(main_win, monkeypatch):
+    win = main_win
+    win._on_setting_value_changed("multihop_enabled", True)
+    native, bridge = node(0), node(1, header_type="http")
+    win.server_manager.manual_servers = [native, bridge]
+    win._refresh_server_list()
+    message = mock.Mock()
+    monkeypatch.setattr(win, "_multihop_message", message)
+    for entry, exit_node in ((bridge, native), (native, bridge)):
+        win._save_selected_server_key(entry.key)
+        win._on_multihop_exit_selected(exit_node)
+        message.assert_called_once_with("multihop.invalid_pair")
+        assert win._multihop_pair is None
+        message.reset_mock()
+
+
+def test_connect_rechecks_both_hops_for_xray_bridge(main_win, monkeypatch):
+    win = main_win
+    win._on_setting_value_changed("multihop_enabled", True)
+    servers = [node(0), node(1)]
+    win.server_manager.manual_servers = servers
+    win._refresh_server_list()
+    assert win._prepare_multihop_pair("node-0", "node-1")
+    monkeypatch.setattr(win, "_ensure_backend", lambda engine: True)
+    with (mock.patch.object(win, "_multihop_message") as message,
+          mock.patch("ui.main_window.QThreadPool") as pool):
+        for server in servers:
+            server.transport = "xhttp"
+            win.on_vpn_switch_clicked()
+            message.assert_called_once_with("multihop.invalid_pair")
+            pool.globalInstance.return_value.start.assert_not_called()
+            message.reset_mock()
+            server.transport = "tcp"

@@ -272,7 +272,6 @@ STRINGS = {
     "multihop.disabled": "Enable Multi-Hop in Settings → Experiments.",
     "multihop.ready": "Multi-Hop ready",
     "multihop.configure": "Configure Multi-Hop…",
-    "multihop.confirm_in_menu": "A Multi-Hop pair is selected. Connect it from a server’s context menu, or clear the pair before connecting to one server.",
     "multihop.prepared_only": "This pair is only selected. The current connection still uses one node.",
     "multihop.clear": "Clear the prepared Multi-Hop pair",
     "multihop.alt_hint": "Select an entry, then Alt-click the exit. Or choose both in this dialog.",

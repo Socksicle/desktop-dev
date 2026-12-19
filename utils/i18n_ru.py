@@ -274,7 +274,6 @@ STRINGS = {
     "multihop.disabled": "Включите Multi-Hop в разделе «Настройки → Эксперименты».",
     "multihop.ready": "Multi-Hop готов",
     "multihop.configure": "Настроить Multi-Hop…",
-    "multihop.confirm_in_menu": "Выбрана пара Multi-Hop. Подключите её через меню по правому клику на сервере или сначала сбросьте пару для обычного подключения.",
     "multihop.prepared_only": "Пара выбрана, но текущее подключение всё ещё идёт через один узел.",
     "multihop.clear": "Сбросить выбранную пару Multi-Hop",
     "multihop.alt_hint": "Выберите вход, затем Alt+клик по выходу. Или выберите оба узла в диалоге.",

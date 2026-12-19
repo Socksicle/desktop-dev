@@ -748,6 +748,8 @@ class RoundedWindow(QWidget):
         self.multihop_config_action.setVisible(self.settings.get("multihop_enabled") is True)
         self.multihop_config_action.triggered.connect(self._open_multihop_dialog)
         self.multihop_reset_action = QAction(tr("multihop.clear"), self)
+        self.multihop_reset_action.setShortcut(QKeySequence("Alt+X"))
+        self.addAction(self.multihop_reset_action)
         self.multihop_reset_action.setVisible(False)
         self.multihop_reset_action.triggered.connect(self._clear_multihop_selection)
         self.server_panel.multihop_actions = (self.multihop_config_action, self.multihop_reset_action)
@@ -846,8 +848,7 @@ class RoundedWindow(QWidget):
             connect = not busy
         if (connect and not busy and self._multihop_pair is not None
                 and target_identity is None and entry_identity is None and pause_request is None):
-            self._multihop_message("multihop.confirm_in_menu")
-            return False
+            entry_identity, target_identity = self._multihop_pair
         if pause_request is None:
             self._cancel_pause()
         self._cancel_wake_reconnect()
