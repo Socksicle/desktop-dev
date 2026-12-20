@@ -218,6 +218,7 @@ class RoundedWindow(QWidget):
         self.connection_manager.geoInfoReady.connect(self._on_geo_info_ready)
         self.connection_manager.killSwitchFailed.connect(self._on_killswitch_failed)
         self.connection_manager.killSwitchDisabled.connect(self._on_kill_switch_disabled)
+        self.connection_manager.awgSwitchBlocked.connect(self._on_awg_switch_blocked, Qt.QueuedConnection)
         self.subscription_manager.updated.connect(self._on_sub_updated)
         self.subscription_manager.updateFailed.connect(self._on_sub_update_failed)
 
@@ -602,6 +603,23 @@ class RoundedWindow(QWidget):
             return False
         return True
 
+    def _block_awg_server_switch(self, target) -> bool:
+        current = self.connection_manager.awg_switch_blocker(target)
+        if current is None:
+            return False
+        key = server_identity(current)
+        self.server_panel.restore_selected_identity(key)
+        self._save_selected_server_key(key)
+        MessageBox.information(
+            self, tr("dlg.hotswap_unsupported_title"), tr("dlg.hotswap_awg_text"), theme=self.theme,
+        )
+        return True
+
+    @Slot(object)
+    def _on_awg_switch_blocked(self, target):
+        self.on_status_changed("", False)
+        self._block_awg_server_switch(target)
+
     def _apply_tun_mode(self, val):
         if val:
             engine = get_engine(EngineType.SINGBOX)
@@ -837,6 +855,8 @@ class RoundedWindow(QWidget):
                     self.server_panel.set_selected_index(previous)
                 self._multihop_message("multihop.disconnect_first")
                 return
+            if self._block_awg_server_switch(selected):
+                return
             from utils.engines.common import needs_xray_bridge
             selected_needs_bridge = needs_xray_bridge(selected)
             curr_needs_bridge = needs_xray_bridge(curr) if curr else False
@@ -970,6 +990,7 @@ class RoundedWindow(QWidget):
         busy = self.connection_manager.is_connected or self.connection_manager.is_connecting
         if connect is None:
             connect = not busy
+        candidate = None
         if connect and entry_identity is None:
             servers = self._current_servers()
             if target_identity is not None:
@@ -986,6 +1007,8 @@ class RoundedWindow(QWidget):
                     return False
                 if self.connection_manager.multihop_entry is not None:
                     self._multihop_message("multihop.disconnect_first")
+                    return False
+                if self._block_awg_server_switch(candidate):
                     return False
                 if pause_request is None:
                     self._cancel_pause()
@@ -1017,6 +1040,8 @@ class RoundedWindow(QWidget):
                     return False
             elif self.connection_manager.multihop_entry is not None:
                 self._multihop_message("multihop.disconnect_first")
+                return False
+            elif candidate is not None and not candidate.is_expired and self._block_awg_server_switch(candidate):
                 return False
             elif not (self._ensure_backend(backend) if retained_native else self._ensure_backend()):
                 return
@@ -1583,6 +1608,7 @@ class RoundedWindow(QWidget):
 
     def _on_connect_from_tray(self, server):
         if not self._awg_selection_allowed(server):
+            self.tray_manager.set_selected_server(self._selected_server_key)
             return
         if self.connection_manager.multihop_entry is not None:
             self._multihop_message("multihop.disconnect_first")
@@ -1599,6 +1625,8 @@ class RoundedWindow(QWidget):
             if server_identity(s) == target:
                 if s.is_expired:
                     self._warn_expired_server(s)
+                    return
+                if self._block_awg_server_switch(s):
                     return
                 self._save_selected_server_key(target)
                 self.server_panel.set_selected_index(i)

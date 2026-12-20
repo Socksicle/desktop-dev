@@ -127,6 +127,29 @@ def test_guard_enabled_during_native_preflight_never_arms_or_downgrades(qapp, gu
     assert manager.engine is old and manager.state == DISCONNECTED
 
 
+def test_awg_retry_blocks_a_different_target_but_not_its_own_profile(qapp, guard, monkeypatch):
+    manager = ConnectionManager({"amneziawg_beta_enabled": True})
+    active = server_from_awg(CONFIG)
+    other = server_from_awg(CONFIG.replace(":51820", ":51821"))
+    manager.state = DISCONNECTED
+    manager.is_connecting = True
+    manager._last_connected_server = active
+    manager._auto_reconnect_attempts = 1
+    seen = []
+    manager.awgSwitchBlocked.connect(seen.append)
+    preflight = Mock(return_value=CheckResult(False, "test stops before engine start"))
+    monkeypatch.setattr(engine_manager, "check_engine", preflight)
+    monkeypatch.setattr(manager, "disconnect", Mock(side_effect=AssertionError("unexpected disconnect")))
+
+    assert not manager.toggle(other, True)
+    assert seen == [other]
+    assert manager._last_connected_server is active and manager._auto_reconnect_attempts == 1
+    preflight.assert_not_called()
+    manager._retry_connection(active, manager._generation, True)
+    preflight.assert_called_once_with(EngineType.AMNEZIAWG)
+    assert seen == [other]
+
+
 def test_native_session_waits_for_peer_not_socks(qapp, monkeypatch, native_setup, guard):
     native, runtime = native_setup
     # Drive the sampler deterministically rather than starting an asynchronous OS watcher.

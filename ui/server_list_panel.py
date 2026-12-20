@@ -798,6 +798,16 @@ class ServerListPanel(QWidget):
             self._button_group.blockSignals(False)
         return True
 
+    def restore_selected_identity(self, key: str) -> None:
+        self._selected_key = key
+        idx = self.index_for_identity(key)
+        self.set_selected_index(idx)
+        if self._button_group.button(idx) is None and (checked := self._button_group.checkedButton()) is not None:
+            # The active server may be filtered out or in a collapsed group.
+            self._button_group.setExclusive(False)
+            checked.setChecked(False)
+            self._button_group.setExclusive(True)
+
     def fade_out(self, on_done=None):
         self._fade_anim.stop()
         if self.graphicsEffect() is not self._opacity_effect:

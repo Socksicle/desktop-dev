@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog
 from ui.add_server_dialog import AddServerDialog
 from ui.main_window import MessageBox
 from utils.awg_import import server_from_awg
+from utils.connection_manager import CONNECTED, CONNECTING, DISCONNECTED
 from utils.i18n import tr
 from utils.engines.base import EngineType
 from utils.server_model import server_identity
@@ -115,6 +116,117 @@ def test_awg_start_refuses_guard_before_queue(main_win, monkeypatch):
     assert main_win.toggle_connection(True, target_identity=server_identity(server)) is False
     assert warn.call_args.args[2] == tr("awg.guard_conflict")
     queue.assert_not_called()
+
+
+@pytest.mark.parametrize("state", [CONNECTED, CONNECTING])
+@pytest.mark.parametrize("source,destination", [("proxy", "awg"), ("awg", "proxy"), ("awg", "second-awg")])
+@pytest.mark.parametrize("path", ["list", "tray", "explicit"])
+def test_awg_switch_requires_manual_disconnect(main_win, monkeypatch, state, source, destination, path):
+    win = main_win
+    win.settings["amneziawg_beta_enabled"] = True
+    nodes = {
+        "proxy": win.server_manager.manual_servers[0],
+        "awg": server_from_awg(CONFIG, "AWG 1"),
+        "second-awg": server_from_awg(CONFIG.replace(":51820", ":51821"), "AWG 2"),
+    }
+    active, target = nodes[source], nodes[destination]
+    win.server_manager.manual_servers.extend((nodes["awg"], nodes["second-awg"]))
+    win._refresh_server_list()
+    current_key, target_key = server_identity(active), server_identity(target)
+    win._save_selected_server_key(current_key)
+    win.server_panel.set_selected_index(win.server_panel.index_for_identity(current_key))
+    manager = win.connection_manager
+    manager.state = state
+    manager.is_connecting = state == CONNECTING
+    # A connecting AWG adapter doesn't expose current_server until start returns.
+    monkeypatch.setattr(manager.engine, "current_server", active if state == CONNECTED else None)
+    manager._last_connected_server = active
+    monkeypatch.setattr(manager, "awg_unavailable_reason", lambda: "")
+    info, queue, check = Mock(), Mock(), Mock(return_value=False)
+    monkeypatch.setattr(MessageBox, "information", info)
+    monkeypatch.setattr(win, "_queue_awg_connection", queue)
+    monkeypatch.setattr(win, "_ensure_backend", check)
+
+    if path == "list":
+        idx = win.server_panel.index_for_identity(target_key)
+        win.server_panel.set_selected_index(idx)
+        win._on_server_selected(idx)
+    elif path == "tray":
+        win.tray_manager._on_server_action_triggered(target)
+    else:
+        assert win.toggle_connection(True, target_identity=target_key) is False
+
+    info.assert_called_once_with(win, tr("dlg.hotswap_unsupported_title"), tr("dlg.hotswap_awg_text"), theme=win.theme)
+    queue.assert_not_called()
+    check.assert_not_called()
+    assert manager.state == state
+    assert manager._last_connected_server is active
+    assert win.settings["selected_server_key"] == win._selected_server_key == current_key
+    assert win.server_panel.get_selected_index() == win.server_panel.index_for_identity(current_key)
+    assert win.tray_manager._is_server_selected(active)
+    assert not win.tray_manager._is_server_selected(target)
+
+
+def test_awg_switch_clears_the_rejected_radio_when_active_is_hidden(main_win, monkeypatch):
+    win = main_win
+    active = server_from_awg(CONFIG)
+    target = win.subscription_manager.subscriptions[0]["servers"][0]
+    win.server_panel.refresh([win.server_manager.manual_servers[0], target])
+    win.server_panel.set_selected_index(0)
+    monkeypatch.setattr(win.connection_manager.engine, "current_server", active)
+    win.connection_manager.state = CONNECTED
+    win._save_selected_server_key(server_identity(active))
+    monkeypatch.setattr(MessageBox, "information", Mock())
+    monkeypatch.setattr(win, "toggle_connection", Mock(side_effect=AssertionError("unexpected reconnect")))
+
+    win.server_panel._button_group.button(1).click()
+
+    assert win.server_panel.get_selected_index() == -1
+    assert win._selected_server_key == server_identity(active)
+    assert win.tray_manager._is_server_selected(active)
+
+
+@pytest.mark.parametrize("connected", [False, True])
+def test_awg_same_server_or_fresh_connection_does_not_show_switch_dialog(main_win, monkeypatch, connected):
+    win = main_win
+    active = server_from_awg(CONFIG)
+    other = server_from_awg(CONFIG.replace(":51820", ":51821"))
+    win.server_manager.manual_servers.extend((active, other))
+    win._refresh_server_list()
+    monkeypatch.setattr(win.connection_manager.engine, "current_server", active)
+    win.connection_manager.state = CONNECTED if connected else DISCONNECTED
+    monkeypatch.setattr(win.connection_manager, "awg_unavailable_reason", lambda: "")
+    info, queue = Mock(), Mock(return_value=True)
+    monkeypatch.setattr(MessageBox, "information", info)
+    monkeypatch.setattr(win, "_queue_awg_connection", queue)
+
+    target = active if connected else other
+    assert win.toggle_connection(True, target_identity=server_identity(target))
+    assert queue.call_args.args[0] is target
+    info.assert_not_called()
+
+
+def test_awg_worker_rejection_restores_selection_and_shows_dialog(main_win, monkeypatch):
+    win = main_win
+    active, target = server_from_awg(CONFIG), win.server_manager.manual_servers[0]
+    win.server_manager.manual_servers.append(active)
+    win._refresh_server_list()
+    win._save_selected_server_key(server_identity(target))
+    manager = win.connection_manager
+    monkeypatch.setattr(manager.engine, "current_server", active)
+    manager.state = CONNECTED
+    info = Mock()
+    monkeypatch.setattr(MessageBox, "information", info)
+    monkeypatch.setattr(manager, "disconnect", Mock(side_effect=AssertionError("unexpected disconnect")))
+
+    assert not manager.toggle(target, True)
+    QApplication.processEvents()
+
+    info.assert_called_once()
+    assert info.call_args.args[2] == tr("dlg.hotswap_awg_text")
+    assert win._selected_server_key == server_identity(active)
+    assert win.tray_manager._is_server_selected(active)
+    assert manager.state == CONNECTED
 
 
 def test_vpn_share_link_keeps_awg_import_path(main_win, monkeypatch):

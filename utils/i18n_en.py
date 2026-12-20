@@ -168,6 +168,7 @@ STRINGS = {
     "dlg.server_expired_text": "The server '{name}' has expired and cannot be connected to.",
     "dlg.hotswap_unsupported_title": "Node Switching",
     "dlg.hotswap_xhttp_text": "Hot-swapping between regular nodes and nodes requiring Xray is not supported yet. Please disconnect from the current server first.",
+    "dlg.hotswap_awg_text": "Switching to or from an AmneziaWG server requires a manual disconnect. Disconnect from the current server first, then connect to the one you want.",
     "dlg.decrypt_failed": "Failed to decrypt TwinSock share: {e}",
     "dlg.sub_failed_title": "Subscription update failed",
     "dlg.sub_failed_text": 'Could not update subscription "{sub}".\n\n{err}',

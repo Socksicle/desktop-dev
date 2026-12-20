@@ -33,7 +33,7 @@ from .engines.singbox_config import (
     MUX_MAX_CONNECTIONS_DEFAULT,
 )
 
-from .server_model import ProxyProtocol, server_identity
+from .server_model import ProxyProtocol, Server, server_identity
 
 log = logging.getLogger("connection_manager")
 
@@ -97,6 +97,7 @@ class ConnectionManager(QObject):
     asyncProbeFinished = Signal(int, bool)  # (generation, ready) from probe thread
     killSwitchFailed = Signal(str)         # reason; firewall is left in place on connection failures
     killSwitchDisabled = Signal(bool)
+    awgSwitchBlocked = Signal(object)
 
     def __init__(self, settings=None):
         super().__init__()
@@ -277,6 +278,17 @@ class ConnectionManager(QObject):
     def current_server(self):
         return self._engine.get_current_server()
 
+    def awg_switch_blocker(self, target: Server | None) -> Server | None:
+        if target is None or not (self.is_connecting or self.is_connected):
+            return None
+        # A native engine may not expose the new server until authorization returns.
+        current = self._last_connected_server or self.current_server
+        if (current is not None
+                and ProxyProtocol.AMNEZIAWG in (getattr(current, "protocol", None), getattr(target, "protocol", None))
+                and server_identity(current) != server_identity(target)):
+            return current
+        return None
+
     def switch_engine(self, engine):
         """Switch to a different engine instance."""
         native = getattr(engine, "engine_type", None) == EngineType.AMNEZIAWG
@@ -416,11 +428,6 @@ class ConnectionManager(QObject):
                 if issue:
                     self.statusChanged.emit(tr(issue), True)
                     return False
-                from .engines.engine_manager import check_engine
-                check = check_engine(EngineType.AMNEZIAWG)
-                if not check.usable:
-                    self.statusChanged.emit(check.reason, True)
-                    return False
 
             if entry_server is not None:
                 if self.state != DISCONNECTED:
@@ -437,6 +444,16 @@ class ConnectionManager(QObject):
             elif self._multihop_entry is not None:
                 # Any normal/tray request during a chain must not downgrade it.
                 return False
+
+            if self.awg_switch_blocker(server) is not None:
+                self.awgSwitchBlocked.emit(server)
+                return False
+            if native:
+                from .engines.engine_manager import check_engine
+                check = check_engine(EngineType.AMNEZIAWG)
+                if not check.usable:
+                    self.statusChanged.emit(check.reason, True)
+                    return False
 
             from .killswitch import KillSwitchManager
             manager = KillSwitchManager.get_instance()
