@@ -1,6 +1,7 @@
 """AmneziaWG userspace TUN runtime for Linux."""
 from __future__ import annotations
 
+from contextlib import ExitStack
 import hashlib
 import ipaddress
 import json
@@ -15,7 +16,7 @@ import struct
 import subprocess
 import threading
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
 if TYPE_CHECKING:
     from utils.awg_profile import AwgProfile
@@ -170,13 +171,22 @@ def _endpoint(host: str, port: int) -> tuple[str, str, int]:
     raise LinuxAwgError("Linux AWG endpoint could not be resolved before connecting.")
 
 
-def _uapi(path: Path, pid: int, request: bytes) -> dict[str, str]:
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+def _uapi(path: Path, pid: int, request: bytes, *, claim: Callable[[int], None] | None = None) -> dict[str, str]:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn, ExitStack() as cleanup:
+        fd = os.open(path, os.O_PATH | os.O_NOFOLLOW) if claim is not None else None
+        if fd is not None:
+            cleanup.callback(os.close, fd)
+            if not stat.S_ISSOCK(os.fstat(fd).st_mode):
+                raise LinuxAwgError("Linux AWG control path is not a socket.")
+            # Authenticate the pinned inode, not a second lookup of the pathname.
+            path = Path("/proc/self/fd") / str(fd)
         conn.settimeout(1)
         conn.connect(str(path))
         peer = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
         if struct.unpack("3i", peer)[:2] != (pid, 0):
             raise LinuxAwgError("Linux AWG control socket belongs to another process.")
+        if fd is not None and claim is not None:
+            claim(os.dup(fd))
         conn.sendall(request)
         response = bytearray()
         while not response.endswith(b"\n\n"):
@@ -211,6 +221,7 @@ class PrivilegedLinuxAwgTunnel:
         self._proc: subprocess.Popen | None = None
         self._guard: subprocess.Popen | None = None
         self._socket: Path | None = None
+        self._socket_fd: int | None = None
         self._ip: Path | None = None
         self._dns: Path | None = None
         self._interface: str | None = None
@@ -252,11 +263,14 @@ class PrivilegedLinuxAwgTunnel:
             raise LinuxAwgError("Linux AWG route could not be verified.")
         return device
 
-    def _control(self, request: bytes) -> dict[str, str]:
+    def _claim_socket(self, fd: int) -> None:
+        self._socket_fd = fd
+
+    def _control(self, request: bytes, *, claim: bool = False) -> dict[str, str]:
         if not self._proc or not self._socket or self._proc.poll() is not None:
             raise LinuxAwgError("Linux AWG process is not running.")
         try:
-            return _uapi(self._socket, self._proc.pid, request)
+            return _uapi(self._socket, self._proc.pid, request, claim=self._claim_socket if claim else None)
         except OSError:
             raise LinuxAwgError("Linux AWG control connection failed.") from None
 
@@ -312,7 +326,7 @@ class PrivilegedLinuxAwgTunnel:
             directory = _trusted(Path("/var/run"), executable=False)
             socket_directory = directory / "amneziawg"
             socket_directory.mkdir(mode=0o755, exist_ok=True)
-            _trusted(socket_directory, executable=False)
+            socket_directory = _trusted(socket_directory, executable=False)
         except OSError:
             raise LinuxAwgError("Linux AWG requires a trusted runtime socket directory.") from None
         control = socket_directory / f"{name}.sock"
@@ -331,7 +345,7 @@ class PrivilegedLinuxAwgTunnel:
             if self._proc.poll() is not None or time.monotonic() >= deadline:
                 raise LinuxAwgError("Linux AWG did not create its control socket.")
             time.sleep(0.025)
-        self._control(profile.to_uapi(endpoint, fwmark=int(table)))
+        self._control(profile.to_uapi(endpoint, fwmark=int(table)), claim=True)
         for address in profile.addresses:
             value = ipaddress.ip_interface(address)
             _command(self._ip, f"-{value.version}", "address", "add", address, "dev", name, "noprefixroute")
@@ -363,6 +377,21 @@ class PrivilegedLinuxAwgTunnel:
         with self._lock:
             return self._proc is not None and self._proc.poll() is None
 
+    def _remove_owned_socket(self) -> None:
+        fd, self._socket_fd = self._socket_fd, None
+        if fd is None:
+            return
+        try:
+            # The pinned inode can't be recycled; the directory is root-writable only.
+            if self._socket is not None and os.path.samestat(os.fstat(fd), self._socket.lstat()):
+                self._socket.unlink(missing_ok=True)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            log.warning("Linux AWG could not remove its stopped control socket", exc_info=True)
+        finally:
+            os.close(fd)
+
     def stop(self) -> None:
         with self._lock:
             if self._dns is not None and self._interface is not None and self.is_running():
@@ -384,6 +413,7 @@ class PrivilegedLinuxAwgTunnel:
                 except subprocess.TimeoutExpired:
                     self._proc.kill()
                     self._proc.wait(timeout=2)
+            self._remove_owned_socket()
             if self._guard is not None:
                 if self._guard.stdin is not None:
                     self._guard.stdin.close()
@@ -393,8 +423,6 @@ class PrivilegedLinuxAwgTunnel:
                     self._guard.kill()
                     self._guard.wait(timeout=2)
             self._proc = self._guard = None
-            # The daemon owns its socket path, including removal.
-            # replacement at a path after losing process ownership.
             self._socket = self._interface = None
             if remaining_rules:
                 raise LinuxAwgError("Linux AWG could not clean up its routing rules.")

@@ -1,5 +1,7 @@
 import hashlib
+import os
 from pathlib import Path
+import stat
 import struct
 from types import SimpleNamespace
 from unittest.mock import Mock, call
@@ -65,6 +67,91 @@ def test_awg_never_sends_config_to_foreign_uapi_peer(monkeypatch):
     with pytest.raises(linux.LinuxAwgError, match="another process"):
         linux._uapi(Path("/run/fake.sock"), 18, b"set=1\n\n")
     listener.sendall.assert_not_called()
+
+
+@pytest.mark.parametrize("peer_pid", [18, 19])
+def test_awg_claims_only_the_authenticated_pinned_socket(monkeypatch, peer_pid):
+    listener = Mock()
+    transport = Mock()
+    transport.__enter__ = Mock(return_value=listener)
+    transport.__exit__ = Mock(return_value=False)
+    monkeypatch.setattr(linux.socket, "socket", Mock(return_value=transport))
+    monkeypatch.setattr(linux.socket, "SO_PEERCRED", 17, raising=False)
+    listener.getsockopt.return_value = struct.pack("3i", peer_pid, 0, 0)
+    listener.recv.return_value = b"errno=0\n\n"
+    fs = SimpleNamespace(
+        O_PATH=1, O_NOFOLLOW=2, open=Mock(return_value=20), close=Mock(),
+        fstat=Mock(return_value=SimpleNamespace(st_mode=stat.S_IFSOCK)), dup=Mock(return_value=21),
+    )
+    monkeypatch.setattr(linux, "os", fs)
+    path = Path("/run/fake.sock")
+    claim = Mock()
+
+    if peer_pid == 18:
+        assert linux._uapi(path, 18, b"set=1\n\n", claim=claim) == {"errno": "0"}
+        claim.assert_called_once_with(21)
+        listener.sendall.assert_called_once_with(b"set=1\n\n")
+    else:
+        with pytest.raises(linux.LinuxAwgError, match="another process"):
+            linux._uapi(path, 18, b"set=1\n\n", claim=claim)
+        fs.dup.assert_not_called()
+        claim.assert_not_called()
+        listener.sendall.assert_not_called()
+    fs.open.assert_called_once_with(path, fs.O_PATH | fs.O_NOFOLLOW)
+    listener.connect.assert_called_once_with(str(Path("/proc/self/fd") / "20"))
+    fs.close.assert_called_once_with(20)
+
+
+@pytest.mark.parametrize("case", ["owned", "unclaimed", "missing", "replacement", "regular", "symlink"])
+def test_awg_stop_only_unlinks_its_own_stale_socket(monkeypatch, case):
+    own = os.stat_result((stat.S_IFSOCK, 10, 1, 0, 0, 0, 0, 0, 0, 0))
+    current = {
+        "owned": own,
+        "unclaimed": own,
+        "replacement": os.stat_result((stat.S_IFSOCK, 11, 1, 0, 0, 0, 0, 0, 0, 0)),
+        "regular": os.stat_result((stat.S_IFREG, 11, 1, 0, 0, 0, 0, 0, 0, 0)),
+        "symlink": os.stat_result((stat.S_IFLNK, 11, 1, 0, 0, 0, 0, 0, 0, 0)),
+    }
+    close = Mock()
+    monkeypatch.setattr(linux, "os", SimpleNamespace(fstat=Mock(return_value=own), close=close, path=os.path))
+    path, process = Mock(spec=Path), Mock()
+    process.poll.return_value = None
+    process.wait.return_value = 0
+    path.lstat.return_value = current.get(case)
+    if case == "missing":
+        path.lstat.side_effect = FileNotFoundError
+    path.unlink.side_effect = lambda **_: process.wait.assert_called_once_with(timeout=2)
+    tunnel = linux.PrivilegedLinuxAwgTunnel()
+    tunnel._proc, tunnel._socket = process, path
+    if case != "unclaimed":
+        tunnel._claim_socket(20)
+
+    tunnel.stop()
+    tunnel.stop()
+
+    if case == "owned":
+        path.unlink.assert_called_once_with(missing_ok=True)
+    else:
+        path.unlink.assert_not_called()
+    if case == "unclaimed":
+        path.lstat.assert_not_called()
+        close.assert_not_called()
+    else:
+        close.assert_called_once_with(20)
+
+
+def test_awg_keeps_socket_if_process_exit_is_not_confirmed():
+    path, process = Mock(spec=Path), Mock()
+    process.poll.return_value = None
+    process.wait.side_effect = linux.subprocess.TimeoutExpired("engine", 2)
+    tunnel = linux.PrivilegedLinuxAwgTunnel()
+    tunnel._proc, tunnel._socket = process, path
+    tunnel._claim_socket(20)
+
+    with pytest.raises(linux.subprocess.TimeoutExpired):
+        tunnel.stop()
+    path.unlink.assert_not_called()
+    assert tunnel._socket_fd == 20
 
 
 def test_awg_reads_live_uapi_counters_without_using_proxy_probe(monkeypatch):

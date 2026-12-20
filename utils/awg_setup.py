@@ -18,7 +18,7 @@ _HELPERS = (
     ("utils/engines/awg_linux_helper", "awg-linux-helper", "0755",
      "d8abbebd389293267ee26dff00b72be9944330642dede35d55d78db543008361"),
     ("utils/engines/awg_linux_runtime.py", "awg_linux_runtime.py", "0644",
-     "3f35b915e4b829a0cf34bbf83d722372087476d23e846d0a52ab2a2720c1b3b1"),
+     "03ff255f8b5c862674a4298d7a4d109055868d76b601e29a87de1cd37c3e3333"),
     ("utils/awg_profile.py", "awg_config/awg_profile.py", "0644",
      "883516deb972c259658760c6bcebc82ea89d316773cbd3a0429bb5a0a191822d"),
     ("utils/awg_share.py", "awg_config/awg_share.py", "0644",

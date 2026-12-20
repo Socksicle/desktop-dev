@@ -255,6 +255,8 @@ def run_app(client_private, peer_public, marker):
                 pump_until(lambda: manager.is_connected, 10, "Socksicle did not report a fresh AWG handshake.")
                 app_timing.append(time.monotonic() - started)
                 runtime = manager.engine._native
+                stopped_control = runtime._socket
+                assert stopped_control is not None and stopped_control.is_socket()
                 handshake, *before = runtime.status()
                 assert handshake > 0
                 verified_http(lab.PEER_TUN_V4)
@@ -289,6 +291,9 @@ def run_app(client_private, peer_public, marker):
                     new = manager.engine._native
                     assert old_iface not in snapshot()[0] and not runtime._rules
                     assert not (old_rules & set(new._rules)) and new.status()[0] > 0
+                    assert not old_control.exists() and not old_control.is_symlink(), "SIGKILL left the old UAPI pathname"
+                    stopped_control = new._socket
+                    assert stopped_control is not None and stopped_control.is_socket()
                     print(f"Engine SIGKILL → fresh app session + HTTP: {time.monotonic() - crashed_at:.2f}s; "
                           f"stale private UAPI socket={old_control.exists()}", flush=True)
 
@@ -297,6 +302,7 @@ def run_app(client_private, peer_public, marker):
                            7, "Socksicle did not stop the native engine.")
                 assert QThreadPool.globalInstance().waitForDone(4000)
                 assert snapshot() == baseline, "Lab links/routes/rules did not return to baseline"
+                assert not stopped_control.exists() and not stopped_control.is_symlink(), "Stop left a UAPI pathname"
                 assert fetch(lab.PEER_TUN_V4) is None and (not dual or fetch(lab.PEER_TUN_V6) is None), "HTTP after stop"
                 lab.receive_echo(lab.PHYSICAL_V6)
                 print(f"Cycle {index}: pre/post HTTP unavailable; 200 + exact marker, byte deltas "
