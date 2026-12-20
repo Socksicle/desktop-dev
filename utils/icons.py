@@ -72,6 +72,7 @@ def pixmap(name: str, color_hex: str, size: int) -> QPixmap | None:
             from PySide6.QtGui import QPainter
 
             painter = QPainter(pm)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
             renderer.render(painter, QRectF(0, 0, size * 2, size * 2))
         finally:
             if painter is not None:

@@ -13,12 +13,11 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
-from PySide6.QtCore import QObject, Qt, QThreadPool, QRunnable, Signal, QRectF, Slot
-from PySide6.QtGui import (
-    QPainter, QPixmap, QIcon, QPainterPath, QColor, QFont, QPen, QBrush, QImage
-)
-from PySide6.QtWidgets import QWidget, QFileIconProvider
+from PySide6.QtCore import QObject, QBuffer, QIODevice, QThreadPool, QRunnable, Signal, Slot
+from PySide6.QtGui import QPixmap, QIcon, QImage, QImageReader
+from PySide6.QtWidgets import QFileIconProvider
 
+from utils.icon_rendering import SquircleIconWidget, render_squircle_pixmap
 from utils.platform_utils import get_config_dir
 from utils.routing_rules import ACTION_BLOCK, ACTION_PROXY
 from utils.subscription_fetch import require_public_url, open_safe_request, read_limited_body
@@ -41,107 +40,18 @@ def __getattr__(name: str):
     raise AttributeError(f"module '{__name__}' has no attribute '{name}'")
 
 
-def render_squircle_pixmap(
-    source: QPixmap | QIcon | None = None,
-    size: int = 40,
-    radius: int | None = None,
-    bg_color: str | QColor | None = None,
-    border_color: str | QColor | None = None,
-    fallback_text: str | None = None,
-    padding: int = 5,
-    fg_color: str | QColor | None = None,
-) -> QPixmap:
-    """Render an icon or text inside a smooth rounded square (squircle)."""
-    if radius is None:
-        radius = max(4, size // 4)
-
-    pixmap = QPixmap(size, size)
-    pixmap.fill(Qt.transparent)
-
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.Antialiasing, True)
-    painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
-
-    rect = QRectF(0.0, 0.0, float(size), float(size))
-    path = QPainterPath()
-    path.addRoundedRect(rect, float(radius), float(radius))
-
-    # 1. Background fill
-    bg = QColor(bg_color) if bg_color else QColor(36, 34, 40)
-    painter.fillPath(path, QBrush(bg))
-
-    # 2. Icon or text clipping
-    painter.save()
-    painter.setClipPath(path)
-
-    drawn = False
-    source_pixmap = None
-    if isinstance(source, QPixmap) and not source.isNull():
-        source_pixmap = source
-    elif isinstance(source, QIcon) and not source.isNull():
-        source_pixmap = source.pixmap(size, size)
-
-    if source_pixmap and not source_pixmap.isNull():
-        content_size = max(10, size - 2 * padding)
-        scaled = source_pixmap.scaled(
-            content_size,
-            content_size,
-            Qt.KeepAspectRatio,
-            Qt.SmoothTransformation,
-        )
-        x = (size - scaled.width()) / 2.0
-        y = (size - scaled.height()) / 2.0
-        painter.drawPixmap(round(x), round(y), scaled)
-        drawn = True
-
-    if not drawn and fallback_text:
-        font = painter.font()
-        font.setPixelSize(int(size * 0.42))
-        font.setBold(True)
-        painter.setFont(font)
-        painter.setPen(QColor(fg_color) if fg_color else QColor(230, 224, 233))
-        painter.drawText(rect, Qt.AlignCenter, fallback_text[:2].upper())
-
-    painter.restore()
-
-    # 3. Outer border only if explicitly provided
-    if border_color:
-        pen = QPen(QColor(border_color), 1.0)
-        pen.setCosmetic(True)
-        painter.setPen(pen)
-        painter.setBrush(Qt.NoBrush)
-        painter.drawPath(path)
-
-    painter.end()
-    return pixmap
-
-
-class SquircleIconWidget(QWidget):
-    def __init__(self, size: int = 40, radius: int | None = None, parent=None):
-        super().__init__(parent)
-        self._size = size
-        self._radius = radius or max(4, size // 4)
-        self._pixmap: QPixmap | None = None
-        self.setFixedSize(self._size, self._size)
-
-    def set_pixmap(self, pixmap: QPixmap):
-        self._pixmap = pixmap
-        self.update()
-
-    def set_icon(self, source=None, fallback_text=None, bg_color=None, border_color=None, fg_color=None):
-        self._pixmap = render_squircle_pixmap(
-            source, self._size, self._radius, bg_color, border_color, fallback_text, fg_color=fg_color
-        )
-        self.update()
-
-    def paintEvent(self, event):
-        if self._pixmap:
-            painter = QPainter(self)
-            painter.setRenderHint(QPainter.Antialiasing, True)
-            path = QPainterPath()
-            path.addRoundedRect(QRectF(0.0, 0.0, float(self._size), float(self._size)), float(self._radius), float(self._radius))
-            painter.setClipPath(path)
-            painter.drawPixmap(0, 0, self._pixmap)
+def _read_favicon(reader: QImageReader) -> QPixmap:
+    if reader.format() == b"ico":
+        best_edge = 0
+        best_index = 0
+        for index in range(min(reader.imageCount(), 32)):
+            if not reader.jumpToImage(index):
+                break
+            edge = reader.size().width()
+            if edge > best_edge:
+                best_index, best_edge = index, edge
+        reader.jumpToImage(best_index)
+    return QPixmap.fromImage(reader.read())
 
 
 class _WorkerSignals(QObject):
@@ -223,8 +133,11 @@ class FaviconResolver(QObject):
     def _on_fetch_success(self, domain: str, data: bytes):
         requests = self._pending_requests.pop(domain, [])
         self._pending.discard(domain)
-        pm = QPixmap()
-        if pm.loadFromData(data) and not pm.isNull():
+        buffer = QBuffer()
+        buffer.setData(data)
+        buffer.open(QIODevice.ReadOnly)
+        pm = _read_favicon(QImageReader(buffer))
+        if not pm.isNull():
             for size, bg_color, border_color, mem_key, radius in requests:
                 sq = render_squircle_pixmap(pm, size=size, radius=radius, bg_color=bg_color, border_color=border_color)
                 _MEMORY_ICON_CACHE[mem_key] = sq
@@ -267,7 +180,9 @@ class FaviconResolver(QObject):
         cache_file = get_favicon_cache_dir() / f"{safe_name}_{h}.png"
 
         if cache_file.exists():
-            pm = QPixmap(str(cache_file))
+            reader = QImageReader(str(cache_file))
+            reader.setDecideFormatFromContent(True)
+            pm = _read_favicon(reader)
             if not pm.isNull():
                 sq = render_squircle_pixmap(pm, size=size, radius=radius, bg_color=bg_color, border_color=border_color)
                 _MEMORY_ICON_CACHE[mem_key] = sq
@@ -292,7 +207,9 @@ class FaviconResolver(QObject):
         # Trigger async fetch if not already in progress
         if clean and "." in clean:
             if clean in self._pending:
-                self._pending_requests.setdefault(clean, []).append((size, bg_color, border_color, mem_key, radius))
+                request = (size, bg_color, border_color, mem_key, radius)
+                if request not in self._pending_requests[clean]:
+                    self._pending_requests[clean].append(request)
                 return fallback_pixmap
 
             self._pending.add(clean)

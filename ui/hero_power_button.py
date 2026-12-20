@@ -219,7 +219,7 @@ class HeroPowerButton(QWidget):
         cy = h / 2.0
         stroke_width = 4.0
         outer_r = min(cx, cy) - 4.0
-        inner_r = outer_r - 11.0
+        inner_r = outer_r - 2.0
         arc_r = inner_r + 5.5
 
         p = self._progress
@@ -272,7 +272,7 @@ class HeroPowerButton(QWidget):
 
     def _draw_power_icon(self, painter: QPainter, cx: float, cy: float, radius: float, progress: float):
         icon_stroke = 3.8
-        icon_radius = 22.0
+        icon_radius = radius * 0.38
 
         # Keep the symbol legible while waiting at the 0.4 connecting state.
         icon_mix = (progress - 0.4) / 0.6

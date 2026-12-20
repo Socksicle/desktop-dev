@@ -203,20 +203,20 @@ class TrayManager(QObject):
             local = QDateTime.fromSecsSinceEpoch(int(self._pause_until)).time()
             end = QLocale().toString(local, QLocale.FormatType.ShortFormat)
             self.status_action.setText(tr("tray.pause_until").format(time=end))
-            ic = self._make_action_icon("msg_info", self._muted_hex, 14)
+            ic = self._make_action_icon("msg_info", self._muted_hex, 18)
         elif self._pause_pending:
             self.status_action.setText(tr("tray.pause_pending"))
-            ic = self._make_action_icon("msg_info", self._muted_hex, 14)
+            ic = self._make_action_icon("msg_info", self._muted_hex, 18)
         elif self._is_connected and self._connected_server_name:
             self.status_action.setText(f"{tr('status.connected')}: {self._connected_server_name}")
-            ic = self._make_action_icon("msg_info", self._accent_hex, 14)
+            ic = self._make_action_icon("msg_info", self._accent_hex, 18)
         elif self._is_connecting:
             name_part = f": {self._connected_server_name}" if self._connected_server_name else ""
             self.status_action.setText(f"{tr('status.connecting')}{name_part}")
-            ic = self._make_action_icon("msg_info", self._accent_hex, 14)
+            ic = self._make_action_icon("msg_info", self._accent_hex, 18)
         else:
             self.status_action.setText(tr("status.disconnected"))
-            ic = self._make_action_icon("msg_info", self._muted_hex, 14)
+            ic = self._make_action_icon("msg_info", self._muted_hex, 18)
         if ic:
             self.status_action.setIcon(ic)
 
@@ -268,7 +268,7 @@ class TrayManager(QObject):
         if manual_servers:
             manual_menu = self.servers_menu.addMenu(tr("groups.manual"))
             self._style_menu(manual_menu)
-            ic_manual = self._make_action_icon("pencil", self._text_hex, 16)
+            ic_manual = self._make_action_icon("pencil", self._text_hex, 18)
             if ic_manual:
                 manual_menu.setIcon(ic_manual)
             for server in manual_servers:
@@ -283,7 +283,7 @@ class TrayManager(QObject):
             sub_name = sub.get("name", "") if isinstance(sub, dict) else getattr(sub, "name", "")
             sub_menu = self.servers_menu.addMenu(sub_name)
             self._style_menu(sub_menu)
-            ic_sub = self._make_action_icon("hub_subs", self._text_hex, 16)
+            ic_sub = self._make_action_icon("hub_subs", self._text_hex, 18)
             if ic_sub:
                 sub_menu.setIcon(ic_sub)
             servers = sub.get("servers", []) if isinstance(sub, dict) else getattr(sub, "servers", [])
@@ -308,7 +308,7 @@ class TrayManager(QObject):
         else:
             self.disconnect_action.setText(tr("tray.connect"))
             color = getattr(self, "_accent_hex", "#D0BCFF")
-        ic = self._make_action_icon("power", color, 14)
+        ic = self._make_action_icon("power", color, 18)
         if ic:
             self.disconnect_action.setIcon(ic)
 
@@ -346,34 +346,34 @@ class TrayManager(QObject):
         self.tray_icon.hide()
 
     def _update_all_icons(self):
-        ic_show = self._make_action_icon("tab_main", self._text_hex, 14)
+        ic_show = self._make_action_icon("tab_main", self._text_hex, 18)
         if ic_show:
             self.show_action.setIcon(ic_show)
 
         if hasattr(self, "mode_menu") and self.mode_menu:
-            ic_mode = self._make_action_icon("hub_tunnel", self._text_hex, 14)
+            ic_mode = self._make_action_icon("hub_tunnel", self._text_hex, 18)
             if ic_mode:
                 self.mode_menu.setIcon(ic_mode)
         if hasattr(self, "proxy_action") and self.proxy_action:
-            ic_proxy = self._make_action_icon("hub_connection", self._text_hex, 14)
+            ic_proxy = self._make_action_icon("hub_connection", self._text_hex, 18)
             if ic_proxy:
                 self.proxy_action.setIcon(ic_proxy)
         if hasattr(self, "tun_action") and self.tun_action:
-            ic_tun = self._make_action_icon("hub_tunnel", self._text_hex, 14)
+            ic_tun = self._make_action_icon("hub_tunnel", self._text_hex, 18)
             if ic_tun:
                 self.tun_action.setIcon(ic_tun)
 
         if hasattr(self, "servers_menu") and self.servers_menu:
-            ic_servers = self._make_action_icon("tab_servers", self._text_hex, 14)
+            ic_servers = self._make_action_icon("tab_servers", self._text_hex, 18)
             if ic_servers:
                 self.servers_menu.setIcon(ic_servers)
 
         pwr_color = "#FF6B6B" if self._disconnect_enabled else self._accent_hex
-        ic_dis = self._make_action_icon("power", pwr_color, 14)
+        ic_dis = self._make_action_icon("power", pwr_color, 18)
         if ic_dis:
             self.disconnect_action.setIcon(ic_dis)
 
-        ic_quit = self._make_action_icon("close", self._text_hex, 14)
+        ic_quit = self._make_action_icon("close", self._text_hex, 18)
         if ic_quit:
             self.quit_action.setIcon(ic_quit)
 

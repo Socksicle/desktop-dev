@@ -902,3 +902,30 @@ def test_import_routing_invalid_data_types():
 
 
 
+
+
+def test_favicon_uses_larger_ico_frame(qapp, tmp_path, monkeypatch):
+    import struct
+    from PySide6.QtCore import QBuffer, QIODevice
+    from PySide6.QtGui import QImage, QColor
+
+    monkeypatch.setattr("utils.icon_resolver.get_config_dir", lambda: tmp_path)
+    monkeypatch.setattr("PySide6.QtCore.QThreadPool.start", lambda *_: None)
+    directory = bytearray(struct.pack("<HHH", 0, 1, 2))
+    payload = bytearray()
+    for size, color in [(16, "red"), (64, "blue")]:
+        image = QImage(size, size, QImage.Format_RGBA8888)
+        image.fill(QColor(color))
+        buffer = QBuffer()
+        buffer.open(QIODevice.WriteOnly)
+        assert image.save(buffer, "PNG")
+        directory.extend(struct.pack("<BBBBHHII", size, size, 0, 0, 1, 32, buffer.size(), 38 + len(payload)))
+        payload.extend(buffer.data())
+
+    resolver = FaviconResolver()
+    domain = "multi.invalid"
+    resolver.get_favicon(domain, action=ACTION_DIRECT)
+    resolver._on_fetch_success(domain, bytes(directory + payload))
+    icon = resolver.get_favicon(domain, action=ACTION_PROXY)
+    assert icon.deviceIndependentSize().width() == 40
+    assert icon.toImage().pixelColor(icon.width() // 2, icon.height() // 2) == QColor("blue")

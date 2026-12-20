@@ -20,7 +20,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QFont, QPainter, QPixmap, QColor, QPainterPath, QGuiApplication, QPen, QIcon
 
-from utils.icons import icon as _theme_icon
+from utils.icons import icon as _theme_icon, pixmap as _theme_pixmap
 from utils.i18n import tr
 from utils.platform_utils import (
     get_app_dir, get_real_app_version, get_real_device_name, get_socksicle_user_agent,
@@ -242,7 +242,7 @@ class CircularAvatarView(QWidget):
                     cache_file.write_bytes(data)
                 except OSError:
                     pass
-            self._pixmap = self._circular_crop(pm)
+            self._pixmap = self._circular_crop(pm, dpr=self.devicePixelRatioF())
             self.update()
         finally:
             self._fetching = False
@@ -260,8 +260,9 @@ class CircularAvatarView(QWidget):
         cache_file = self._cache_file()
         if cache_file and cache_file.is_file():
             pm = QPixmap(str(cache_file))
-            if not pm.isNull():
-                self._pixmap = self._circular_crop(pm)
+            required_size = int(round(52 * max(1.0, self.devicePixelRatioF())))
+            if not pm.isNull() and min(pm.width(), pm.height()) >= required_size:
+                self._pixmap = self._circular_crop(pm, dpr=self.devicePixelRatioF())
 
         if os.environ.get("PYTEST_CURRENT_TEST"):
             return
@@ -294,8 +295,8 @@ class CircularAvatarView(QWidget):
             log.warning("Contributor avatar download failed (%s): %s", self.avatar_url, e)
 
     @staticmethod
-    def _circular_crop(src: QPixmap, size: int = 52, dpr: float = 2.0) -> QPixmap:
-        px_size = max(size, int(round(size * max(2.0, dpr))))
+    def _circular_crop(src: QPixmap, size: int = 52, dpr: float = 1.0) -> QPixmap:
+        px_size = max(size, int(round(size * max(1.0, dpr))))
         scaled = src.scaled(px_size, px_size, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
         out = QPixmap(px_size, px_size)
         out.fill(Qt.transparent)
@@ -319,12 +320,11 @@ class CircularAvatarView(QWidget):
 
         path = QPainterPath()
         path.addEllipse(0, 0, 52, 52)
-        painter.fillPath(path, self._accent_color)
 
         if self._pixmap and not self._pixmap.isNull():
-            painter.setClipPath(path)
             painter.drawPixmap(QRectF(0, 0, 52, 52), self._pixmap, QRectF(self._pixmap.rect()))
         else:
+            painter.fillPath(path, self._accent_color)
             painter.setPen(self._on_accent_color)
             from utils.font_utils import ui_font
             font = ui_font(18, QFont.Bold)
@@ -369,9 +369,6 @@ def _make_line_pixmap(kind: str, color_hex: str, size: int = 20) -> QPixmap:
         p.drawLine(-8, -4.5, 0, 0)
         p.drawLine(8, -4.5, 0, 0)
         p.drawLine(0, 0, 0, 9)
-    elif kind == "os":
-        for rx, ry in ((-8, -8), (1, -8), (-8, 1), (1, 1)):
-            p.drawRoundedRect(QRectF(rx, ry, 7, 7), 1.2, 1.2)
     elif kind == "lock":
         p.drawRoundedRect(QRectF(-7, -2, 14, 10), 2.5, 2.5)
         arc = QPainterPath()
@@ -828,18 +825,14 @@ class ScreenAbout(QWidget):
         self.card_info = QFrame()
         self.card_info.setObjectName("aboutCard")
         ci_layout = QVBoxLayout(self.card_info)
-        ci_layout.setContentsMargins(18, 12, 18, 12)
+        ci_layout.setContentsMargins(18, 8, 18, 8)
         ci_layout.setSpacing(0)
 
         self.val_device_name = self._add_info_row(ci_layout, tr("about.device"), "", "device")
-        self._add_divider(ci_layout, left_inset=32)
 
         self.val_core_engine = self._add_info_row(ci_layout, tr("about.engine"), "", "core")
-        self._add_divider(ci_layout, left_inset=32)
 
         self.val_twscore = self._add_info_row(ci_layout, tr("about.twscore"), TWSCORE_VERSION, "twscore")
-        self._add_divider(ci_layout, left_inset=32)
-
         self.val_os_ver = self._add_info_row(ci_layout, tr("about.os"), "", "os")
 
         layout.addWidget(self.card_info)
@@ -930,7 +923,7 @@ class ScreenAbout(QWidget):
         issues_row.setSpacing(12)
 
         self._issues_icon = QLabel()
-        self._issues_icon.setFixedSize(22, 22)
+        self._issues_icon.setFixedSize(34, 34)
         self._issues_icon.setStyleSheet("background: transparent;")
         issues_row.addWidget(self._issues_icon, 0, Qt.AlignVCenter)
 
@@ -957,7 +950,6 @@ class ScreenAbout(QWidget):
         issues_row.addWidget(self.btn_open_logs, 0, Qt.AlignVCenter)
 
         cl_layout.addLayout(issues_row)
-        self._add_divider(cl_layout)
 
         social_row = QHBoxLayout()
         social_row.setSpacing(14)
@@ -1081,21 +1073,21 @@ class ScreenAbout(QWidget):
 
     def _add_info_row(self, layout: QVBoxLayout, label: str, val: str, icon_kind: str = "") -> QLabel:
         row = QHBoxLayout()
-        row.setContentsMargins(0, 11, 0, 11)
+        row.setContentsMargins(0, 8, 0, 8)
         row.setSpacing(12)
         if icon_kind:
             ic_lbl = QLabel()
-            ic_lbl.setFixedSize(20, 20)
+            ic_lbl.setFixedSize(24, 24)
             ic_lbl.setStyleSheet("background: transparent;")
             self._info_icons.append((ic_lbl, icon_kind))
             row.addWidget(ic_lbl, 0, Qt.AlignVCenter)
         l = QLabel(label)
         l.setMinimumWidth(0)
-        l.setStyleSheet("font-size: 13.5px; font-weight: 600; background: transparent;")
+        l.setStyleSheet("font-size: 14.5px; font-weight: 600; background: transparent;")
         v = ElidedLabel(val)
         v.setObjectName("aboutMutedVal")
         v.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        v.setStyleSheet("font-size: 13px; background: transparent;")
+        v.setStyleSheet("font-size: 14px; background: transparent;")
         row.addWidget(l, 0)
         row.addWidget(v, 1)
         layout.addLayout(row)
@@ -1323,12 +1315,9 @@ class ScreenAbout(QWidget):
                 background-color: rgba(255, 255, 255, 0.12);
             }}
             QPushButton#btnSocial {{
-                background-color: {surface_high};
+                background-color: transparent;
                 border: none;
                 border-radius: 12px;
-            }}
-            QPushButton#btnSocial:hover {{
-                background-color: rgba(255, 255, 255, 0.08);
             }}
             QPushButton#btnLegalRow {{
                 background-color: transparent;
@@ -1379,18 +1368,23 @@ class ScreenAbout(QWidget):
         self.btn_open_logs.setStyleSheet(theme.get_button_style("text"))
 
         for ic_lbl, kind in self._info_icons:
-            ic_lbl.setPixmap(_make_line_pixmap(kind, muted_hex, 20))
+            if kind == "os":
+                icon_name = "os_windows" if sys.platform == "win32" else "os_linux"
+                if (pm := _theme_pixmap(icon_name, muted_hex, 22)) is not None:
+                    ic_lbl.setPixmap(pm)
+            else:
+                ic_lbl.setPixmap(_make_line_pixmap(kind, muted_hex, 22))
 
         self._hwid_lock_icon.setPixmap(_make_line_pixmap("lock", on_primary_container, 18))
         self._update_hwid_eye_icon()
 
-        if (ic_help := _theme_icon("msg_help", muted_hex, 20)) is not None:
-            self._issues_icon.setPixmap(ic_help.pixmap(QSize(20, 20)))
+        if (pm_help := _theme_pixmap("msg_help", muted_hex, 32)) is not None:
+            self._issues_icon.setPixmap(pm_help)
 
         for btn, name in ((self.btn_gh, "github"), (self.btn_tg, "telegram"), (self.btn_dc, "discord")):
-            if (ic := _theme_icon(name, accent_hex, 22)) is not None:
+            if (ic := _theme_icon(name, accent_hex, 28)) is not None:
                 btn.setIcon(ic)
-                btn.setIconSize(QSize(22, 22))
+                btn.setIconSize(QSize(28, 28))
 
         for av in self._contrib_avatars:
             av.set_palette(accent_hex, on_accent_hex)

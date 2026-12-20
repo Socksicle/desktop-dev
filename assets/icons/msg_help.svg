@@ -1,3 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 0 24 24" width="24" fill="currentColor">
-  <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17h-2v-2h2v2zm2.07-7.75l-.9.92C13.45 12.9 13 13.5 13 15h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H7c0-2.76 2.24-5 5-5s5 2.24 5 5c0 1.02-.42 1.95-1.07 2.75z"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <defs>
+    <mask id="question-cutout">
+      <rect width="24" height="24" fill="white"/>
+      <path d="M12 6.25c-2.25 0-3.75 1.5-3.75 3.5h2.5c0-.75.5-1.25 1.25-1.25s1.25.5 1.25 1.25c0 .45-.2.75-.65 1.2l-.65.65c-.85.85-1.2 1.55-1.2 2.9v.5h2.5v-.5c0-.65.12-.95.55-1.4l.75-.75c.8-.8 1.2-1.55 1.2-2.6 0-2.1-1.55-3.5-3.75-3.5zM10.75 16.25h2.5v2.5h-2.5z" fill="black"/>
+    </mask>
+  </defs>
+  <circle cx="12" cy="12" r="10" fill="currentColor" mask="url(#question-cutout)"/>
 </svg>
