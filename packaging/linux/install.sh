@@ -13,6 +13,7 @@ VERSION_FILE="${DATA_DIR}/version"
 VARIANT_FILE="${DATA_DIR}/variant"
 TMP_DIR="$(mktemp -d)"
 TMP_TARGET=""
+SOURCE_JOB=""
 BAR_ACTIVE=0
 MODE="auto"
 WANTED_VERSION=""
@@ -37,6 +38,11 @@ cleanup() {
     printf '\r\033[2K' >&2
   fi
   [[ -z "$TMP_TARGET" ]] || rm -f -- "$TMP_TARGET"
+  if [[ -n "$SOURCE_JOB" ]]; then
+    if [[ ! -e "$SOURCE_JOB/source" ]] || git -C "$DATA_DIR/source" worktree remove "$SOURCE_JOB/source"; then
+      rm -rf -- "$SOURCE_JOB"
+    fi
+  fi
   rm -rf -- "$TMP_DIR"
 }
 trap cleanup EXIT
@@ -111,7 +117,10 @@ parse_args() {
 }
 
 installed_version() {
-  if [[ -x "${BIN_DIR}/socksicle" && -s "$VERSION_FILE" ]]; then
+  if [[ -x "${BIN_DIR}/socksicle" && "$(installed_variant)" == source &&
+        -L "${DATA_DIR}/active-source" && -s "${DATA_DIR}/active-source/version" ]]; then
+    cat -- "${DATA_DIR}/active-source/version"
+  elif [[ -x "${BIN_DIR}/socksicle" && -s "$VERSION_FILE" ]]; then
     cat -- "$VERSION_FILE"
   fi
 }
@@ -278,6 +287,7 @@ install_app() {
   fi
   download "${base_url}/${asset}" "$file" "$asset"
   verify_checksum "$file" "$sums" "$asset"
+  chmod 0755 "$file"
 
   info "Reading application icon"
   if ! (cd "$TMP_DIR" && "$file" --appimage-extract socksicle.svg >/dev/null 2>&1) \
@@ -313,8 +323,8 @@ EOF
 
 install_source() {
   local tag="$1"
-  local source_dir="${DATA_DIR}/source"
-  local venv_dir="${DATA_DIR}/venv"
+  local repo_dir="${DATA_DIR}/source"
+  local source_dir venv_dir commit current_source="" previous_slot="" actual dirty
   local target="${BIN_DIR}/socksicle"
   local config_dir="${XDG_CONFIG_HOME:-${HOME}/.config}/socksicle"
   local desktop_tmp
@@ -329,32 +339,65 @@ install_source() {
 
   mkdir -p "$BIN_DIR" "$DESKTOP_DIR" "$ICON_DIR" "$DATA_DIR" "${config_dir}/bin/singbox"
 
-  if [[ -d "${source_dir}/.git" ]]; then
-    info "Updating source repository in ${source_dir}"
-    git -C "$source_dir" fetch --tags -q 2>/dev/null || true
+  if [[ -L "${DATA_DIR}/active-source" ]]; then
+    previous_slot="$(readlink -f -- "${DATA_DIR}/active-source")"
+    [[ -d "$previous_slot/source" && "$previous_slot" == "${DATA_DIR}/ota-source/ota-"* ]] \
+      || die "Unknown source installation; no files were changed"
+    current_source="$previous_slot/source"
+  elif [[ -d "$repo_dir/.git" && "$(installed_variant)" == source ]]; then
+    # Migrate the original installer layout without modifying its worktree or venv.
+    current_source="$repo_dir"
+  fi
+  if [[ -n "$current_source" ]]; then
+    dirty="$(git -C "$current_source" status --porcelain --untracked-files=all)" \
+      || die "Could not check the current source checkout"
+    [[ -z "$dirty" ]] || die "The source checkout has local changes. Update it manually; these files were not touched."
+  fi
+  if [[ -d "$repo_dir/.git" && -z "$current_source" && ! -f "$DATA_DIR/.source-managed" ]]; then
+    die "An unmanaged source checkout already exists at $repo_dir; its worktree was not touched"
+  fi
+  if [[ ! -d "$repo_dir/.git" ]]; then
+    [[ ! -e "$repo_dir" ]] || die "$repo_dir is not an installer-managed Git repository"
+    git clone --no-checkout "https://github.com/${REPO}.git" "$repo_dir" \
+      || die "Could not clone the official source repository"
+    touch -- "$DATA_DIR/.source-managed"
+  fi
+  [[ "$(git -C "$repo_dir" remote get-url origin)" == "https://github.com/${REPO}.git" ]] \
+    || die "The source repository belongs to another remote; use a separate installation"
+  git -C "$repo_dir" fetch --no-tags --no-recurse-submodules "https://github.com/${REPO}.git" "refs/tags/${tag}" \
+    || die "Published tag ${tag} could not be fetched; the existing installation is unchanged"
+  commit="$(git -C "$repo_dir" rev-parse --verify 'FETCH_HEAD^{commit}')"
+  if [[ -n "$current_source" && -z "$WANTED_VERSION" ]]; then
+    git -C "$current_source" merge-base --is-ancestor HEAD "$commit" \
+      || die "Release history diverged or is older. Keep this checkout and update manually."
+  fi
+  mkdir -p "${DATA_DIR}/ota-source"
+  SOURCE_JOB="$(mktemp -d "${DATA_DIR}/ota-source/ota-XXXXXXXX")"
+  source_dir="$SOURCE_JOB/source"
+  venv_dir="$SOURCE_JOB/venv"
+  git -C "$repo_dir" worktree add --detach "$source_dir" "$commit" \
+    || die "Could not stage release ${tag}"
+  actual="$(sed -n 's/^version = "\([^"]*\)".*/\1/p' "$source_dir/pyproject.toml" | head -n1)"
+  [[ "$actual" == "${tag#v}" ]] || die "Source tag and package version differ"
+  python3 -m venv "$venv_dir" \
+    || die "Failed to create a Python virtual environment (for example install python3-venv)"
+  info "Installing Socksicle dependencies in the new environment"
+  "${venv_dir}/bin/python" -m pip install --quiet -e "$source_dir" \
+    || die "Failed to install source dependencies; the existing environment is unchanged"
+  if grep -Fq -- '"--base-test"' "$source_dir/main.py"; then
+    local nonce
+    nonce="$("${venv_dir}/bin/python" -c 'import secrets; print(secrets.token_hex(16))')"
+    XDG_CONFIG_HOME="$SOURCE_JOB/test-config" XDG_DATA_HOME="$SOURCE_JOB/test-data" \
+      XDG_CACHE_HOME="$SOURCE_JOB/test-cache" QT_QPA_PLATFORM=offscreen \
+      SOCKSICLE_BASE_TEST_DIR="$SOURCE_JOB" SOCKSICLE_BASE_TEST_NONCE="$nonce" \
+      timeout 40 "${venv_dir}/bin/python" "$source_dir/main.py" --base-test "$actual" \
+      || die "The staged source did not pass its startup check"
+    [[ "$(cat -- "$SOURCE_JOB/base-test.ok")" == "$nonce/$actual" ]] \
+      || die "The staged source did not confirm its startup"
   else
-    info "Cloning repository into ${source_dir}"
-    rm -rf -- "$source_dir"
-    git clone "https://github.com/${REPO}.git" "$source_dir" \
-      || die "Failed to clone repository from https://github.com/${REPO}.git"
+    warn "This older version does not contain a startup test. It was not launched."
   fi
-
-  info "Checking out ${tag}"
-  git -C "$source_dir" checkout -q "$tag" 2>/dev/null \
-    || git -C "$source_dir" checkout -q "tags/${tag}" 2>/dev/null \
-    || git -C "$source_dir" checkout -q main 2>/dev/null \
-    || die "Failed to checkout ${tag}"
-
-  if [[ ! -x "${venv_dir}/bin/python" ]]; then
-    info "Creating Python virtual environment in ${venv_dir}"
-    python3 -m venv "$venv_dir" \
-      || die "Failed to create virtual environment. Ensure python3-venv is installed (e.g. sudo apt install python3-venv)."
-  fi
-
-  info "Installing Socksicle dependencies"
-  "${venv_dir}/bin/python" -m pip install --quiet --upgrade pip 2>/dev/null || true
-  "${venv_dir}/bin/pip" install --quiet -e "$source_dir" \
-    || die "Failed to install Python dependencies from source"
+  printf '%s\n' "$tag" > "$SOURCE_JOB/version"
 
   # Verify or provision sing-box core binary
   if command -v sing-box >/dev/null 2>&1; then
@@ -390,13 +433,29 @@ install_source() {
 
   [[ ! -d "$target" ]] || die "${target} is a directory"
   TMP_TARGET="$(mktemp "${BIN_DIR}/.socksicle.XXXXXX")"
-  cat > "$TMP_TARGET" <<EOF
-#!/usr/bin/env bash
-exec "${venv_dir}/bin/python" "${source_dir}/main.py" "\$@"
-EOF
+  {
+    printf '#!/usr/bin/env bash\nset -euo pipefail\n'
+    printf 'data=%q\n' "$DATA_DIR"
+    cat <<'LAUNCHER'
+if [[ -L "$data/active-source" ]]; then
+  slot="$(readlink -f -- "$data/active-source")"
+  export SOCKSICLE_MANAGED_SOURCE=1
+else
+  slot="$data"
+fi
+exec "$slot/venv/bin/python" "$slot/source/main.py" "$@"
+LAUNCHER
+  } > "$TMP_TARGET"
   chmod 0755 "$TMP_TARGET"
   mv -f -- "$TMP_TARGET" "$target"
   TMP_TARGET=""
+  if [[ -n "$previous_slot" ]]; then
+    ln -s -- "$previous_slot" "$SOURCE_JOB/previous"
+    mv -Tf -- "$SOURCE_JOB/previous" "${DATA_DIR}/previous-source"
+  fi
+  ln -s -- "$SOURCE_JOB" "$SOURCE_JOB/activate"
+  mv -Tf -- "$SOURCE_JOB/activate" "${DATA_DIR}/active-source"
+  SOURCE_JOB=""
 
   if [[ -f "${source_dir}/icon.svg" ]]; then
     install -m 0644 "${source_dir}/icon.svg" "${ICON_DIR}/socksicle.svg"
@@ -428,6 +487,10 @@ uninstall() {
     "${ICON_DIR}/socksicle.svg" \
     "$VERSION_FILE" \
     "$VARIANT_FILE" \
+    "${DATA_DIR}/.source-managed" \
+    "${DATA_DIR}/active-source" \
+    "${DATA_DIR}/previous-source" \
+    "${DATA_DIR}/ota-source" \
     "${DATA_DIR}/source" \
     "${DATA_DIR}/venv"; do
     if [[ -e "$path" || -L "$path" ]]; then
@@ -540,7 +603,8 @@ main() {
     tag="$(latest_tag)" || die "Could not determine the latest release"
   fi
 
-  if [[ "$MODE" == "update" && "$current" == "$tag" ]]; then
+  if [[ "$MODE" == "update" && "$current" == "$tag" ]] &&
+     [[ "$(installed_variant)" != source || -L "${DATA_DIR}/active-source" ]]; then
     info "Socksicle ${tag} is already installed"
     return
   fi

@@ -15,7 +15,11 @@ from ui.legal_dialog import _LegalTextEdit
 from ui.message_box import ButtonRole, Icon, MessageBox, StandardButton
 from utils.font_utils import ui_font
 from utils.i18n import tr
-from utils.platform_utils import get_app_dir, is_windows
+from utils.linux_ota import (
+    LinuxTarget, NoDelta, appimage_assets, launch_linux_apply, linux_target, stage_linux_update,
+)
+from utils.linux_zsync import zsync_helper
+from utils.platform_utils import get_app_dir, is_frozen, is_linux, is_windows
 from utils.updater import (
     ReleaseInfo,
     apply_git_update,
@@ -26,6 +30,7 @@ from utils.updater import (
     launch_windows_delta_apply_and_restart,
     normalize_update_channel,
     official_installer_url,
+    release_page,
     restart_source_app,
 )
 
@@ -36,6 +41,7 @@ class _DeltaDownloadWorker(QObject):
     progress = Signal(int, int)
     finished = Signal(object)
     failed = Signal(str)
+    delta_unavailable = Signal(str)
 
 
 class _DeltaDownloadJob(QRunnable):
@@ -71,6 +77,29 @@ class _GitUpdateJob(QRunnable):
             self._signals.failed.emit(str(e))
 
 
+class _LinuxUpdateJob(QRunnable):
+    def __init__(self, target: LinuxTarget, release: ReleaseInfo, full: bool, signals: _DeltaDownloadWorker):
+        super().__init__()
+        self._target = target
+        self._release = release
+        self._full = full
+        self._signals = signals
+
+    def run(self):
+        try:
+            job = stage_linux_update(
+                self._target, self._release, full=self._full,
+                progress=lambda done, total: self._signals.progress.emit(done, total),
+            )
+        except NoDelta as error:
+            self._signals.delta_unavailable.emit(str(error))
+        except Exception as error:
+            log.warning("Linux OTA staging failed: %s", error)
+            self._signals.failed.emit(str(error))
+        else:
+            self._signals.finished.emit(job)
+
+
 class UpdateDialog(MessageBox):
     """Material 3 dialog for viewing release Markdown notes and applying OTA updates."""
 
@@ -79,7 +108,25 @@ class UpdateDialog(MessageBox):
         self.current_version = current_version
         self.channel = normalize_update_channel(channel)
         self._delta_supported = can_apply_windows_delta(release)
-        self._git_supported = not self._delta_supported and can_apply_git_update()
+        # On Linux only the managed installer may be updated from inside the GUI.
+        self._git_supported = not is_linux() and not self._delta_supported and can_apply_git_update()
+        self._linux_target = linux_target()
+        self._linux_hint = ""
+        self._linux_size = 0
+        self._linux_full = False
+        if self._linux_target and self._linux_target.channel != self.channel:
+            self._linux_target = None
+            self._linux_hint = tr("update.linux_channel_manual")
+        elif self._linux_target and self._linux_target.kind == "image":
+            image, sidecar = appimage_assets(release, self._linux_target.edition)
+            if image is None or image.size is None:
+                self._linux_target = None
+                self._linux_hint = tr("update.linux_no_image")
+            else:
+                self._linux_size = image.size
+                self._linux_full = sidecar is None or zsync_helper() is None
+        elif is_linux() and not is_frozen() and (get_app_dir() / ".git").exists() and not self._linux_target:
+            self._linux_hint = tr("update.linux_manual_clone")
         self._downloading = False
         self._installer_fallback = False
         self._worker_signals: _DeltaDownloadWorker | None = None
@@ -119,7 +166,8 @@ class UpdateDialog(MessageBox):
         self.lbl_status = QLabel("", self.card)
         self.lbl_status.setObjectName("updateStatusLabel")
         self.lbl_status.setWordWrap(True)
-        self.lbl_status.setVisible(False)
+        self.lbl_status.setText(self._linux_hint)
+        self.lbl_status.setVisible(bool(self._linux_hint))
 
         self.progress_bar = QProgressBar(self.card)
         self.progress_bar.setObjectName("updateProgressBar")
@@ -134,8 +182,10 @@ class UpdateDialog(MessageBox):
         self.card_layout.insertWidget(insert_at + 1, self.progress_bar)
 
         self._btn_later = self.addButton(tr("update.btn_later"), ButtonRole.RejectRole)
-        action_label = (tr("update.btn_install") if (self._delta_supported or self._git_supported)
+        action_label = (tr("update.btn_install") if (self._delta_supported or self._git_supported or self._linux_target)
                         else tr("update.btn_full_installer" if is_windows() else "update.btn_download"))
+        if self._linux_full:
+            action_label = tr("update.linux_full_button").format(size=self._image_size_label())
         self._btn_update = self.addButton(action_label, ButtonRole.AcceptRole)
         self.setDefaultButton(self._btn_update)
 
@@ -233,13 +283,16 @@ class UpdateDialog(MessageBox):
 
     def _on_button_clicked(self, btn):
         if btn is self._btn_update:
-            if self._installer_fallback or not (self._delta_supported or self._git_supported):
-                webbrowser.open(official_installer_url(self.release))
+            if self._installer_fallback or not (self._delta_supported or self._git_supported or self._linux_target):
+                url = official_installer_url(self.release) if (self._delta_supported or is_windows()) else release_page(self.release)
+                webbrowser.open(url)
                 super()._on_button_clicked(btn)
                 return
             if not self._downloading:
                 if self._delta_supported:
                     self._start_delta_update()
+                elif self._linux_target:
+                    self._start_linux_update(self._linux_target)
                 else:
                     self._start_git_update()
             return
@@ -251,6 +304,40 @@ class UpdateDialog(MessageBox):
         if self._downloading:
             return
         super()._on_close_clicked()
+
+    def _image_size_label(self) -> str:
+        return f"{self._linux_size / 1_000_000:.1f} MB"
+
+    def _start_linux_update(self, target: LinuxTarget):
+        if self._linux_full and MessageBox.question(
+            self, tr("update.title").format(tag=format_v(self.release.tag_name)),
+            tr("update.linux_full_confirm").format(size=self._image_size_label()),
+            default_button=StandardButton.No, theme=self.theme,
+        ) != StandardButton.Yes:
+            return
+        self._downloading = True
+        self._btn_update.setEnabled(False)
+        self._btn_later.setEnabled(False)
+        self.btn_close_x.setEnabled(False)
+        self.lbl_status.setText(tr("update.verifying"))
+        self.lbl_status.setVisible(True)
+        self.progress_bar.setRange(0, 0)
+        self.progress_bar.setVisible(True)
+
+        signals = _DeltaDownloadWorker()
+        signals.progress.connect(self._on_download_progress)
+        signals.finished.connect(self._on_download_finished)
+        signals.failed.connect(self._on_download_failed)
+        signals.delta_unavailable.connect(self._on_linux_delta_unavailable)
+        self._worker_signals = signals
+        if not os.environ.get("PYTEST_CURRENT_TEST"):
+            QThreadPool.globalInstance().start(_LinuxUpdateJob(target, self.release, self._linux_full, signals))
+
+    def _on_linux_delta_unavailable(self, error: str):
+        self._on_download_failed(error)
+        self._linux_full = True
+        self._btn_update.setText(tr("update.linux_full_button").format(size=self._image_size_label()))
+        self.lbl_status.setText(tr("update.linux_no_delta"))
 
     def _start_git_update(self):
         self._downloading = True
@@ -307,6 +394,22 @@ class UpdateDialog(MessageBox):
         try:
             if stage_dir is None:
                 restart_source_app(app_dir=get_app_dir())
+            elif self._linux_target is not None:
+                owner = self._target_parent or self.parentWidget()
+                window = owner.window() if owner is not None else None
+                app = QApplication.instance()
+                if window is None or not callable(getattr(window, "quit_app", None)) or app is None:
+                    raise RuntimeError("Normal application shutdown is unavailable")
+                allow_shutdown = launch_linux_apply(self._linux_target, stage_dir)
+
+                def after_disconnect(ok: bool) -> bool:
+                    accepted = allow_shutdown(ok)
+                    if not accepted:
+                        self._on_download_failed(tr("update.result_shutdown_failed"))
+                    return accepted
+
+                window.quit_app(ota_shutdown=after_disconnect)
+                return
             else:
                 owner = self._target_parent or self.parentWidget()
                 window = owner.window() if owner is not None else None

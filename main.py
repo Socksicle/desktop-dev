@@ -29,7 +29,7 @@ from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 from PySide6.QtGui import QIcon
 
 from ui.main_window import RoundedWindow
-from utils.platform_utils import elevate_restart, get_app_dir, is_admin, is_windows
+from utils.platform_utils import elevate_restart, get_app_dir, is_admin, is_linux, is_windows
 
 
 def _apply_platform_style(app):
@@ -94,6 +94,9 @@ def parse_args(argv=None):
         "--base-test", nargs="?", const="", default=None, metavar="VERSION",
         help="Test candidate modules and offscreen UI without opening the real profile or network",
     )
+    if is_linux():
+        parser.add_argument("--apply-linux-ota", nargs=2, help=argparse.SUPPRESS)
+        parser.add_argument("--linux-ota-ready", type=int, help=argparse.SUPPRESS)
     args, _ = parser.parse_known_args(argv if argv is not None else sys.argv[1:])
     return args
 
@@ -135,14 +138,15 @@ def run_base_test(expected_version: str = "") -> int:
         return 1
 
 
-def _show_update_result(window, result):
+def _show_update_result(window, result, *, linux=False):
     from ui.message_box import MessageBox
     from utils.i18n import tr
 
     status, version = result
     key = f"update.result_{status}"
     show = MessageBox.information if status == "success" else MessageBox.warning
-    show(window, tr("update.result_title"), tr(key).format(version=version), theme=window.theme)
+    title = "update.linux_result_title" if linux else "update.result_title"
+    show(window, tr(title), tr(key).format(version=version), theme=window.theme)
 
 
 def main(argv=None):
@@ -159,6 +163,12 @@ def main(argv=None):
     args = parse_args(argv)
     if args.base_test is not None:
         sys.exit(run_base_test(args.base_test))
+    if is_linux() and args.apply_linux_ota:
+        from pathlib import Path
+        from utils.linux_ota import apply_linux_update
+
+        job, fd = args.apply_linux_ota
+        sys.exit(apply_linux_update(Path(job), int(fd)))
     if args.debug:
         from utils.engines import singbox_config
         singbox_config.set_debug_logs(True)
@@ -243,6 +253,14 @@ def main(argv=None):
         update_result = take_windows_update_result()
         if update_result is not None:
             QTimer.singleShot(0, lambda: _show_update_result(window, update_result))
+    elif is_linux():
+        from utils.linux_ota import mark_linux_gui_ready, take_linux_update_result
+
+        update_result = take_linux_update_result()
+        if update_result is not None:
+            QTimer.singleShot(0, lambda: _show_update_result(window, update_result, linux=True))
+        if args.linux_ota_ready is not None:
+            QTimer.singleShot(0, lambda: mark_linux_gui_ready(args.linux_ota_ready))
 
     if single_instance_server is not None:
         try:

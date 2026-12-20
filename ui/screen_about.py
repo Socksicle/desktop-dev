@@ -199,9 +199,9 @@ class _UpdateCheckJob(QRunnable):
                 detail = tr("about.update_bad_response")
         else:
             detail = ""
-            log.info("OTA check: result ready channel=%s remote=%s "
+            log.info("OTA check: result ready channel=%s remote=%s linux_assets=%d "
                      "windows_delta_listed=%s windows_installer_listed=%s elapsed_ms=%d",
-                     self._channel, update_log_version(release.tag_name),
+                     self._channel, update_log_version(release.tag_name), len(release.linux_assets),
                      "yes" if release.delta_zip_url else "no", "yes" if release.installer_url else "no",
                      round((time.monotonic() - started) * 1000))
         try:

@@ -67,6 +67,14 @@ _CHUNK_SIZE = 64 * 1024
 
 
 @dataclass(frozen=True)
+class ReleaseAsset:
+    name: str
+    url: str
+    size: int | None
+    sha256: str | None
+
+
+@dataclass(frozen=True)
 class ReleaseInfo:
     """Metadata and asset URLs for a GitHub Release."""
 
@@ -80,6 +88,7 @@ class ReleaseInfo:
     delta_zip_sha256: str | None = None
     installer_url: str | None = None
     channel: str = "stable"
+    linux_assets: tuple[ReleaseAsset, ...] = ()
 
 
 def normalize_update_channel(channel: str | None) -> str:
@@ -447,6 +456,7 @@ def fetch_latest_release(
         html_url = f"{base_url}latest"
 
     assets: dict[str, tuple[str | None, str | None, str | None]] = {}
+    linux_assets: dict[str, ReleaseAsset] = {}
     for asset in rel.get("assets") or []:
         if not isinstance(asset, dict):
             continue
@@ -459,10 +469,15 @@ def fetch_latest_release(
         key = name.casefold()
         if key in assets:
             assets[key] = (None, None, None)
+            linux_assets.pop(key, None)
             continue
         digest = asset.get("digest")
         sha = digest[7:] if isinstance(digest, str) and digest.startswith("sha256:") else None
-        assets[key] = (name, url, sha if sha and SHA256.fullmatch(sha) else None)
+        safe_sha = sha if sha and SHA256.fullmatch(sha) else None
+        assets[key] = (name, url, safe_sha)
+        if name.endswith((".AppImage", ".AppImage.zsync")):
+            size = asset.get("size")
+            linux_assets[key] = ReleaseAsset(name, url, size if type(size) is int and size > 0 else None, safe_sha)
     label = tag.lstrip("vV")
     zip_name, delta_url, delta_sha = assets.get(f"socksicle-{label}-windows-delta-x64.zip".lower(),
                                                (None, None, None))
@@ -474,7 +489,7 @@ def fetch_latest_release(
                        delta_zip_url=delta_url, delta_zip_name=zip_name,
                        manifest_url=manifest_url, sha256sums_url=sums_url,
                        delta_zip_sha256=delta_sha, installer_url=installer_url,
-                       channel=norm_channel)
+                       channel=norm_channel, linux_assets=tuple(linux_assets.values()))
 
 
 def _stable_release_from_redirect(timeout: float, *, trace: _MetadataTrace | None = None) -> ReleaseInfo:
@@ -561,13 +576,29 @@ def _trusted_archive_digest(release):
         if not SHA256.fullmatch(expected):
             raise ValueError("Invalid GitHub archive SHA-256")
         return expected
-    if not _is_official_asset(release.channel, release.tag_name, "sha256sums", release.sha256sums_url):
+    return release_checksum(release, name)
+
+
+def release_checksum(release: ReleaseInfo, name: str) -> str:
+    sums_url = release.sha256sums_url
+    if not any(_is_official_asset(release.channel, release.tag_name, filename, sums_url)
+               for filename in ("SHA256SUMS", "sha256sums")):
         raise ValueError("No expected archive SHA-256 from the official release")
-    raw = _read_bounded_bytes(release.sha256sums_url, _MAX_SHA256SUMS_BYTES, accept="text/plain")
+    assert sums_url is not None
+    raw = _read_bounded_bytes(sums_url, _MAX_SHA256SUMS_BYTES, accept="text/plain")
     expected = _parse_sha256sums(raw.decode("utf-8-sig")).get(name)
     if not expected:
         raise ValueError("Official checksums do not cover the archive")
     return expected
+
+
+def release_page(release: ReleaseInfo) -> str:
+    base = get_releases_base_url(release.channel)
+    try:
+        exact_version(release.tag_name)
+    except ValueError:
+        return f"{base}latest"
+    return f"{base}tag/{release.tag_name}"
 
 
 def _archive_members(zf):

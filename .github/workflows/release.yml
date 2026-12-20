@@ -321,18 +321,6 @@ jobs:
             delta-manifest.json
             SHA256SUMS
 
-      - name: Publish Windows Artifacts to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v3
-        with:
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          files: |
-            dist-installer/*.exe
-            Socksicle-*-Windows-Portable-*.zip
-            Socksicle-*-Windows-Delta-*.zip
-            delta-manifest.json
-            SHA256SUMS
-
   build-linux:
     name: Build Linux (AppImage)
     runs-on: ubuntu-22.04
@@ -353,7 +341,7 @@ jobs:
           sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 \
             libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 \
             libxcb-xfixes0 libxcb-xinerama0 libxcb-xkb1 libx11-xcb1 \
-            libfontconfig1 libfreetype6 libxrender1
+            libfontconfig1 libfreetype6 libxrender1 zsync
 
       - name: Install Python dependencies
         run: |
@@ -441,7 +429,13 @@ jobs:
 
       - name: Build AppImage and Tar.xz Packages
         run: |
-          wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          # Pin packager and type-2 runtime to keep builds comparable for zsync.
+          curl -fsSL https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage -o appimagetool-x86_64.AppImage
+          curl -fsSL https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64 -o runtime-x86_64
+          sha256sum --check <<'SUMS'
+          ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool-x86_64.AppImage
+          2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  runtime-x86_64
+          SUMS
           chmod +x appimagetool-x86_64.AppImage
           ./appimagetool-x86_64.AppImage --appimage-extract
           rm -f appimagetool-x86_64.AppImage
@@ -460,6 +454,12 @@ jobs:
           painter.end()
           img.save("socksicle-256.png", "PNG")
           '
+
+          case "${GITHUB_REPOSITORY,,}" in
+            socksicle/desktop) channel=stable; update_feed=latest ;;
+            socksicle/desktop-dev) channel=dev; update_feed=latest-all ;;
+            *) channel=none; update_feed="" ;;
+          esac
 
           build_variant() {
             local variant_name="$1"
@@ -534,8 +534,26 @@ jobs:
             tar -cJf "$tar_file" -C tar_stage Socksicle
             rm -rf tar_stage
 
-            # 2. Package AppImage
-            ARCH=x86_64 ./squashfs-root/AppRun AppDir "$appimage_file"
+            # 2. Package AppImage and publish distinct sidecars per edition.
+            # Versioned AppImage names are unchanged. The sidecar names do not
+            # overlap and their URL header pins the matching versioned asset.
+            local sidecar="Socksicle-x86_64.AppImage.zsync"
+            if [[ "$variant_name" == "app-only" ]]; then
+              sidecar="Socksicle-App-Only-x86_64.AppImage.zsync"
+            fi
+            printf '{"edition":"%s","channel":"%s"}\n' "$variant_name" "$channel" > AppDir/usr/bin/socksicle-appimage.json
+            local -a update_args=()
+            if [[ -n "$update_feed" ]]; then
+              update_args=(-u "gh-releases-zsync|Socksicle|${GITHUB_REPOSITORY#*/}|${update_feed}|${sidecar}")
+            fi
+            ARCH=x86_64 ./squashfs-root/AppRun --runtime-file "$PWD/runtime-x86_64" \
+              "${update_args[@]}" AppDir "$appimage_file"
+            if [[ -n "$update_feed" ]]; then
+              test -s "$appimage_file.zsync"
+              mv -- "$appimage_file.zsync" "$sidecar"
+              grep -aFxq "Filename: $appimage_file" "$sidecar"
+              grep -aFxq "URL: $appimage_file" "$sidecar"
+            fi
           }
 
           # Standard (sing-box + xray)
@@ -544,11 +562,12 @@ jobs:
           # App Only (no cores)
           build_variant "app-only" "Socksicle-${VERSION}-App-Only-x86_64.AppImage" "Socksicle-${VERSION}-Linux-App-Only-x86_64.tar.xz" 0 0
 
-          rm -rf squashfs-root AppDir temp_cores socksicle-256.png
+          rm -rf squashfs-root AppDir temp_cores socksicle-256.png runtime-x86_64
 
       - name: Generate Checksums
         run: |
-          sha256sum Socksicle-*.AppImage Socksicle-*.tar.xz > SHA256SUMS
+          shopt -s nullglob
+          sha256sum Socksicle-*.AppImage Socksicle-*.tar.xz Socksicle-*.AppImage.zsync > SHA256SUMS
 
       - name: Upload Artifacts to GitHub Action Run
         uses: actions/upload-artifact@v7
@@ -556,15 +575,40 @@ jobs:
           name: socksicle-linux-artifacts
           path: |
             Socksicle-*.AppImage
+            Socksicle-*.AppImage.zsync
             Socksicle-*.tar.xz
             SHA256SUMS
 
-      - name: Publish Linux Artifacts to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+  publish:
+    name: Publish complete release
+    needs: [build-windows, build-linux]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Collect build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: socksicle-*-artifacts
+          path: release-builds
+
+      - name: Assemble assets and one checksum manifest
+        run: |
+          mkdir publish
+          while IFS= read -r -d '' file; do
+            name="${file##*/}"
+            [[ "$name" =~ ^[a-zA-Z0-9._-]+$ && ! -e "publish/$name" ]]
+            cp -- "$file" "publish/$name"
+          done < <(find release-builds -type f ! -name SHA256SUMS -print0)
+          cd publish
+          test -f delta-manifest.json
+          compgen -G 'Socksicle-*-Windows-Delta-x64.zip' >/dev/null
+          compgen -G 'Socksicle-*-x86_64.AppImage' >/dev/null
+          sha256sum -- * > SHA256SUMS
+          sha256sum --check SHA256SUMS
+
+      - name: Publish official release
         uses: softprops/action-gh-release@v3
         with:
           prerelease: ${{ contains(github.ref_name, '-') }}
-          files: |
-            Socksicle-*.AppImage
-            Socksicle-*.tar.xz
-            SHA256SUMS
+          fail_on_unmatched_files: true
+          files: publish/*

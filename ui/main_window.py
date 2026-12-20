@@ -4,6 +4,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from threading import Event
+from typing import Callable
 
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFrame, QDialog,
@@ -131,15 +132,16 @@ class _ShutdownJob(QRunnable):
 
     def run(self):
         try:
-            self._window.connection_manager.disconnect(preserve_kill_switch=True)
+            ok = self._window.connection_manager.disconnect(preserve_kill_switch=True) is not False
         except Exception as e:
             log.debug("Connection disconnect error on quit: %s", e)
-        self._window._shutdownFinished.emit()
+            ok = False
+        self._window._shutdownFinished.emit(ok)
 
 
 class RoundedWindow(QWidget):
 
-    _shutdownFinished = Signal()
+    _shutdownFinished = Signal(bool)
     _connectJobFinished = Signal()
     _bridgeSwitchJobFinished = Signal(object)
     _wakeDisconnectFinished = Signal(object, bool)
@@ -149,6 +151,7 @@ class RoundedWindow(QWidget):
     def __init__(self):
         super().__init__()
         self._quitting = False
+        self._ota_shutdown: Callable[[bool], bool] | None = None
         self._kill_switch_pending = False
         self._connect_jobs_pending = 0
         self._bridge_switch_pending = False
@@ -1934,10 +1937,11 @@ class RoundedWindow(QWidget):
             self.tray_manager.retranslate_ui()
         self._refresh_server_list()
 
-    def quit_app(self):
+    def quit_app(self, *, ota_shutdown: Callable[[bool], bool] | None = None):
         if getattr(self, "_quitting", False):
             return
         self._quitting = True
+        self._ota_shutdown = ota_shutdown
         self._cancel_pause()
         self._cancel_wake_reconnect()
         if hasattr(self, "_geometry_save_timer"):
@@ -1949,7 +1953,13 @@ class RoundedWindow(QWidget):
         self.tray_manager.hide()
         QThreadPool.globalInstance().start(_ShutdownJob(self))
 
-    def _on_shutdown_finished(self):
+    def _on_shutdown_finished(self, ok: bool):
+        ota_shutdown, self._ota_shutdown = self._ota_shutdown, None
+        if ota_shutdown is not None and not ota_shutdown(ok):
+            self._quitting = False
+            self.show()
+            self.tray_manager.show()
+            return
         QApplication.quit()
 
     def closeEvent(self, event):

@@ -42,6 +42,29 @@ the proxy engines available (see below), run `python main.py` from the checkout.
 - `--minimized` / `-m`: start in the system tray.
 - `--debug`: enable detailed sing-box debug logging.
 
+### Updates on Linux
+
+Open **About** and click the version to look for an official release. The app
+does not install updates automatically. A clone you use for development is
+never rewritten by the Linux updater. Update that clone with Git yourself.
+
+Install with the current `--source` installer to enable in-app source updates.
+The installer can migrate an older clean source installation without checking
+out anything over its existing files. Source OTA fetches the exact stable release
+tag and keeps the existing installation until the staged source passes its
+startup check. If the Python requirements change, rerun the source installer.
+The preceding managed slot is retained behind `previous-source`.
+
+An AppImage from this workflow can update to the same edition on the same
+channel. With an optional `zsync` or `zsync2` command available, Socksicle tries the
+smaller transfer first. It offers the full AppImage and its size separately if
+delta is unavailable. The AppImage must be in a user-writable executable folder.
+Socksicle verifies the whole result against official release metadata before
+running it. A checksum is not an independently signed maintainer attestation.
+The previous AppImage is kept in the `.socksicle-ota` folder next to the executable.
+A failed restart rolls the application back; it does not revert user data.
+Without Xray installations and channel changes require a manual selection.
+
 ### Using your own proxy engines
 
 Place compatible binaries in `bin/` next to the app, in the `bin/` subdirectory
