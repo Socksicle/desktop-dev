@@ -274,7 +274,7 @@ class AddServerDialog(QWidget):
                 data = stream.read(MAX_PROFILE_SIZE + 1)
             if len(data) > MAX_PROFILE_SIZE:
                 raise ValueError
-            text = data.decode("utf-8-sig")
+            text = data.decode("utf-8-sig").replace("\r\n", "\n")
         except (OSError, ValueError):
             self.hint_label.setText(tr("awg.import_error"))
             return

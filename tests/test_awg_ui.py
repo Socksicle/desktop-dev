@@ -58,10 +58,11 @@ def test_experiments_defaults_off_and_warns(main_win):
     assert dialog.awg_paste_button.text() == tr("awg.import_paste")
 
 
-def test_picker_reads_local_conf(main_win, tmp_path, monkeypatch):
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_picker_reads_local_conf(main_win, tmp_path, monkeypatch, newline):
     main_win.settings["amneziawg_beta_enabled"] = True
     profile_file = tmp_path / "example.conf"
-    profile_file.write_text(CONFIG, encoding="utf-8")
+    profile_file.write_bytes(CONFIG.replace("\n", newline).encode("utf-8"))
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *args: (str(profile_file), ""))
     dialog = AddServerDialog(main_win)
     dialog.awg_file_button.click()
