@@ -5,10 +5,9 @@ Connection flow:
     DISCONNECTED -> CONNECTING -> [engine running?] -> [local SOCKS5 proxy
     responds to a handshake?] -> CONNECTED
 
-On any failure the manager tears the engine down and returns to DISCONNECTED,
-reporting the error through `statusChanged`. Connected-ness is verified by
-actually probing the local proxy, never by waiting a fixed delay and
-assuming success.
+On startup failure the manager tears the engine down and returns to DISCONNECTED.
+A failed hot switch can instead leave the current tunnel up. Connected-ness is
+verified by probing the local proxy rather than assuming success after a delay.
 """
 import logging
 import threading
@@ -26,7 +25,9 @@ from .ping import (
 )
 from .engines.engine_manager import get_current_engine
 from .engines.base import DEFAULT_LOCAL_PORT, EngineType, check_local_port
+from .engines.singbox_engine import SingBoxEngine
 from .engines.singbox_multihop import valid_multihop_pair
+from .engines.xray_bridge import BridgeSwitchResult
 from .lan_utils import DEFAULT_LAN_PORT
 from .engines.singbox_config import (
     MUX_DEFAULT_PROTOCOL,
@@ -47,6 +48,7 @@ GEO_RETRY_INTERVAL_S = 10.0
 DISCONNECTED = "disconnected"
 CONNECTING = "connecting"
 CONNECTED = "connected"
+BRIDGE_UNAVAILABLE = "bridge_unavailable"
 
 
 class _AsyncProbeJob(QRunnable):
@@ -183,6 +185,10 @@ class ConnectionManager(QObject):
         return self.state == CONNECTED
 
     @property
+    def is_bridge_unavailable(self):
+        return self.state == BRIDGE_UNAVAILABLE
+
+    @property
     def is_reconnecting(self):
         return self._auto_reconnect_attempts > 0 and self.state != CONNECTED
 
@@ -296,7 +302,8 @@ class ConnectionManager(QObject):
             self.statusChanged.emit(tr(issue), True)
             return False
         old_native = self._is_native_awg()
-        if self.is_connected or self.is_connecting or (old_native and self._engine.cleanup_pending):
+        if (self.is_connected or self.is_connecting or self.is_bridge_unavailable
+                or (old_native and self._engine.cleanup_pending)):
             if not self.disconnect(preserve_kill_switch=True):
                 return False
         old_port = getattr(self._engine, "local_port", DEFAULT_LOCAL_PORT)
@@ -398,6 +405,58 @@ class ConnectionManager(QObject):
                 return False
             return self._toggle_locked(matches[0], True)
 
+    def is_xray_bridge_change(self, server):
+        if self.state not in (CONNECTING, CONNECTED):
+            return False
+        current = self.current_server
+        return (server is not None and current is not None and server_identity(current) != server_identity(server)
+                and (needs_xray_bridge(current) or needs_xray_bridge(server)))
+
+    @property
+    def xray_bridge_switch_enabled(self) -> bool:
+        return self._settings.get("xray_bridge_switch_enabled") is True
+
+    def can_switch_xray_bridge(self, server):
+        from .killswitch import KillSwitchManager
+        enabled = self.xray_bridge_switch_enabled
+        return (enabled and self.state == CONNECTED and self._multihop_entry is None
+                and isinstance(self._engine, SingBoxEngine) and not self.kill_switch_enabled
+                and self._settings.get("kill_switch_enabled") is not True
+                and self._engine.can_switch_xray_bridge(server, enabled=enabled)
+                and not KillSwitchManager.get_instance().blocks_external_tunnel)
+
+    def switch_xray_bridge(self, server) -> BridgeSwitchResult:
+        with self._toggle_lock:
+            if not self.can_switch_xray_bridge(server):
+                return BridgeSwitchResult.UNSUPPORTED
+            result = self._engine.switch_xray_bridge(server, enabled=self.xray_bridge_switch_enabled)
+            if not self._engine.is_running():
+                self._handle_process_stopped()
+                return BridgeSwitchResult.UNAVAILABLE
+            if result == BridgeSwitchResult.SWITCHED:
+                self._finish_hot_switch(server)
+            elif result == BridgeSwitchResult.UNAVAILABLE:
+                self.state = BRIDGE_UNAVAILABLE
+                self.is_connecting = False
+                self._last_connected_server = None
+                self._auto_reconnect_attempts = 0
+                self.current_geo = None
+                self._rotate_cancel_token()
+                self._run_on_owner_thread(self._stop_timers)
+                self.statusChanged.emit(tr("conn.bridge_unavailable"), True)
+            return result
+
+    def _finish_hot_switch(self, server):
+        self._last_connected_server = server
+        self._reset_telemetry()
+        self.current_geo = None
+        self._geo_last_attempt = time.monotonic()
+        self.statusChanged.emit("Started", False)
+        self._update_ping()
+        QThreadPool.globalInstance().start(
+            _WorkerJob(self._fetch_geo, self._generation, self._telemetry_cancel)
+        )
+
     def toggle(self, server, connect=None, *, entry_server=None):
         """Start or stop the proxy. Returns True when a connect was initiated.
 
@@ -448,6 +507,9 @@ class ConnectionManager(QObject):
             if self.awg_switch_blocker(server) is not None:
                 self.awgSwitchBlocked.emit(server)
                 return False
+            if (entry_server is None and isinstance(self._engine, SingBoxEngine)
+                    and self.is_xray_bridge_change(server)):
+                return self.switch_xray_bridge(server) == BridgeSwitchResult.SWITCHED
             if native:
                 from .engines.engine_manager import check_engine
                 check = check_engine(EngineType.AMNEZIAWG)
@@ -488,15 +550,7 @@ class ConnectionManager(QObject):
             ):
                 log.info("Hot-switching server to %s without restarting tunnel", getattr(server, "name", server))
                 if self._engine.switch_server(server):
-                    self._last_connected_server = server
-                    self._reset_telemetry()
-                    self.statusChanged.emit("Started", False)
-                    self.current_geo = None
-                    self._geo_last_attempt = time.monotonic()
-                    self._update_ping()
-                    QThreadPool.globalInstance().start(
-                        _WorkerJob(self._fetch_geo, self._generation, self._telemetry_cancel)
-                    )
+                    self._finish_hot_switch(server)
                     return True
                 log.info("Hot-switch failed, falling back to full reconnect")
 
@@ -890,6 +944,8 @@ class ConnectionManager(QObject):
             try:
                 if self.state in (CONNECTING, CONNECTED) and not self._engine.is_running():
                     self._handle_process_stopped()
+                elif self.is_bridge_unavailable and not self._engine.is_running():
+                    self.disconnect(preserve_kill_switch=True)
             finally:
                 self._toggle_lock.release()
 

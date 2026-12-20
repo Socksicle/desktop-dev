@@ -51,6 +51,7 @@ from utils.window_utils import (
     start_window_resize,
 )
 from utils.engines.engine_manager import get_engine, get_current_engine, EngineType
+from utils.engines.xray_bridge import BridgeSwitchResult
 from utils.startup_utils import show_backend_missing, show_singbox_outdated
 from .anim_utils import motion_enabled
 from .theme_transition import (
@@ -66,17 +67,21 @@ log = logging.getLogger("main_window")
 class _ToggleJob(QRunnable):
     """Run one ConnectionManager.toggle() off the GUI thread."""
 
-    def __init__(self, manager, server, connect, *, entry_server=None, finished=None):
+    def __init__(self, manager, server, connect, *, entry_server=None, bridge_switch=False, finished=None):
         super().__init__()
         self._manager = manager
         self._server = server
         self._connect = connect
         self._entry_server = entry_server
+        self._bridge_switch = bridge_switch
         self._finished = finished
 
     def run(self):
+        result = BridgeSwitchResult.UNSUPPORTED
         try:
-            if self._entry_server is None:
+            if self._bridge_switch:
+                result = self._manager.switch_xray_bridge(self._server)
+            elif self._entry_server is None:
                 self._manager.toggle(self._server, self._connect)
             else:
                 self._manager.toggle(self._server, self._connect, entry_server=self._entry_server)
@@ -84,7 +89,10 @@ class _ToggleJob(QRunnable):
             log.exception("Toggle job failed")
         finally:
             if self._finished is not None:
-                self._finished.emit()
+                if self._bridge_switch:
+                    self._finished.emit(result)
+                else:
+                    self._finished.emit()
 
 
 @dataclass
@@ -133,6 +141,7 @@ class RoundedWindow(QWidget):
 
     _shutdownFinished = Signal()
     _connectJobFinished = Signal()
+    _bridgeSwitchJobFinished = Signal(object)
     _wakeDisconnectFinished = Signal(object, bool)
     _pauseFinished = Signal(object, bool, bool)
     _themePaletteReady = Signal(int, object)
@@ -142,7 +151,9 @@ class RoundedWindow(QWidget):
         self._quitting = False
         self._kill_switch_pending = False
         self._connect_jobs_pending = 0
+        self._bridge_switch_pending = False
         self._connectJobFinished.connect(self._on_connect_job_finished, Qt.QueuedConnection)
+        self._bridgeSwitchJobFinished.connect(self._on_bridge_switch_job_finished, Qt.QueuedConnection)
         self._shutdownFinished.connect(self._on_shutdown_finished, Qt.QueuedConnection)
         self.server_manager = ServerManager()
         self.manual_servers = self.server_manager.manual_servers
@@ -541,6 +552,8 @@ class RoundedWindow(QWidget):
             self._cancel_wake_reconnect()
         self.settings[key] = val
         self.server_manager.save_settings()
+        if key == "xray_bridge_switch_enabled":
+            return  # The manager reads the shared setting only when switching a bridge.
 
         if key == "multihop_enabled":
             self.multihop_config_action.setVisible(val)
@@ -718,6 +731,20 @@ class RoundedWindow(QWidget):
     def _on_connect_job_finished(self):
         self._connect_jobs_pending -= 1
 
+    @Slot(object)
+    def _on_bridge_switch_job_finished(self, result):
+        self._on_connect_job_finished()
+        self._bridge_switch_pending = False
+        manager = self.connection_manager
+        if self._quitting or not manager.is_connected:
+            return
+        if current := manager.current_server:
+            key = server_identity(current)
+            self.server_panel.restore_selected_identity(key)
+            self._save_selected_server_key(key)
+        if result == BridgeSwitchResult.RETAINED:
+            MessageBox.warning(self, tr("dlg.error"), tr("conn.bridge_retained"), theme=self.theme)
+
     @Slot()
     def _recover_kill_switch(self):
         if self._kill_switch_pending:
@@ -775,7 +802,7 @@ class RoundedWindow(QWidget):
         if entry is not None and curr_srv is not None:
             srv_name = f"{entry.name} \u2192 {curr_srv.name}"
         if hasattr(self, "tray_manager") and self.tray_manager:
-            self.tray_manager.set_disconnect_enabled(is_conn or is_connecting)
+            self.tray_manager.set_disconnect_enabled(is_conn or is_connecting or self.connection_manager.is_bridge_unavailable)
             self.tray_manager.update_status(
                 is_connected=is_conn,
                 server_name=srv_name,
@@ -784,7 +811,8 @@ class RoundedWindow(QWidget):
             if curr_srv:
                 self.tray_manager.set_selected_server(curr_srv)
         if err:
-            self.screen_main.set_status(tr("status.error"), False, is_error=True)
+            status = msg if self.connection_manager.is_bridge_unavailable else tr("status.error")
+            self.screen_main.set_status(status, False, is_error=True)
             self.notification_manager.notify_connection_error(msg)
         elif self.connection_manager.is_connected:
             self.screen_main.set_status(tr("status.connected"), True)
@@ -829,6 +857,28 @@ class RoundedWindow(QWidget):
         if hasattr(self, "tray_manager") and self.tray_manager:
             self.tray_manager.set_selected_server(key)
 
+    def _handle_bridge_switch(self, target):
+        manager = self.connection_manager
+        if not manager.is_xray_bridge_change(target):
+            return False
+        if current := manager.current_server:
+            key = server_identity(current)
+            self.server_panel.restore_selected_identity(key)
+            self._save_selected_server_key(key)
+        if self._bridge_switch_pending or self._quitting or self._kill_switch_pending:
+            return True
+        if not manager.xray_bridge_switch_enabled or not manager.can_switch_xray_bridge(target):
+            MessageBox.information(
+                self, tr("dlg.hotswap_unsupported_title"), tr("dlg.hotswap_xhttp_text"), theme=self.theme,
+            )
+            return True
+        self._bridge_switch_pending = True
+        self._connect_jobs_pending += 1
+        QThreadPool.globalInstance().start(_ToggleJob(
+            manager, target, True, bridge_switch=True, finished=self._bridgeSwitchJobFinished,
+        ))
+        return True
+
     def _on_server_selected(self, idx):
         selected = self.server_panel.server_at(idx)
         if selected is None:
@@ -857,22 +907,7 @@ class RoundedWindow(QWidget):
                 return
             if self._block_awg_server_switch(selected):
                 return
-            from utils.engines.common import needs_xray_bridge
-            selected_needs_bridge = needs_xray_bridge(selected)
-            curr_needs_bridge = needs_xray_bridge(curr) if curr else False
-            if selected_needs_bridge or curr_needs_bridge:
-                if curr:
-                    curr_target = server_identity(curr)
-                    curr_idx = self.server_panel.index_for_identity(curr_target)
-                    if curr_idx >= 0:
-                        self.server_panel.set_selected_index(curr_idx)
-                    self._save_selected_server_key(curr_target)
-                MessageBox.information(
-                    self,
-                    tr("dlg.hotswap_unsupported_title"),
-                    tr("dlg.hotswap_xhttp_text"),
-                    theme=self.theme,
-                )
+            if self._handle_bridge_switch(selected):
                 return
 
         self._save_selected_server_key(server_identity(selected))
@@ -1014,6 +1049,8 @@ class RoundedWindow(QWidget):
                     self._cancel_pause()
                 self._cancel_wake_reconnect()
                 return self._queue_awg_connection(candidate, servers, pause_request)
+            if candidate is not None and not candidate.is_expired and self._handle_bridge_switch(candidate):
+                return self._bridge_switch_pending
         if (connect and not busy and self._multihop_pair is not None
                 and target_identity is None and entry_identity is None and pause_request is None):
             entry_identity, target_identity = self._multihop_pair
@@ -1098,25 +1135,6 @@ class RoundedWindow(QWidget):
                 if server.is_expired:
                     self._warn_expired_server(server)
                     return
-                if self.connection_manager.is_connected or self.connection_manager.is_connecting:
-                    curr = self.connection_manager.current_server
-                    if curr and curr.key != server.key:
-                        from utils.engines.common import needs_xray_bridge
-                        selected_needs_bridge = needs_xray_bridge(server)
-                        curr_needs_bridge = needs_xray_bridge(curr) if curr else False
-                        if selected_needs_bridge or curr_needs_bridge:
-                            curr_target = server_identity(curr)
-                            curr_idx = next((i for i, s in enumerate(servers) if server_identity(s) == curr_target), -1)
-                            if curr_idx >= 0:
-                                self.server_panel.set_selected_index(curr_idx)
-                            self._save_selected_server_key(curr_target)
-                            MessageBox.information(
-                                self,
-                                tr("dlg.hotswap_unsupported_title"),
-                                tr("dlg.hotswap_xhttp_text"),
-                                theme=self.theme,
-                            )
-                            return
                 self.connection_manager.set_available_servers(servers)
                 log.info("Connecting to server index %d...", idx)
                 self.screen_main.set_status(tr("status.connecting"), False, is_connecting=True)
@@ -1627,6 +1645,8 @@ class RoundedWindow(QWidget):
                     self._warn_expired_server(s)
                     return
                 if self._block_awg_server_switch(s):
+                    return
+                if self._handle_bridge_switch(s):
                     return
                 self._save_selected_server_key(target)
                 self.server_panel.set_selected_index(i)

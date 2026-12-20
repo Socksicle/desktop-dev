@@ -49,7 +49,7 @@ from utils.lan_utils import (
     generate_lan_password,
     get_primary_lan_ip,
 )
-from utils.platform_utils import is_windows
+from utils.platform_utils import is_linux, is_windows
 from utils.startup_utils import is_autostart_enabled, set_autostart
 from utils import icons
 from utils.window_utils import compositing_available
@@ -644,6 +644,7 @@ class SettingsScreen(QWidget):
         self._built_sections = set()
         self.theme_spec_combo = None
         self.sw_multihop = None
+        self.sw_xray_bridge_switch = None
         self.sw_awg_beta = None
         self.btn_awg_source = None
         self.btn_awg_download = None
@@ -1896,6 +1897,12 @@ class SettingsScreen(QWidget):
             self.settings.get("multihop_enabled") is True,
         )
         self.sw_multihop.toggled.connect(lambda on: self._emit_setting("multihop_enabled", on))
+        if is_linux():
+            self.sw_xray_bridge_switch = self._add_toggle_row(
+                layout, tr("set.xray_bridge_switch"), tr("set.xray_bridge_switch_sub"),
+                self.settings.get("xray_bridge_switch_enabled") is True,
+            )
+            self.sw_xray_bridge_switch.toggled.connect(lambda on: self._emit_setting("xray_bridge_switch_enabled", on))
 
         self.lbl_legacy_kill_switch = QLabel(tr("killswitch.reason_legacy"))
         self.lbl_legacy_kill_switch.setWordWrap(True)
@@ -1908,6 +1915,8 @@ class SettingsScreen(QWidget):
         )
         self.sw_kill_switch.toggled.connect(self.killSwitchRequested)
         self.btn_kill_switch_recovery = QPushButton(tr("killswitch.recovery_button"))
+        self.btn_kill_switch_recovery.setMinimumHeight(36)
+        self.btn_kill_switch_recovery.setCursor(Qt.PointingHandCursor)
         self.btn_kill_switch_recovery.clicked.connect(self.killSwitchRecoveryRequested)
         layout.addWidget(self.btn_kill_switch_recovery, 0, Qt.AlignLeft)
         self.sync_kill_switch()
@@ -1915,8 +1924,6 @@ class SettingsScreen(QWidget):
     def _start_awg_download(self, package: AwgPackage):
         suggested = Path(QStandardPaths.writableLocation(QStandardPaths.DownloadLocation)) / package.filename
         suffix = ".tar.xz" if package.filename.endswith(".tar.xz") else suggested.suffix
-        self.btn_kill_switch_recovery.setMinimumHeight(36)
-        self.btn_kill_switch_recovery.setCursor(Qt.PointingHandCursor)
         filename, _ = QFileDialog.getSaveFileName(
             self, tr("awg.download_button"), str(suggested), f"{package.filename} (*{suffix})",
         )
@@ -2806,6 +2813,8 @@ class SettingsScreen(QWidget):
 
         if self.sw_awg_beta is not None:
             self.sw_awg_beta.apply_theme(theme)
+        if self.sw_xray_bridge_switch is not None:
+            self.sw_xray_bridge_switch.apply_theme(theme)
         if self.btn_awg_source is not None:
             self.btn_awg_source.setStyleSheet(theme.get_button_style("tonal"))
         if self.btn_awg_download is not None:
@@ -2830,15 +2839,6 @@ class SettingsScreen(QWidget):
                 self.btn_lan_gen.setIconSize(QSize(16, 16))
         if self.btn_lan_qr is not None:
             self.btn_lan_qr.setStyleSheet(theme.get_button_style("tonal"))
-
-        for cb in self.findChildren(QComboBox):
-            self._style_combobox(cb, theme)
-
-        if hasattr(self, "routing_view") and self.routing_view:
-            self.routing_view.apply_theme(theme)
-
-        if getattr(theme, "preset_key", "") == "dynamic" and hasattr(theme, "get_swatch_quadrant_colors"):
-            cols = theme.get_swatch_quadrant_colors()
         if self.btn_kill_switch_recovery is not None:
             recovery = self.btn_kill_switch_recovery
             recovery.setStyleSheet(
@@ -2857,6 +2857,15 @@ class SettingsScreen(QWidget):
                     painter.drawPixmap(QPointF(0, 1.5), refresh)
                 recovery.setIcon(QIcon(icon))
                 recovery.setIconSize(icon_size)
+
+        for cb in self.findChildren(QComboBox):
+            self._style_combobox(cb, theme)
+
+        if hasattr(self, "routing_view") and self.routing_view:
+            self.routing_view.apply_theme(theme)
+
+        if getattr(theme, "preset_key", "") == "dynamic" and hasattr(theme, "get_swatch_quadrant_colors"):
+            cols = theme.get_swatch_quadrant_colors()
             if cols and len(cols) >= 4:
                 _CACHED_DYNAMIC_SWATCH_COLORS[getattr(theme, "spec", "2021")] = list(cols)
 

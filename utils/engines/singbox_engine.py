@@ -23,7 +23,6 @@ from .base import (
     ProxyEngine,
     EngineType,
     _secure_config_file,
-    set_pdeathsig,
     CREATE_NO_WINDOW,
     CREATE_NEW_PROCESS_GROUP,
 )
@@ -47,6 +46,7 @@ from .singbox_config import (
 
 from .singbox_multihop import build_multihop_config, valid_multihop_pair
 from .killswitch_config import GuardedEndpoint, build_killswitch_config, endpoint_transport, guarded_rules
+from .xray_bridge import BridgeSwitchResult, same_bridge_ipv4, validate_bridge_config, wait_for_owned_bridge
 
 log = logging.getLogger("engine.singbox")
 
@@ -197,8 +197,11 @@ class SingBoxEngine(ProxyEngine):
         self._server_tag_map: dict[str, str] = {}
         self._xray_process = None
         self._xray_death_guard: LinuxDeathGuard | None = None
-        self._xray_config_path = None
+        self._xray_config_path: Path | None = None
+        self._xray_binary: Path | None = None
         self._xray_port: int | None = None
+        self._xray_dns: str | None = None
+        self._xray_session_host: str | None = None
         self._multihop_entry = None
 
     def _needs_xray_bridge(self, server) -> bool:
@@ -206,7 +209,9 @@ class SingBoxEngine(ProxyEngine):
         return needs_xray_bridge(server)
 
     def _start_xray_bridge(self, server) -> bool:
-        from .xray_engine import _find_binary as find_xray_binary, _generate_config as generate_xray_config
+        from .xray_engine import _find_binary as find_xray_binary
+        if self._xray_process is not None:
+            return False
         xray_bin = find_xray_binary()
         if not xray_bin:
             err = tr("engine.binary_not_found").format(name="Xray")
@@ -214,19 +219,41 @@ class SingBoxEngine(ProxyEngine):
             self.statusChanged.emit(err, True)
             return False
 
-        self._xray_port = _find_free_port()
-        bridge_dns = None if (self.custom_dns and str(self.custom_dns).strip().startswith("tls://")) else self.custom_dns
-        cfg = generate_xray_config(
-            server, self._xray_port, custom_dns=bridge_dns
-        )
+        port = _find_free_port()
+        self._xray_dns = None if (self.custom_dns and self.custom_dns.strip().startswith("tls://")) else self.custom_dns
+        try:
+            path = self._write_xray_bridge_config(server, port)
+        except (OSError, ValueError, TypeError):
+            log.error("Could not prepare Xray bridge configuration")
+            return False
+        if self._launch_xray_bridge(xray_bin, path, port):
+            time.sleep(0.1)
+            self._xray_session_host = server.host
+            return True
+        self._stop_xray_bridge()
+        return False
 
-        fd, path = tempfile.mkstemp(prefix="xray-sb-bridge-", suffix=".json")
+    def _write_xray_bridge_config(self, server, port: int) -> Path:
+        from .xray_engine import _generate_config as generate_xray_config
+        cfg = generate_xray_config(server, port, custom_dns=self._xray_dns)
+        fd, filename = tempfile.mkstemp(prefix="xray-sb-bridge-", suffix=".json")
         os.close(fd)
-        _secure_config_file(path)
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(cfg, f, indent=2)
-        self._xray_config_path = Path(path)
+        path = Path(filename)
+        try:
+            _secure_config_file(filename)
+            with path.open("w", encoding="utf-8") as stream:
+                json.dump(cfg, stream)
+        except (OSError, ValueError, TypeError):
+            self._remove_xray_config(path)
+            raise
+        return path
 
+    def _launch_xray_bridge(self, xray_bin: Path, path: Path, port: int) -> bool:
+        if self._xray_process is not None:
+            return False
+        self._xray_config_path = path
+        self._xray_binary = xray_bin
+        self._xray_port = port
         cmd = [str(xray_bin), "run", "-c", str(path)]
         popen_kwargs = {
             "stdout": subprocess.DEVNULL,
@@ -234,44 +261,110 @@ class SingBoxEngine(ProxyEngine):
         }
         if sys.platform == "win32":
             popen_kwargs["creationflags"] = (CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
-        elif sys.platform.startswith("linux"):
-            popen_kwargs["preexec_fn"] = set_pdeathsig
         try:
             self._xray_process = subprocess.Popen(cmd, **popen_kwargs)
             assign_process_to_job(self._xray_process)
+            # The pipe watches the app, not the short-lived thread that launched Xray.
             self._xray_death_guard = start_linux_death_guard(self._xray_process)
             write_pid_marker("xray-bridge", self._xray_process.pid, str(xray_bin))
-            time.sleep(0.1)
+            if sys.platform.startswith("linux") and self._xray_death_guard is None:
+                log.error("Could not guard Xray bridge lifetime")
+                return False
             return True
-        except Exception as e:
-            log.error("Failed to start Xray bridge process: %s", e)
-            self._stop_xray_bridge()
+        except (OSError, subprocess.SubprocessError):
+            log.error("Failed to start Xray bridge process")
             return False
 
-    def _stop_xray_bridge(self):
-        remove_pid_marker("xray-bridge")
+    @staticmethod
+    def _remove_xray_config(path: Path) -> None:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            log.warning("Could not remove temporary Xray bridge configuration")
+
+    def _stop_xray_bridge(self, *, keep_config: bool = False) -> bool:
         if self._xray_death_guard:
             stop_linux_death_guard(self._xray_death_guard)
             self._xray_death_guard = None
         proc = self._xray_process
-        self._xray_process = None
-        self._xray_port = None
-        if proc:
-            try:
-                proc.terminate()
+        if proc is not None:
+            if proc.poll() is None:
                 try:
-                    proc.wait(timeout=1.0)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait(timeout=0.5)
-            except Exception as e:
-                log.debug("Error stopping Xray bridge: %s", e)
-        if self._xray_config_path and self._xray_config_path.exists():
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=1.0)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait(timeout=0.5)
+                except (OSError, subprocess.SubprocessError):
+                    if proc.poll() is None:
+                        self._xray_death_guard = start_linux_death_guard(proc)
+                        log.warning("Owned Xray bridge did not stop")
+                        return False
+            remove_pid_marker("xray-bridge")
+        self._xray_process = None
+        if self._xray_config_path is not None and not keep_config:
+            self._remove_xray_config(self._xray_config_path)
+        self._xray_config_path = None
+        self._xray_binary = None
+        self._xray_port = None
+        return True
+
+    def can_switch_xray_bridge(self, server, *, enabled: bool = False) -> bool:
+        current = self.current_server
+        proc = self._xray_process
+        return (enabled is True and sys.platform.startswith("linux") and self.kill_switch_endpoint is None
+                and self._multihop_entry is None and self.is_running() and self.is_connected
+                and proc is not None and proc.poll() is None and current is not None
+                and current.host == self._xray_session_host and server is not None
+                and not server.is_expired and server_identity(current) != server_identity(server)
+                and same_bridge_ipv4(current, server))
+
+    def switch_xray_bridge(self, server, *, enabled: bool = False) -> BridgeSwitchResult:
+        """Replace only the child; the manager serializes this with disconnect."""
+        if not self.can_switch_xray_bridge(server, enabled=enabled):
+            return BridgeSwitchResult.UNSUPPORTED
+        old_proc, old_config = self._xray_process, self._xray_config_path
+        binary, port = self._xray_binary, self._xray_port
+        if old_proc is None or old_config is None or binary is None or port is None:
+            return BridgeSwitchResult.UNSUPPORTED
+
+        candidate = None
+        try:
             try:
-                self._xray_config_path.unlink()
-            except OSError:
-                pass
-            self._xray_config_path = None
+                candidate = self._write_xray_bridge_config(server, port)
+                valid = validate_bridge_config(binary, candidate)
+            except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+                valid = False
+            if not wait_for_owned_bridge(old_proc, port, timeout=0.3):
+                return BridgeSwitchResult.UNAVAILABLE
+            if candidate is None or not valid or server.is_expired:
+                return BridgeSwitchResult.RETAINED
+            if not self._stop_xray_bridge(keep_config=True):
+                return (BridgeSwitchResult.RETAINED if wait_for_owned_bridge(old_proc, port, timeout=0.3)
+                        else BridgeSwitchResult.UNAVAILABLE)
+
+            if self._activate_xray_bridge(binary, candidate, port):
+                with self._lock:
+                    self.current_server = server
+                return BridgeSwitchResult.SWITCHED
+
+            if not self._stop_xray_bridge():
+                return BridgeSwitchResult.UNAVAILABLE
+            if self._activate_xray_bridge(binary, old_config, port):
+                return BridgeSwitchResult.RETAINED
+            self._stop_xray_bridge()
+            return BridgeSwitchResult.UNAVAILABLE
+        finally:
+            for path in (old_config, candidate):
+                if path is not None and path != self._xray_config_path:
+                    self._remove_xray_config(path)
+
+    def _activate_xray_bridge(self, binary: Path, path: Path, port: int) -> bool:
+        if not self._launch_xray_bridge(binary, path, port):
+            return False
+        proc = self._xray_process
+        return proc is not None and wait_for_owned_bridge(proc, port)
 
     def set_available_servers(self, servers: list) -> None:
         with self._lock:
@@ -436,6 +529,7 @@ class SingBoxEngine(ProxyEngine):
             self._server_tag_map.clear()
             self._api_port = None
             self._api_secret = None
+            self._xray_session_host = None
             self._stop_xray_bridge()
         if self.tun_mode:
             if sys.platform == "win32":

@@ -118,6 +118,7 @@ class ServerManager:
 
         settings["kill_switch_enabled"] = settings.get("kill_switch_enabled") is True
         settings["amneziawg_beta_enabled"] = settings.get("amneziawg_beta_enabled") is True
+        settings["xray_bridge_switch_enabled"] = settings.get("xray_bridge_switch_enabled") is True
         settings.pop("killswitch", None)
         return settings
 
