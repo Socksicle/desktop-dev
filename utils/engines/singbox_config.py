@@ -350,7 +350,7 @@ def _generate_config(
         # Exclude nodes requiring xray-bridge so they do not clutter the Clash API selector
         candidates = [
             s for s in available_servers
-            if not needs_xray_bridge(s)
+            if getattr(s, "protocol", None) != ProxyProtocol.AMNEZIAWG and not needs_xray_bridge(s)
         ]
         active_id = server_identity(server)
         if not any(server_identity(s) == active_id for s in candidates):

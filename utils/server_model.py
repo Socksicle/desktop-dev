@@ -33,6 +33,7 @@ class ProxyProtocol(str, Enum):
     HTTP = "http"
     SSH = "ssh"
     ANYTLS = "anytls"
+    AMNEZIAWG = "amneziawg"
 
 
 @dataclass
@@ -83,6 +84,7 @@ class Server:
     expires_at: int | None = None
     flag_emoji: str = "🌐"
     country_code: str = "UN"
+    awg_config: str = field(default="", repr=False)
 
     def __post_init__(self):
         if self.flag_emoji == "🌐" or not self.flag_emoji:
@@ -143,6 +145,11 @@ class Server:
         """Build a Server from a stored dict (servers.json / subscription)."""
         if not isinstance(data, dict):
             data = {}
+        if data.get("protocol") == ProxyProtocol.AMNEZIAWG:
+            from .awg_import import server_from_awg
+            return server_from_awg(data.get("awg_config", ""), data.get("name", ""))
+        if "awg_config" in data:
+            raise ValueError("AmneziaWG config has an incompatible protocol tag.")
         try:
             port = int(data.get('port', 443))
         except (TypeError, ValueError):
@@ -290,6 +297,9 @@ class Server:
 
     def to_dict(self):
         """Serialize to storage format."""
+        if self.protocol == ProxyProtocol.AMNEZIAWG:
+            return {"protocol": self.protocol.value, "name": self.name, "awg_config": self.awg_config,
+                    "lock_export": True}
         d = {
             "key": self.key,
             "name": self.name,
@@ -382,6 +392,8 @@ class Server:
 
     @property
     def unique_key(self):
+        if self.protocol == ProxyProtocol.AMNEZIAWG:
+            return self.key
         if self.protocol == ProxyProtocol.SHADOWSOCKS:
             return f"{self.method}:{self.password}@{self.host}:{self.port}"
         if self.protocol == ProxyProtocol.VMESS:
@@ -404,6 +416,8 @@ class Server:
 
     @property
     def display_protocol(self):
+        if self.protocol == ProxyProtocol.AMNEZIAWG:
+            return "AmneziaWG β"
         if self.protocol == ProxyProtocol.SOCKS:
             ver = (self.method or "5").upper()
             return f"SOCKS{ver}" if ver in ("4", "4A", "5") else "SOCKS5"

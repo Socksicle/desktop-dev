@@ -50,6 +50,19 @@ class KillSwitchManager:
         """Includes retained/uncertain state: never treat it as permission to dial unprotected."""
         return self._active
 
+    @property
+    def blocks_external_tunnel(self) -> bool:
+        """Check retained protection without acquiring a lease or changing the firewall."""
+        if self._active or self.legacy_warning:
+            return True
+        try:
+            self._file("active").stat()
+        except FileNotFoundError:
+            return False
+        except OSError:
+            return True
+        return True
+
     def _file(self, suffix: str) -> Path:
         return (self._runtime_dir or _runtime_directory()) / ("socksicle-killswitch-v2." + suffix)
 

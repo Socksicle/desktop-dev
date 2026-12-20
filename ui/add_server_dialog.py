@@ -1,6 +1,6 @@
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QLabel, QLineEdit, QPushButton, QHBoxLayout, QFrame,
-    QGraphicsOpacityEffect
+    QApplication, QFileDialog, QGraphicsOpacityEffect
 )
 from PySide6.QtCore import Qt, QEventLoop, QEvent, Property, QPropertyAnimation, QEasingCurve
 from PySide6.QtGui import QPainter, QColor
@@ -26,6 +26,7 @@ _PROTOCOL_HINTS = {
     "ssh://": "SSH",
     "anytls://": "AnyTLS",
     "tws3://": "add.type_twinsock",
+    "vpn://": "awg.title",
     "https://": "add.type_subscription",
     "http://": "add.type_subscription",
 }
@@ -55,6 +56,7 @@ class AddServerDialog(QWidget):
         self._loop = None
         self._scrim_opacity = 0.0
         self._dialog_progress = 0.0
+        self.awg_input: tuple[str, str] | None = None
 
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         if self._target_parent:
@@ -114,6 +116,7 @@ class AddServerDialog(QWidget):
         layout.addWidget(hint)
 
         self.input_field = QLineEdit()
+        self.input_field.setMaxLength(262145)
         self.input_field.setPlaceholderText(tr("add.placeholder"))
         self.input_field.textChanged.connect(self._on_text_changed)
         self.input_field.returnPressed.connect(self.accept)
@@ -125,6 +128,17 @@ class AddServerDialog(QWidget):
             f"border: none; background: transparent; min-height: 16px;"
         )
         layout.addWidget(self.hint_label)
+
+        if getattr(parent, "settings", {}).get("amneziawg_beta_enabled") is True:
+            row = QHBoxLayout()
+            self.awg_file_button = QPushButton(tr("awg.import_file"))
+            self.awg_paste_button = QPushButton(tr("awg.import_paste"))
+            for button in (self.awg_file_button, self.awg_paste_button):
+                button.setStyleSheet(self.theme.get_button_style("tonal"))
+                row.addWidget(button)
+            self.awg_file_button.clicked.connect(self._pick_awg_file)
+            self.awg_paste_button.clicked.connect(self._paste_awg)
+            layout.addLayout(row)
 
         button_layout = QHBoxLayout()
         button_layout.setContentsMargins(0, 10, 0, 0)
@@ -216,7 +230,7 @@ class AddServerDialog(QWidget):
         detected = None
         for prefix, label in _PROTOCOL_HINTS.items():
             if text.startswith(prefix):
-                detected = tr(label) if label.startswith("add.") else label
+                detected = tr(label) if label.startswith(("add.", "awg.")) else label
                 break
         if detected:
             self.hint_label.setText(tr("add.detected").format(detected=detected))
@@ -233,6 +247,43 @@ class AddServerDialog(QWidget):
 
     def get_server_key(self) -> str:
         return self.input_field.text().strip()
+
+    def _pick_awg_file(self):
+        import os
+        import stat
+        from pathlib import Path
+
+        from utils.awg_profile import MAX_PROFILE_SIZE
+
+        filename, _ = QFileDialog.getOpenFileName(self, tr("awg.import_file"), "", "AmneziaWG (*.conf)")
+        if not filename:
+            return
+        path = Path(filename)
+        try:
+            info = path.lstat()
+            if (not stat.S_ISREG(info.st_mode)
+                    or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                    or info.st_size > MAX_PROFILE_SIZE):
+                raise ValueError
+            flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
+            flags |= getattr(os, "O_BINARY", 0)
+            with os.fdopen(os.open(path, flags), "rb") as stream:
+                opened = os.fstat(stream.fileno())
+                if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(info, opened):
+                    raise ValueError
+                data = stream.read(MAX_PROFILE_SIZE + 1)
+            if len(data) > MAX_PROFILE_SIZE:
+                raise ValueError
+            text = data.decode("utf-8-sig")
+        except (OSError, ValueError):
+            self.hint_label.setText(tr("awg.import_error"))
+            return
+        self.awg_input = text, path.stem
+        self.accept()
+
+    def _paste_awg(self):
+        self.awg_input = QApplication.clipboard().text(), ""
+        self.accept()
 
     def accept(self):
         self._result = self.Accepted

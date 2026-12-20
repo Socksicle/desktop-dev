@@ -1,0 +1,107 @@
+#!/usr/bin/python3 -I
+"""Manual installation only. See the Linux AmneziaWG Beta setup guide."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+
+_INSTALL = Path("/usr/lib/socksicle")
+_INPUT_LIMIT = 512 * 1024
+_PRE_NETWORK_REFUSAL = 2
+
+
+def _assert_trusted_install() -> None:
+    for entry in (
+        *_INSTALL.parents, _INSTALL, _INSTALL / "awg-linux-helper",
+        _INSTALL / "awg_linux_runtime.py", _INSTALL / "awg_config",
+        _INSTALL / "awg_config" / "awg_profile.py", _INSTALL / "awg_config" / "awg_share.py",
+    ):
+        info = entry.lstat()
+        if (
+            info.st_uid != 0 or info.st_mode & 0o022 or stat.S_ISLNK(info.st_mode)
+            or not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode))
+        ):
+            raise OSError("Untrusted helper files")
+
+
+def _emit(**message: object) -> None:
+    sys.stdout.write(json.dumps(message) + "\n")
+    sys.stdout.flush()
+
+
+def main() -> int:
+    if os.geteuid() != 0 or len(sys.argv) != 1 or Path(__file__) != _INSTALL / "awg-linux-helper":
+        return _PRE_NETWORK_REFUSAL
+    try:
+        _assert_trusted_install()
+        lock = os.open("/run/socksicle-awg.lock", os.O_NOFOLLOW | os.O_CLOEXEC | os.O_CREAT | os.O_RDWR, 0o600)
+    except OSError:
+        return _PRE_NETWORK_REFUSAL
+    try:
+        info = os.fstat(lock)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+            os.close(lock)
+            return _PRE_NETWORK_REFUSAL
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(lock)
+        _emit(ok=False, error="A Linux AWG tunnel is already being managed.")
+        return _PRE_NETWORK_REFUSAL
+
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(_INSTALL))
+    from awg_linux_runtime import (
+        LINUX_AWG_CLEANUP_FAILED, LINUX_AWG_HELPER_ABI, LinuxAwgError, PrivilegedLinuxAwgTunnel,
+        require_inactive_kill_switch,
+    )
+    from awg_config.awg_profile import AwgProfileError, parse_awg_profile
+
+    runtime = PrivilegedLinuxAwgTunnel()
+    try:
+        try:
+            require_inactive_kill_switch()
+        except LinuxAwgError as error:
+            _emit(ok=False, error=str(error))
+            return _PRE_NETWORK_REFUSAL
+        _emit(ok=True, abi=LINUX_AWG_HELPER_ABI)
+        started = False
+        while raw := sys.stdin.buffer.readline(_INPUT_LIMIT + 1):
+            if len(raw) > _INPUT_LIMIT or not raw.endswith(b"\n"):
+                break
+            try:
+                request = json.loads(raw)
+                if not isinstance(request, dict):
+                    raise ValueError
+                if (
+                    not started and request.keys() == {"start"}
+                    and isinstance(request["start"], str)
+                    and request["start"].startswith("[Interface]\n")
+                ):
+                    runtime.start(parse_awg_profile(request["start"]))
+                    started = True
+                    _emit(ok=True)
+                elif started and request == {"status": True}:
+                    _emit(ok=True, stats=runtime.status())
+                else:
+                    _emit(ok=False, error="Invalid Linux AWG helper request.")
+            except (AwgProfileError, LinuxAwgError) as error:
+                _emit(ok=False, error=str(error))
+            except (ValueError, RecursionError):
+                _emit(ok=False, error="Invalid Linux AWG helper request.")
+    except BrokenPipeError:
+        pass
+    finally:
+        cleaned = True
+        try:
+            runtime.stop()
+        except LinuxAwgError:
+            cleaned = False
+        finally:
+            os.close(lock)
+    return 0 if cleaned else LINUX_AWG_CLEANUP_FAILED
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

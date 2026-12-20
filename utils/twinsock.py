@@ -23,7 +23,7 @@ TOKEN_PREFIXES = (TOKEN_PREFIX_CURRENT,)
 SHARE_SCHEME_CURRENT = "tws3://"
 SHARE_SCHEMES = (SHARE_SCHEME_CURRENT,)
 
-SECRET_FIELDS = ("key", "password", "uuid", "public_key", "obfs_password")
+SECRET_FIELDS = ("key", "password", "uuid", "public_key", "obfs_password", "awg_config")
 
 _VAULT_APP_SECRET = b"socksicle::tws::vault::portable-v1"
 

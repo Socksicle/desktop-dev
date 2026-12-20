@@ -8,7 +8,7 @@ import tempfile
 
 from .platform_utils import get_config_dir
 from .i18n import tr
-from .server_model import Server
+from .server_model import ProxyProtocol, Server
 from .subscription_store import save_subscriptions
 from .engines.base import DEFAULT_LOCAL_PORT
 from .lan_utils import DEFAULT_LAN_PORT
@@ -42,28 +42,39 @@ class ServerManager:
                         if isinstance(s, dict):
                             servers.append(
                                 twinsock.unseal_dict("manual", s, twinsock.SECRET_FIELDS))
-                    return [Server.from_dict(s) for s in servers]
+                    restored = []
+                    for record in servers:
+                        try:
+                            restored.append(Server.from_dict(record))
+                        except (TypeError, ValueError):
+                            log.warning("Skipped an invalid stored server profile.")
+                    return restored
             except (json.JSONDecodeError, OSError, ValueError) as e:
                 log.error("Failed to load manual servers: %s", e)
         return []
 
     def save_manual_servers(self):
-        payload = [
-            twinsock.seal_dict("manual", s.to_dict(), twinsock.SECRET_FIELDS)
-            for s in self.manual_servers
-        ]
         tmp_name = None
         try:
+            payload = [
+                twinsock.seal_dict("manual", s.to_dict(), twinsock.SECRET_FIELDS)
+                for s in self.manual_servers
+            ]
             with tempfile.NamedTemporaryFile(
                     mode="w", dir=self.config_dir, delete=False,
                     encoding="utf-8", suffix=".tmp") as f:
                 tmp_name = f.name
+                if any(s.protocol == ProxyProtocol.AMNEZIAWG for s in self.manual_servers):
+                    from .engines.base import _secure_config_file
+                    _secure_config_file(tmp_name)
                 json.dump(payload, f)
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(tmp_name, self.config_file)
-        except OSError as e:
+            return True
+        except (OSError, twinsock.VaultError) as e:
             log.error("Failed to save manual servers: %s", e)
+            return False
         finally:
             if tmp_name:
                 try:
@@ -106,6 +117,7 @@ class ServerManager:
                         "lan_password": ""}
 
         settings["kill_switch_enabled"] = settings.get("kill_switch_enabled") is True
+        settings["amneziawg_beta_enabled"] = settings.get("amneziawg_beta_enabled") is True
         settings.pop("killswitch", None)
         return settings
 
@@ -163,6 +175,17 @@ class ServerManager:
         self.manual_servers.append(server)
         self.save_manual_servers()
         return server
+
+    def add_awg_server(self, server: Server) -> bool:
+        if (self.settings.get("amneziawg_beta_enabled") is not True
+                or server.protocol != ProxyProtocol.AMNEZIAWG or not server.key
+                or any(s.key == server.key for s in self.manual_servers)):
+            return False
+        self.manual_servers.append(server)
+        if self.save_manual_servers():
+            return True
+        self.manual_servers.remove(server)
+        return False
 
     def delete_manual(self, index):
         if index < 0 or index >= len(self.manual_servers):

@@ -58,6 +58,9 @@ def get_real_core_engine(selected_engine: str | None = None) -> str:
     try:
         engine = get_engine(et)
         binary = engine.find_binary()
+        if et == EngineType.AMNEZIAWG:
+            # Unlike the proxy cores, amneziawg-go treats a positional argument as a TUN name.
+            return tr("awg.title") if binary else f"{tr('awg.title')} {tr('about.not_installed')}"
         if binary and binary.is_file():
             flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
             proc = subprocess.run(

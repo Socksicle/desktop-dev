@@ -486,6 +486,9 @@ async def async_ping_server_job(
     """Asynchronously probe a single server and return (index, latency_ms or SENTINEL)."""
     try:
         proto_val = getattr(protocol, "value", str(protocol or "")).lower()
+        if proto_val == "amneziawg":
+            # TCP, QUIC or an unrelated local SOCKS service cannot authenticate an AWG peer.
+            return index, PING_ERROR_SENTINEL
         is_quic_proto = proto_val == "hysteria2"
         eff_timeout = float(timeout) if timeout is not None else PING_TIMEOUTS.get(method, 3.0)
 
@@ -564,7 +567,7 @@ async def async_ping_all(
         return results
 
     proxy_ready = False
-    if not direct and socks5_port is not None:
+    if not direct and socks5_port is not None and any(_extract_server_info(s)[2] != "amneziawg" for s in servers):
         proxy_ready = await async_socks5_proxy_ready(socks5_port, timeout=0.5)
 
     sem = asyncio.Semaphore(max(1, concurrency))

@@ -33,7 +33,7 @@ from .engines.singbox_config import (
     MUX_MAX_CONNECTIONS_DEFAULT,
 )
 
-from .server_model import server_identity
+from .server_model import ProxyProtocol, server_identity
 
 log = logging.getLogger("connection_manager")
 
@@ -202,8 +202,33 @@ class ConnectionManager(QObject):
         """Read settings and apply them to the engine."""
         if settings is not None:
             self._settings.update(settings)
-        self.local_port = self._settings.get("local_port", DEFAULT_LOCAL_PORT)
+        self.kill_switch_enabled = self._settings.get("kill_switch_enabled") is True
+        if self._is_native_awg():
+            issue = self.awg_unavailable_reason()
+            if issue and (self.is_connecting or self.is_connected):
+                self.disconnect_async(preserve_kill_switch=True)
+                self.statusChanged.emit(tr(issue), True)
+            return
+        self._apply_proxy_options()
         tun_mode = self._settings.get("tun_mode", False)
+        engine_val = self._settings.get("engine", "auto")
+        if tun_mode:
+            from .engines.engine_manager import get_engine
+            if getattr(self._engine, "engine_type", None) != EngineType.SINGBOX:
+                self.switch_engine(get_engine(EngineType.SINGBOX))
+            if hasattr(self._engine, "tun_mode"):
+                self._engine.tun_mode = True
+        else:
+            if not self.is_connected and engine_val in ("xray", "sing-box"):
+                from .engines.engine_manager import get_engine
+                target_et = EngineType(engine_val)
+                if getattr(self._engine, "engine_type", None) != target_et:
+                    self.switch_engine(get_engine(target_et))
+            if hasattr(self._engine, "tun_mode"):
+                self._engine.tun_mode = False
+
+    def _apply_proxy_options(self):
+        self.local_port = self._settings.get("local_port", DEFAULT_LOCAL_PORT)
         custom_dns = self._settings.get("custom_dns", None)
         if hasattr(self._engine, "custom_dns"):
             self._engine.custom_dns = custom_dns
@@ -235,24 +260,18 @@ class ConnectionManager(QObject):
             self._engine.lan_auth_enabled = bool(self._settings.get("lan_auth_enabled", False))
             self._engine.lan_username = str(self._settings.get("lan_username", "") or "")
             self._engine.lan_password = str(self._settings.get("lan_password", "") or "")
-        self.kill_switch_enabled = self._settings.get("kill_switch_enabled") is True
-        engine_val = self._settings.get("engine", "auto")
-        if tun_mode:
-            from .engines.base import EngineType
-            from .engines.engine_manager import get_engine
-            if getattr(self._engine, "engine_type", None) != EngineType.SINGBOX:
-                self.switch_engine(get_engine(EngineType.SINGBOX))
-            if hasattr(self._engine, "tun_mode"):
-                self._engine.tun_mode = True
-        else:
-            if not self.is_connected and engine_val in ("xray", "sing-box"):
-                from .engines.base import EngineType
-                from .engines.engine_manager import get_engine
-                target_et = EngineType(engine_val)
-                if getattr(self._engine, "engine_type", None) != target_et:
-                    self.switch_engine(get_engine(target_et))
-            if hasattr(self._engine, "tun_mode"):
-                self._engine.tun_mode = False
+
+    def _is_native_awg(self):
+        return getattr(self._engine, "engine_type", None) == EngineType.AMNEZIAWG
+
+    def awg_unavailable_reason(self):
+        from .killswitch import KillSwitchManager
+        if (self.kill_switch_enabled or self._settings.get("kill_switch_enabled") is True
+                or KillSwitchManager.get_instance().blocks_external_tunnel):
+            return "awg.guard_conflict"
+        if self._settings.get("amneziawg_beta_enabled") is not True:
+            return "awg.disabled"
+        return ""
 
     @property
     def current_server(self):
@@ -260,8 +279,14 @@ class ConnectionManager(QObject):
 
     def switch_engine(self, engine):
         """Switch to a different engine instance."""
-        if self.is_connected or self.is_connecting:
-            self.disconnect(preserve_kill_switch=True)
+        native = getattr(engine, "engine_type", None) == EngineType.AMNEZIAWG
+        if native and (issue := self.awg_unavailable_reason()):
+            self.statusChanged.emit(tr(issue), True)
+            return False
+        old_native = self._is_native_awg()
+        if self.is_connected or self.is_connecting or (old_native and self._engine.cleanup_pending):
+            if not self.disconnect(preserve_kill_switch=True):
+                return False
         old_port = getattr(self._engine, "local_port", DEFAULT_LOCAL_PORT)
         old = self._engine
         try:
@@ -277,10 +302,16 @@ class ConnectionManager(QObject):
         except (RuntimeError, TypeError):
             pass
         self._engine = engine
+        if old_native:
+            old.trafficRates.disconnect(self._on_awg_traffic)
+        if native:
+            engine.trafficRates.connect(self._on_awg_traffic)
         engine.statusChanged.connect(self._on_status_changed)
         engine.connectionStateChanged.connect(self._on_connection_state_changed)
         engine.logUpdated.connect(self.logUpdated)
         engine.local_port = old_port
+        if old_native:
+            self._apply_proxy_options()
         # apply_settings() and _toggle_locked() set engine-level options on
         # the active engine before (or independently of) a switch; without
         # this carry-over a dropped engine takes custom_dns and the toggles
@@ -290,10 +321,17 @@ class ConnectionManager(QObject):
                      "mux_max_connections", "routing_rules",
                      "lan_enabled", "lan_port", "lan_auth_enabled",
                      "lan_username", "lan_password"):
-            if hasattr(old, attr) and hasattr(engine, attr):
+            if not (old_native or native) and hasattr(old, attr) and hasattr(engine, attr):
                 setattr(engine, attr, getattr(old, attr))
         if hasattr(self._engine, "set_available_servers") and hasattr(self, "_available_servers"):
             self._engine.set_available_servers(self._available_servers)
+        return True
+
+    @Slot(int, int, int)
+    def _on_awg_traffic(self, session, up, down):
+        if (self.state == CONNECTED and self.sender() is self._engine and self._is_native_awg()
+                and session == self._engine.session):
+            self.trafficUpdated.emit(up, down)
 
     def set_available_servers(self, servers: list):
         """Register the list of available servers with the manager and engine."""
@@ -370,6 +408,20 @@ class ConnectionManager(QObject):
             if server is None:
                 return False
 
+            native = getattr(server, "protocol", None) == ProxyProtocol.AMNEZIAWG
+            if native or getattr(entry_server, "protocol", None) == ProxyProtocol.AMNEZIAWG:
+                issue = self.awg_unavailable_reason()
+                if not issue and entry_server is not None:
+                    issue = "multihop.invalid_pair"
+                if issue:
+                    self.statusChanged.emit(tr(issue), True)
+                    return False
+                from .engines.engine_manager import check_engine
+                check = check_engine(EngineType.AMNEZIAWG)
+                if not check.usable:
+                    self.statusChanged.emit(check.reason, True)
+                    return False
+
             if entry_server is not None:
                 if self.state != DISCONNECTED:
                     return False
@@ -389,6 +441,9 @@ class ConnectionManager(QObject):
             from .killswitch import KillSwitchManager
             manager = KillSwitchManager.get_instance()
             guarded = self.kill_switch_enabled or self._settings.get("kill_switch_enabled") is True
+            if native and (guarded or manager.blocks_external_tunnel):
+                self.statusChanged.emit(tr("awg.guard_conflict"), True)
+                return False
             if manager.is_active and not guarded:
                 self._kill_switch_error(tr("killswitch.reason_recovery"))
                 return False
@@ -410,7 +465,7 @@ class ConnectionManager(QObject):
 
             # A guarded switch must update the allowlist before starting any new engine.
             if (
-                not guarded and entry_server is None and self.state == CONNECTED
+                not native and not guarded and entry_server is None and self.state == CONNECTED
                 and hasattr(self._engine, "can_switch_server")
                 and self._engine.can_switch_server(server)
             ):
@@ -432,7 +487,8 @@ class ConnectionManager(QObject):
 
             # Hot-reconnect: if already connecting or connected, gracefully disconnect previous instance first
             if self.state in (CONNECTING, CONNECTED) or self._engine.is_running():
-                self.disconnect(preserve_kill_switch=True)
+                if not self.disconnect(preserve_kill_switch=True):
+                    return False
                 self._last_connected_server = server
 
             from .engines.engine_manager import get_engine, resolve_engine_for_server
@@ -441,7 +497,8 @@ class ConnectionManager(QObject):
             current_engine_type = getattr(self._engine, "engine_type", None)
             if current_engine_type is not None and current_engine_type != target_engine_type:
                 log.info("Auto-switching engine to %s for server %s", target_engine_type.value, getattr(server, "name", server))
-                self.switch_engine(get_engine(target_engine_type))
+                if self.switch_engine(get_engine(target_engine_type)) is False:
+                    return False
 
             tun_mode = self._settings.get("tun_mode", False)
             if hasattr(self._engine, "tun_mode"):
@@ -487,6 +544,11 @@ class ConnectionManager(QObject):
                 self._kill_switch_error(str(error))
                 return False
             if started:
+                # Polkit or SCM setup may finish after the user disables the experiment.
+                if native and (issue := self.awg_unavailable_reason()):
+                    self.disconnect(preserve_kill_switch=True)
+                    self.statusChanged.emit(tr(issue), True)
+                    return False
                 # Verify that no disconnect/new connect happened while start() was executing
                 if self.state == CONNECTING and self._generation == curr_gen:
                     # Re-arm the connecting UI: a hot-reconnect emits
@@ -605,11 +667,15 @@ class ConnectionManager(QObject):
             self.current_geo = None
             self._rotate_cancel_token()
             self._run_on_owner_thread(self._stop_timers)
-            self._engine.disconnect_from_server()
+            if self._engine.disconnect_from_server() is False:
+                return False
             if preserve_kill_switch:
                 return True
             self._last_connected_server = None
             self._auto_reconnect_attempts = 0
+            if self._is_native_awg():
+                # The native Beta never owns or releases Socksicle guard rules.
+                return True
             return self._release_kill_switch()
 
     def _release_kill_switch(self, *, force=False):
@@ -626,7 +692,7 @@ class ConnectionManager(QObject):
         return True
 
     def _park_kill_switch(self):
-        if not self.kill_switch_enabled:
+        if not self.kill_switch_enabled or self._is_native_awg():
             return
         from .killswitch import KillSwitchManager
         manager = KillSwitchManager.get_instance()
@@ -637,7 +703,7 @@ class ConnectionManager(QObject):
                 self._kill_switch_error(str(error))
 
     def _queue_guard_failure(self, failure, *args):
-        if QThread.currentThread() != self.thread() or not self.kill_switch_enabled:
+        if QThread.currentThread() != self.thread() or not (self.kill_switch_enabled or self._is_native_awg()):
             return False
         QThreadPool.globalInstance().start(
             _WorkerJob(self._run_guard_failure, self._generation, failure, args)
@@ -664,7 +730,15 @@ class ConnectionManager(QObject):
             self._handle_process_stopped()
             return
         if time.monotonic() > self._probe_deadline:
-            self._fail(tr("multihop.unreachable" if self._multihop_entry else "conn.proxy_not_responding"))
+            self._fail(tr("awg.no_handshake" if self._is_native_awg() else
+                          "multihop.unreachable" if self._multihop_entry else "conn.proxy_not_responding"))
+            return
+        if self._is_native_awg():
+            if self._engine.handshake_ready():
+                if issue := self.awg_unavailable_reason():
+                    self._fail(tr(issue))
+                else:
+                    self._on_proxy_ready()
             return
         if self._probing_in_flight:
             return
@@ -701,6 +775,8 @@ class ConnectionManager(QObject):
         self.is_connecting = False
         self._engine.confirm_connected()
         self.statusChanged.emit("Started", False)
+        if self._is_native_awg():
+            return
         self.ping_timer.start()
         self._start_traffic_monitor()
         self._geo_last_attempt = time.monotonic()
@@ -883,6 +959,8 @@ class ConnectionManager(QObject):
             self._toggle_locked(server, True, entry_server=entry, reset_tun_retries=reset_tun_retries)
 
     def _fetch_geo(self, gen=None, cancel_event=None):
+        if self._is_native_awg():
+            return
         if gen is None:
             gen = self._generation
         if cancel_event is None:
@@ -908,7 +986,7 @@ class ConnectionManager(QObject):
                 return
 
     def _update_ping(self):
-        if not self.is_connected:
+        if not self.is_connected or self._is_native_awg():
             return
         gen = self._generation
         cancel_ev = self._telemetry_cancel

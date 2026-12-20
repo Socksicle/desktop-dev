@@ -33,7 +33,7 @@ from utils import twinsock
 from utils.connection_manager import ConnectionManager
 from utils.i18n import set_language, tr, trn
 from utils.server_manager import ServerManager
-from utils.server_model import server_identity
+from utils.server_model import ProxyProtocol, server_identity
 from utils.server_filter import sort_servers
 from utils.subscription_manager import SubscriptionManager
 from utils.subscription_store import get_last_fetch_error
@@ -561,8 +561,46 @@ class RoundedWindow(QWidget):
         elif key == "engine":
             if not self.settings.get("tun_mode", False):
                 self.connection_manager.switch_engine(get_current_engine(self.settings))
+        if key in {"amneziawg_beta_enabled", "multihop_enabled", "language"}:
+            self._sync_awg_context()
 
         self.connection_manager.apply_settings(self.settings)
+
+    @staticmethod
+    def _is_awg(server):
+        return server is not None and server.protocol == ProxyProtocol.AMNEZIAWG
+
+    def _awg_context(self):
+        manager = self.connection_manager
+        if manager.is_connected or manager.is_connecting or manager.is_reconnecting:
+            if self._is_awg(manager.current_server):
+                return True
+        if self.settings.get("amneziawg_beta_enabled") is not True:
+            return False
+        return self._is_awg(self._pause_target(self._selected_server_key))
+
+    def _sync_awg_context(self):
+        active = self._awg_context()
+        tun = active or self.settings.get("tun_mode", False)
+        self.header_bar.set_tun_mode(tun, animate=False)
+        self.header_bar.tun_bar.setEnabled(not active)
+        self.tray_manager.set_tun_mode(tun)
+        self.tray_manager.proxy_action.setEnabled(not active)
+        self.tray_manager.tun_action.setEnabled(not active)
+        self.screen_settings.set_awg_context(active)
+        show_multihop = not active and self.settings.get("multihop_enabled") is True
+        self.multihop_config_action.setVisible(show_multihop)
+        if self._multihop_pair is not None:
+            self.multihop_reset_action.setVisible(show_multihop)
+
+    def _awg_selection_allowed(self, server):
+        if not self._is_awg(server):
+            return True
+        issue = self.connection_manager.awg_unavailable_reason()
+        if issue:
+            MessageBox.warning(self, tr("awg.title"), tr(issue), theme=self.theme)
+            return False
+        return True
 
     def _apply_tun_mode(self, val):
         if val:
@@ -574,6 +612,9 @@ class RoundedWindow(QWidget):
         self.connection_manager.switch_engine(engine)
 
     def _on_tun_toggled(self, on: bool):
+        if self._awg_context():
+            self._sync_awg_context()
+            return
         if not on and self.settings.get("kill_switch_enabled") is True:
             self.settings["tun_mode"] = True
             self.header_bar.set_tun_mode(True, animate=True)
@@ -621,7 +662,7 @@ class RoundedWindow(QWidget):
             flag = info.get("flag", "🌐") if self.settings.get("show_flags", False) else ""
             curr = self.connection_manager.current_server
             srv_name = getattr(curr, "name", "") if curr else ""
-            mode = "TUN" if self.settings.get("tun_mode", False) else tr("tray.mode_proxy")
+            mode = "TUN" if self._is_awg(curr) or self.settings.get("tun_mode", False) else tr("tray.mode_proxy")
             self.notification_manager.notify_connected(
                 info.get("ip", ""),
                 flag=flag,
@@ -636,6 +677,9 @@ class RoundedWindow(QWidget):
         if self._kill_switch_pending:
             return
         if enabled:
+            if self._awg_context():
+                MessageBox.warning(self, tr("awg.title"), tr("awg.guard_conflict"), theme=self.theme)
+                return
             if not self.settings.get("tun_mode"):
                 MessageBox.warning(self, tr("killswitch.title"), tr("killswitch.reason_tun"))
                 return
@@ -706,6 +750,7 @@ class RoundedWindow(QWidget):
         is_conn = self.connection_manager.is_connected
         is_connecting = self.connection_manager.is_connecting or self.connection_manager.is_reconnecting or "Reconnecting" in msg
         curr_srv = self.connection_manager.current_server
+        self._sync_awg_context()
         entry = self.connection_manager.multihop_entry
         self._set_multihop_active(entry is not None)
         srv_name = curr_srv.name if curr_srv else None
@@ -770,6 +815,9 @@ class RoundedWindow(QWidget):
         selected = self.server_panel.server_at(idx)
         if selected is None:
             return
+        if not self._awg_selection_allowed(selected):
+            self.server_panel.set_selected_index(self.server_panel.index_for_identity(self._selected_server_key))
+            return
         self._cancel_pause()
         self._cancel_wake_reconnect()
         if self.connection_manager.is_connected or self.connection_manager.is_connecting:
@@ -808,6 +856,7 @@ class RoundedWindow(QWidget):
                 return
 
         self._save_selected_server_key(server_identity(selected))
+        self._sync_awg_context()
         if self.connection_manager.is_connected or self.connection_manager.is_connecting:
             self.toggle_connection(True)
 
@@ -889,6 +938,8 @@ class RoundedWindow(QWidget):
 
     @Slot()
     def _open_multihop_dialog(self):
+        if self._awg_context():
+            return
         from collections import Counter
 
         from .multihop_dialog import MultiHopDialog
@@ -919,6 +970,27 @@ class RoundedWindow(QWidget):
         busy = self.connection_manager.is_connected or self.connection_manager.is_connecting
         if connect is None:
             connect = not busy
+        if connect and entry_identity is None:
+            servers = self._current_servers()
+            if target_identity is not None:
+                candidate = self._pause_target(target_identity, servers)
+            else:
+                candidate = self.server_panel.server_at(self.server_panel.get_selected_index())
+                if candidate is None:
+                    candidate = self._pause_target(self._selected_server_key, servers)
+            if self._is_awg(candidate):
+                if candidate.is_expired:
+                    self._warn_expired_server(candidate)
+                    return False
+                if not self._awg_selection_allowed(candidate):
+                    return False
+                if self.connection_manager.multihop_entry is not None:
+                    self._multihop_message("multihop.disconnect_first")
+                    return False
+                if pause_request is None:
+                    self._cancel_pause()
+                self._cancel_wake_reconnect()
+                return self._queue_awg_connection(candidate, servers, pause_request)
         if (connect and not busy and self._multihop_pair is not None
                 and target_identity is None and entry_identity is None and pause_request is None):
             entry_identity, target_identity = self._multihop_pair
@@ -927,6 +999,12 @@ class RoundedWindow(QWidget):
         self._cancel_wake_reconnect()
         if connect:
             entry_server = None
+            backend = self.connection_manager.engine
+            retained_native = backend.engine_type == EngineType.AMNEZIAWG
+            if retained_native:
+                # The last native engine may still own cleanup. It is not the
+                # binary that a subsequent proxy/TUN connection will start.
+                backend = get_engine(EngineType.SINGBOX) if self.settings.get("tun_mode") else get_current_engine(self.settings)
             if entry_identity is not None:
                 issue = self.connection_manager.multihop_unavailable_reason()
                 if issue:
@@ -940,7 +1018,7 @@ class RoundedWindow(QWidget):
             elif self.connection_manager.multihop_entry is not None:
                 self._multihop_message("multihop.disconnect_first")
                 return False
-            elif not self._ensure_backend():
+            elif not (self._ensure_backend(backend) if retained_native else self._ensure_backend()):
                 return
             tun_mode = bool(self.settings.get("tun_mode", False))
             if tun_mode:
@@ -963,8 +1041,7 @@ class RoundedWindow(QWidget):
                 if is_linux() and not protected:
                     # grant_tun_capabilities is a silent no-op when privileges
                     # are already in place; prompts once through Polkit otherwise.
-                    engine = self.connection_manager.engine
-                    binary = engine.find_binary()
+                    binary = backend.find_binary()
                     if binary and not grant_tun_capabilities(binary, parent_window=self):
                         MessageBox.warning(
                             self, tr("dlg.tun_title"),
@@ -1040,6 +1117,21 @@ class RoundedWindow(QWidget):
             self.notification_manager.notify_disconnected()
             QThreadPool.globalInstance().start(
                 _ToggleJob(self.connection_manager, None, False))
+
+    def _queue_awg_connection(self, server, servers, pause_request):
+        manager = self.connection_manager
+        manager.set_available_servers(servers)
+        self.screen_main.set_status(tr("status.connecting"), False, is_connecting=True)
+        self._set_multihop_active(False)
+        self.notification_manager.notify_connecting(server.name, is_tun=True)
+        if pause_request is not None:
+            job = _PauseJob(pause_request, manager.resume_paused_connection,
+                            self._pauseFinished, resume=True)
+        else:
+            self._connect_jobs_pending += 1
+            job = _ToggleJob(manager, server, True, finished=self._connectJobFinished)
+        QThreadPool.globalInstance().start(job)
+        return True
 
     def _build_groups(self):
         """Return group cards in stable order for the server list."""
@@ -1292,6 +1384,7 @@ class RoundedWindow(QWidget):
 
         self.tray_manager.rebuild_menu_if_changed(
             self.manual_servers, self.subscription_manager.subscriptions)
+        self._sync_awg_context()
 
         # Rebuilding reuses or recreates cards/rows, dropping transient busy
         # visuals: restore them for operations still running off-thread.
@@ -1489,6 +1582,8 @@ class RoundedWindow(QWidget):
                     self._refresh_subscription(current_sub.get("name", ""))
 
     def _on_connect_from_tray(self, server):
+        if not self._awg_selection_allowed(server):
+            return
         if self.connection_manager.multihop_entry is not None:
             self._multihop_message("multihop.disconnect_first")
             return
@@ -1507,6 +1602,7 @@ class RoundedWindow(QWidget):
                     return
                 self._save_selected_server_key(target)
                 self.server_panel.set_selected_index(i)
+                self._sync_awg_context()
                 self.toggle_connection(True, target_identity=target)
                 return
 
@@ -1578,6 +1674,10 @@ class RoundedWindow(QWidget):
                 theme=self.theme,
             )
             return False
+        if raw.lstrip("\ufeff \t\n\r").lower().startswith("vpn://") or any(
+            line.strip().lower() == "[interface]" for line in raw.splitlines()
+        ):
+            return self._import_awg(raw, is_clipboard=is_clipboard)
         link = raw
         metadata = {}
         if isinstance(link, str) and link.startswith(("tws3://", "tws3.")):
@@ -1696,7 +1796,35 @@ class RoundedWindow(QWidget):
         d = AddServerDialog(self, self.theme)
         if d.exec() != QDialog.Accepted:
             return
-        self.import_from_text(d.get_server_key(), is_clipboard=False)
+        if (awg_input := getattr(d, "awg_input", None)) is not None:
+            self._import_awg(*awg_input)
+        else:
+            self.import_from_text(d.get_server_key(), is_clipboard=False)
+
+    def _import_awg(self, raw: str, name: str = "", *, is_clipboard: bool = False) -> bool:
+        from utils.awg_import import server_from_awg
+        from utils.awg_profile import AwgProfileError
+
+        if self.settings.get("amneziawg_beta_enabled") is not True:
+            MessageBox.warning(self, tr("awg.title"), tr("awg.disabled"), theme=self.theme)
+            return False
+        try:
+            server = server_from_awg(raw, name=name)
+        except AwgProfileError as error:
+            MessageBox.warning(
+                self, tr("awg.title"), f"{tr('awg.import_error')}\n\n{error}", theme=self.theme,
+            )
+            return False
+        if not self.server_manager.add_awg_server(server):
+            MessageBox.warning(self, tr("awg.title"), tr("awg.save_error"), theme=self.theme)
+            return False
+        self._refresh_server_list()
+        if is_clipboard:
+            self.notification_manager.notify(
+                NotificationType.SUB_UPDATED, tr("dlg.success"),
+                trn("tray.nodes_added", 1).format(n=1),
+            )
+        return True
 
 
     def _update_app_icon(self):

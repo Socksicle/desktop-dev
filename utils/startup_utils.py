@@ -745,11 +745,15 @@ def find_usable_backend(engine_type=None) -> Path | None:
 
     Engines are never downloaded: the binary must be placed manually
     (see :func:`manual_install_instructions`). If engine_type is None,
-    the currently selected engine from settings is used.
+    the selected proxy core is preferred; a verified native-only installation
+    may open Settings without implicitly opting the user in to AWG connections.
     """
     from utils.server_manager import ServerManager as _SM
     settings = _SM().settings
 
+    check_native = engine_type is None and (
+        settings.get("engine", "auto") == "auto" or settings.get("amneziawg_beta_enabled") is True
+    )
     if engine_type is None:
         try:
             eng_val = settings.get("engine", "sing-box")
@@ -757,16 +761,19 @@ def find_usable_backend(engine_type=None) -> Path | None:
         except ValueError:
             engine_type = EngineType.SINGBOX
 
-    engine = get_engine(engine_type)
-    binary = engine.find_binary()
-    if binary is None:
-        log.warning("No usable %s binary found across candidate paths", engine_type)
-        return None
-    check = engine.check_usable(binary)
-    if not check.usable:
-        log.warning("Candidate binary %s rejected: %s", binary, check.reason)
-        return None
-    return binary
+    candidates = [engine_type]
+    if check_native and engine_type != EngineType.AMNEZIAWG:
+        candidates.append(EngineType.AMNEZIAWG)
+    for candidate in candidates:
+        engine = get_engine(candidate)
+        binary = engine.find_binary()
+        if binary is not None:
+            check = engine.check_usable(binary)
+            if check.usable:
+                return binary
+            log.warning("Candidate binary %s rejected: %s", binary, check.reason)
+    log.warning("No usable backend found for %s", engine_type)
+    return None
 
 
 def manual_install_instructions() -> str:

@@ -1,13 +1,19 @@
 import logging
+from http.client import HTTPException
+from pathlib import Path
 
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QFrame, QComboBox, QSpinBox, QPushButton, QLineEdit, QSizePolicy,
-    QColorDialog, QAbstractItemView, QApplication,
+    QColorDialog, QAbstractItemView, QApplication, QFileDialog,
 )
-from PySide6.QtCore import Qt, Signal, QPointF, QSize, Property, QPropertyAnimation, QTimer
-from PySide6.QtGui import QPainter, QColor, QBrush, QPen, QPalette, QPainterPath
+from PySide6.QtCore import (
+    Qt, QObject, Signal, Slot, QPointF, QSize, Property, QPropertyAnimation, QTimer, QUrl,
+    QRunnable, QStandardPaths, QThreadPool,
+)
+from PySide6.QtGui import QPainter, QColor, QBrush, QPen, QPalette, QPainterPath, QDesktopServices
 
+from .awg_setup_dialog import AwgLinuxSetupDialog
 from .expressive_stack import EXPERIMENTAL_UI_AVAILABLE
 from .toggle_switch import AnimatedToggleSwitch
 from .m3_scroll_area import M3ScrollArea
@@ -36,6 +42,7 @@ from utils.engines.singbox_config import (
     MUX_MAX_CONNECTIONS_LIMIT,
 )
 from utils.i18n import tr, trn
+from utils.awg_download import AwgPackage, _LINUX_X64, current_awg_package, save_awg_package
 from utils.lan_utils import (
     DEFAULT_LAN_PORT,
     build_socks5_uri,
@@ -52,6 +59,28 @@ log = logging.getLogger(__name__)
 
 # Persistent cache of dynamic theme quadrant colors across screen transitions
 _CACHED_DYNAMIC_SWATCH_COLORS: dict[str, list[str]] = {}
+
+
+class _AwgDownloadSignals(QObject):
+    finished = Signal(str, object)
+
+
+class _AwgDownloadJob(QRunnable):
+    def __init__(self, package: AwgPackage, target: Path):
+        super().__init__()
+        self.package = package
+        self.target = target
+        self.signals = _AwgDownloadSignals()
+
+    def run(self):
+        try:
+            save_awg_package(self.package, self.target)
+        except ValueError:
+            self.signals.finished.emit("awg.download_invalid", None)
+        except (OSError, HTTPException):
+            self.signals.finished.emit("awg.download_failed", None)
+        else:
+            self.signals.finished.emit("awg.download_saved", self.target if self.package == _LINUX_X64 else None)
 
 
 class ThemeSwatchButton(QWidget):
@@ -597,6 +626,9 @@ class SettingsScreen(QWidget):
         self._swatches = []
         self._active_section = None
         self._kill_switch_pending = False
+        self._awg_context = False
+        self._awg_download_status = ""
+        self._awg_setup_archive: Path | None = None
         self._legacy_kill_switch_warning = False
         # Sub-screen sections are built lazily on first open (P2 memory):
         # the hub shows ~5 rows, while all five sections together hold
@@ -612,6 +644,11 @@ class SettingsScreen(QWidget):
         self._built_sections = set()
         self.theme_spec_combo = None
         self.sw_multihop = None
+        self.sw_awg_beta = None
+        self.btn_awg_source = None
+        self.btn_awg_download = None
+        self.btn_awg_setup = None
+        self.lbl_awg_download = None
         self.sw_amoled = None
         self.sw_invert_scroll = None
         self.sw_show_traffic_speed = None
@@ -907,6 +944,7 @@ class SettingsScreen(QWidget):
         builder()
         self._built_sections.add(section_name)
         self.apply_theme(self.theme)
+        self.set_awg_context(self._awg_context)
 
     def _get_dynamic_swatch_colors(self, spec: str | None = None) -> list[str]:
         current_spec = spec or self.settings.get("theme_spec", "2021")
@@ -1825,6 +1863,34 @@ class SettingsScreen(QWidget):
     def _build_experiments(self):
         layout = QVBoxLayout(self.card_experiments)
         layout.setContentsMargins(16, 16, 16, 16)
+        self.sw_awg_beta = self._add_toggle_row(
+            layout, tr("awg.title"), tr("awg.warning"),
+            self.settings.get("amneziawg_beta_enabled") is True,
+        )
+        self.sw_awg_beta.toggled.connect(lambda on: self._emit_setting("amneziawg_beta_enabled", on))
+        package = current_awg_package()
+        if package is not None:
+            self.btn_awg_download = QPushButton(tr("awg.download_button"))
+            self.btn_awg_download.setCursor(Qt.PointingHandCursor)
+            self.btn_awg_download.clicked.connect(lambda: self._start_awg_download(package))
+            layout.addWidget(self.btn_awg_download, 0, Qt.AlignLeft)
+        self.lbl_awg_download = QLabel()
+        self.lbl_awg_download.setWordWrap(True)
+        layout.addWidget(self.lbl_awg_download)
+        self._set_awg_download_status(
+            (self._awg_download_status or "awg.download_manual") if package else "awg.download_unavailable"
+        )
+        if package == _LINUX_X64:
+            self.btn_awg_setup = QPushButton(tr("awg.setup_button"))
+            self.btn_awg_setup.clicked.connect(self._show_awg_setup)
+            self.btn_awg_setup.setVisible(self._awg_setup_archive is not None)
+            layout.addWidget(self.btn_awg_setup, 0, Qt.AlignLeft)
+        upstream = ("https://github.com/amnezia-vpn/amneziawg-windows-client/releases/tag/3.1.0"
+                    if is_windows() else "https://github.com/amnezia-vpn/amneziawg-go/tree/v3.1.20260814")
+        self.btn_awg_source = QPushButton(tr("awg.upstream"))
+        self.btn_awg_source.setCursor(Qt.PointingHandCursor)
+        self.btn_awg_source.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(upstream)))
+        layout.addWidget(self.btn_awg_source, 0, Qt.AlignLeft)
         self.sw_multihop = self._add_toggle_row(
             layout, "Multi-Hop", tr("set.multihop_sub"),
             self.settings.get("multihop_enabled") is True,
@@ -1845,6 +1911,40 @@ class SettingsScreen(QWidget):
         self.btn_kill_switch_recovery.clicked.connect(self.killSwitchRecoveryRequested)
         layout.addWidget(self.btn_kill_switch_recovery, 0, Qt.AlignLeft)
         self.sync_kill_switch()
+
+    def _start_awg_download(self, package: AwgPackage):
+        suggested = Path(QStandardPaths.writableLocation(QStandardPaths.DownloadLocation)) / package.filename
+        suffix = ".tar.xz" if package.filename.endswith(".tar.xz") else suggested.suffix
+        filename, _ = QFileDialog.getSaveFileName(
+            self, tr("awg.download_button"), str(suggested), f"{package.filename} (*{suffix})",
+        )
+        if filename:
+            self._set_awg_download_status("awg.download_pending")
+            job = _AwgDownloadJob(package, Path(filename).absolute())
+            job.signals.finished.connect(self._on_awg_download_finished)
+            QThreadPool.globalInstance().start(job)
+
+    @Slot(str, object)
+    def _on_awg_download_finished(self, key: str, archive: Path | None):
+        self._set_awg_download_status(key)
+        if archive is not None:
+            self._awg_setup_archive = archive
+            if self.btn_awg_setup is not None:
+                self.btn_awg_setup.show()
+            self._show_awg_setup()
+
+    @Slot()
+    def _show_awg_setup(self):
+        if self._awg_setup_archive is not None:
+            AwgLinuxSetupDialog(self._awg_setup_archive, self, self.theme).open()
+
+    @Slot(str)
+    def _set_awg_download_status(self, key: str):
+        self._awg_download_status = key
+        if self.lbl_awg_download is not None:
+            self.lbl_awg_download.setText(tr(key))
+        if self.btn_awg_download is not None:
+            self.btn_awg_download.setEnabled(key != "awg.download_pending")
 
     def _build_system(self):
         sys_layout = QVBoxLayout(self.card_system)
@@ -2320,6 +2420,15 @@ class SettingsScreen(QWidget):
     def set_tun_mode(self, on: bool):
         self.sync_kill_switch(tun_mode=on)
 
+    def set_awg_context(self, active: bool):
+        self._awg_context = active
+        for widget in (self.hub_row_connection, self.hub_row_routing, self.hub_row_tunnel,
+                       self.hub_row_lan, self.card_connection, self.card_routing,
+                       self.card_tunnel, self.card_lan, self.sw_multihop):
+            if widget is not None:
+                widget.setEnabled(not active)
+        self.sync_kill_switch()
+
     def sync_kill_switch(self, *, pending: bool | None = None, tun_mode: bool | None = None):
         if pending is not None:
             self._kill_switch_pending = pending
@@ -2329,7 +2438,9 @@ class SettingsScreen(QWidget):
             tun_mode = bool(self.settings.get("tun_mode"))
         checked = self.settings.get("kill_switch_enabled") is True
         self.sw_kill_switch.setChecked(checked)
-        self.sw_kill_switch.setEnabled((tun_mode or checked) and not self._kill_switch_pending)
+        self.sw_kill_switch.setEnabled(
+            (checked or (tun_mode and not self._awg_context)) and not self._kill_switch_pending
+        )
         self.btn_kill_switch_recovery.setVisible(not checked)
         self.btn_kill_switch_recovery.setEnabled(not self._kill_switch_pending)
 
@@ -2690,6 +2801,13 @@ class SettingsScreen(QWidget):
         for group in [self.group_ping_methods, self.group_ping_display]:
             if group is not None:
                 group.apply_theme(theme)
+
+        if self.sw_awg_beta is not None:
+            self.sw_awg_beta.apply_theme(theme)
+        if self.btn_awg_source is not None:
+            self.btn_awg_source.setStyleSheet(theme.get_button_style("tonal"))
+        if self.btn_awg_download is not None:
+            self.btn_awg_download.setStyleSheet(theme.get_button_style("tonal"))
 
         for sw in [self.sw_kill_switch, self.sw_multihop, self.sw_amoled, self.sw_invert_scroll, self.sw_show_traffic_speed, self.sw_show_flags, self.sw_hy2_insecure, self.sw_bypass_lan, self.sw_bypass_torrents, self.sw_tls_fragment, self.sw_mux, self.sw_lan_enabled, self.sw_lan_auth, self.sw_autostart, self.sw_run_as_admin, self.sw_tray, self.sw_auto_update_subs, self.sw_update_subs_on_startup, self.sw_ping_on_startup, self.sw_fake_hwid, self.sw_notif_master, self.sw_notif_connecting, self.sw_notif_connected, self.sw_notif_disconnected, self.sw_notif_connection_error, self.sw_notif_sub_updated, self.sw_notif_sub_error, self.sw_notif_tray_minimized]:
             if sw is not None:

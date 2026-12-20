@@ -106,6 +106,7 @@ def _reserve_port(host: str, port: int):
 class EngineType(str, Enum):
     XRAY = "xray"
     SINGBOX = "sing-box"
+    AMNEZIAWG = "amneziawg"
 
 
 class CheckResult(NamedTuple):

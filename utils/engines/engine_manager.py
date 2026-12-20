@@ -9,6 +9,7 @@ Provides a central place to:
 import logging
 
 from ..i18n import tr
+from ..server_model import ProxyProtocol
 from .base import ProxyEngine, EngineType, CheckResult
 
 log = logging.getLogger("engine.manager")
@@ -29,9 +30,10 @@ def get_engine_classes() -> dict[EngineType, type[ProxyEngine]]:
     return dict(_ENGINES)
 
 
-def get_all_engine_types() -> list[EngineType]:
-    """Return all registered engine types in display order."""
-    return list(_ENGINES.keys())
+def get_all_engine_types(settings: dict | None = None) -> list[EngineType]:
+    """Return the engines visible under the user's experiment settings."""
+    return [t for t in _ENGINES if t != EngineType.AMNEZIAWG
+            or (settings or {}).get("amneziawg_beta_enabled") is True]
 
 
 def get_engine(cls_or_type) -> ProxyEngine:
@@ -62,6 +64,8 @@ def resolve_engine_for_server(server, settings: dict) -> EngineType:
     Standalone Xray is returned only as a fallback when sing-box is unavailable,
     xray is usable, and the server protocol is supported by Xray.
     """
+    if getattr(server, "protocol", None) == ProxyProtocol.AMNEZIAWG:
+        return EngineType.AMNEZIAWG
     if check_engine(EngineType.SINGBOX).usable:
         return EngineType.SINGBOX
 
@@ -76,7 +80,8 @@ def resolve_engine_for_server(server, settings: dict) -> EngineType:
 def get_current_engine(settings: dict) -> ProxyEngine:
     """Get the engine instance for the currently selected engine type."""
     engine_key = settings.get("engine", "auto")
-    if engine_key == "auto":
+    if engine_key in ("auto", EngineType.AMNEZIAWG):
+        # Native AWG is selected by its profile, not as the global proxy core.
         et = EngineType.SINGBOX
     else:
         try:
@@ -94,6 +99,8 @@ def check_engine(engine_type: EngineType) -> CheckResult:
     engine = get_engine(engine_type)
     binary = engine.find_binary()
     if binary is None:
+        if engine_type == EngineType.AMNEZIAWG:
+            return CheckResult(False, tr("awg.runtime_missing"))
         return CheckResult(False, tr("engine.binary_missing").format(engine=engine_type.value))
     return engine.check_usable(binary)
 
@@ -104,6 +111,8 @@ def switch_engine(settings: dict, new_engine_type: EngineType,
 
     Returns the new engine instance.
     """
+    if new_engine_type == EngineType.AMNEZIAWG:
+        raise ValueError(tr("awg.profile_only"))
     if connection_manager and connection_manager.is_connected:
         connection_manager.disconnect()
 
@@ -120,15 +129,18 @@ def cleanup_stale_core_processes() -> list[str]:
     actions performed (empty when there was nothing to clean).
     """
     from .proc_guard import cleanup_stale_engines
-    return cleanup_stale_engines([et.value for et in _ENGINES] + ["xray-bridge"])
+    return cleanup_stale_engines([et.value for et in _ENGINES if et != EngineType.AMNEZIAWG]
+                                 + ["xray-bridge"])
 
 
 # Auto-register all engines on import
 def _register_all():
     from .xray_engine import XrayEngine
     from .singbox_engine import SingBoxEngine
+    from .awg_engine import AmneziaWGEngine
     register_engine(SingBoxEngine)
     register_engine(XrayEngine)
+    register_engine(AmneziaWGEngine)
 
 
 _register_all()
