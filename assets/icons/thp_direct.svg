@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="32" viewBox="0 0 192 32" fill="none">
+  <g fill="currentColor" fill-opacity=".14">
+    <rect x="16" width="32" height="32" rx="11"/>
+    <rect x="144" width="32" height="32" rx="11"/>
+  </g>
+  <g stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M56 16h79m-5-5 5 5-5 5" stroke-opacity=".72"/>
+    <rect x="24" y="9" width="16" height="11" rx="2"/>
+    <path d="M32 20v3m-4 0h8"/>
+    <rect x="152" y="9" width="16" height="6" rx="2"/>
+    <rect x="152" y="17" width="16" height="6" rx="2"/>
+    <path d="M155 12h1m-1 8h1"/>
+  </g>
+</svg>

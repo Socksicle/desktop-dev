@@ -1614,6 +1614,8 @@ class SettingsScreen(QWidget):
         pm_header_row.addWidget(lbl_pm, 1)
 
         btn_thp_help = QPushButton("?")
+        btn_thp_help.setObjectName("thpHelpButton")
+        btn_thp_help.setAccessibleName(tr("ping.thp_help_title"))
         btn_thp_help.setFixedSize(22, 22)
         btn_thp_help.setCursor(Qt.PointingHandCursor)
         btn_thp_help.setToolTip(tr("ping.thp_help_title"))
@@ -2395,8 +2397,9 @@ class SettingsScreen(QWidget):
             self._emit_setting("ping_url", value)
 
     def _show_thp_help(self):
-        from ui.message_box import MessageBox
-        MessageBox.information(self, tr("ping.thp_help_title"), tr("ping.thp_help_text"), theme=self.theme)
+        from .thp_help_dialog import show_thp_help
+
+        show_thp_help(self, self.theme)
 
     def _decrease_timeout(self):
         curr = int(self.settings.get("ping_timeout", PING_TIMEOUT_DEFAULT))

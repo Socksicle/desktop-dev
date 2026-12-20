@@ -81,6 +81,50 @@ def test_profile_sends_only_socks_connect_and_tls(monkeypatch):
     assert writer.start_tls.await_args.kwargs == {"server_hostname": "example.test"}
 
 
+@pytest.mark.parametrize("language,theme_name", [
+    ("en", "lavender"), ("ru", "amoled"), ("zh", "lavender"),
+])
+def test_question_mark_renders_localized_svg_routes(qapp, monkeypatch, language, theme_name):
+    from PySide6.QtSvgWidgets import QSvgWidget
+    from PySide6.QtWidgets import QLabel, QPushButton
+    from ui.message_box import MessageBox
+    from ui.screen_settings import SettingsScreen
+    from utils.i18n import get_language, set_language, tr
+    from utils.theme import M3Theme
+
+    previous_language = get_language()
+    set_language(language)
+    screen = SettingsScreen({}, M3Theme(theme_name))
+    shown = []
+
+    def show_dialog(dialog):
+        dialog.show()
+        qapp.processEvents()
+        shown.append(dialog)
+
+    monkeypatch.setattr(MessageBox, "exec", show_dialog)
+    try:
+        screen.resize(320, 620)
+        screen.show()
+        screen.open_section("ping", tr("set.hub_ping"), animated=False)
+        help_button = screen.findChild(QPushButton, "thpHelpButton")
+        assert help_button is not None and help_button.isVisible()
+        help_button.click()
+        [dialog] = shown
+        assert dialog.windowTitle() == tr("ping.thp_help_title")
+        routes = dialog.findChildren(QSvgWidget)
+        assert [route.objectName() for route in routes] == ["thp_direct_route", "thp_profile_route"]
+        for route in routes:
+            assert route.isVisible() and route.renderer().isValid()
+            assert route.parentWidget().rect().contains(route.geometry())
+        labels = {label.text() for label in dialog.findChildren(QLabel) if label.isVisible()}
+        assert {tr(f"ping.thp_help_{key}") for key in ("app", "port", "profile_node", "host")} <= labels
+    finally:
+        screen.close()
+        screen.deleteLater()
+        set_language(previous_language)
+
+
 def test_inflight_profile_result_cannot_attach_to_edited_tls_settings(qapp, monkeypatch):
     from PySide6.QtCore import QThreadPool
     from ui.server_list_panel import ServerListPanel
