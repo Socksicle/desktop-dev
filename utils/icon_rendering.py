@@ -20,11 +20,11 @@ def render_squircle_pixmap(
     scale = 2
     pixmap = QPixmap(size * scale, size * scale)
     pixmap.setDevicePixelRatio(scale)
-    pixmap.fill(Qt.transparent)
+    pixmap.fill(Qt.GlobalColor.transparent)
 
     painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.Antialiasing, True)
-    painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
 
     rect = QRectF(0.0, 0.0, float(size), float(size))
     path = QPainterPath()
@@ -52,8 +52,8 @@ def render_squircle_pixmap(
         scaled = source_pixmap.scaled(
             content_size,
             content_size,
-            Qt.KeepAspectRatio,
-            Qt.SmoothTransformation,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
         )
         scaled.setDevicePixelRatio(scale)
         x = (size - scaled.width() / scale) / 2.0
@@ -67,7 +67,7 @@ def render_squircle_pixmap(
         font.setBold(True)
         painter.setFont(font)
         painter.setPen(QColor(fg_color) if fg_color else QColor(230, 224, 233))
-        painter.drawText(rect, Qt.AlignCenter, fallback_text[:2].upper())
+        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, fallback_text[:2].upper())
 
     painter.restore()
 
@@ -76,7 +76,7 @@ def render_squircle_pixmap(
         pen = QPen(QColor(border_color), 1.0)
         pen.setCosmetic(True)
         painter.setPen(pen)
-        painter.setBrush(Qt.NoBrush)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawPath(path)
 
     painter.end()
@@ -104,8 +104,8 @@ class SquircleIconWidget(QWidget):
     def paintEvent(self, event):
         if self._pixmap:
             painter = QPainter(self)
-            painter.setRenderHint(QPainter.Antialiasing, True)
-            painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
             path = QPainterPath()
             path.addRoundedRect(QRectF(0.0, 0.0, float(self._size), float(self._size)), float(self._radius), float(self._radius))
             painter.setClipPath(path)
