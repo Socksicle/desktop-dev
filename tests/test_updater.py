@@ -38,6 +38,7 @@ def _make_fake_resp(payload: bytes, headers: dict[str, str] | None = None):
     resp = mock.MagicMock()
     buf = io.BytesIO(payload)
     resp.read.side_effect = buf.read
+    resp.read1.side_effect = buf.read1
     resp.headers = headers or {"Content-Length": str(len(payload))}
     resp.__enter__.return_value = resp
     resp.__exit__.return_value = False

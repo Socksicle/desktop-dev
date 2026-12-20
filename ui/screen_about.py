@@ -5,8 +5,11 @@ import platform
 import re
 import subprocess
 import sys
+import time
 import weakref
 import webbrowser
+from http.client import IncompleteRead, RemoteDisconnected
+from urllib.error import HTTPError, URLError
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,8 +34,11 @@ from utils.updater import (
     ReleaseInfo,
     fetch_latest_release,
     format_v as _format_v,
+    get_releases_base_url,
     is_newer_version as _is_newer_version,
     normalize_update_channel,
+    update_log_error,
+    update_log_version,
 )
 from .blob_avatar_view import BlobAvatarView
 from .elided_label import ElidedLabel
@@ -174,20 +180,34 @@ class _UpdateCheckJob(QRunnable):
         screen = self._screen_ref()
         if screen is None:
             return
+        started = time.monotonic()
         try:
-            release = fetch_latest_release(channel=self._channel)
-            if screen is not None:
-                screen.updateReleaseCheckFinished.emit(release, "")
+            release = fetch_latest_release(
+                channel=self._channel, current_version=screen._app_version or get_real_app_version(),
+            )
+        except Exception as error:
+            log.warning("OTA check: metadata failed channel=%s reason=%s elapsed_ms=%d",
+                        self._channel, update_log_error(error), round((time.monotonic() - started) * 1000))
+            release = None
+            if isinstance(error, (IncompleteRead, RemoteDisconnected)):
+                detail = tr("about.update_truncated")
+            elif isinstance(error, HTTPError):
+                detail = tr("about.update_http").format(status=error.code)
+            elif isinstance(error, (URLError, TimeoutError, OSError)):
+                detail = tr("about.update_unreachable")
+            else:
+                detail = tr("about.update_bad_response")
+        else:
+            detail = ""
+            log.info("OTA check: result ready channel=%s remote=%s "
+                     "windows_delta_listed=%s windows_installer_listed=%s elapsed_ms=%d",
+                     self._channel, update_log_version(release.tag_name),
+                     "yes" if release.delta_zip_url else "no", "yes" if release.installer_url else "no",
+                     round((time.monotonic() - started) * 1000))
+        try:
+            screen.updateReleaseCheckFinished.emit(release, detail)
         except RuntimeError:
-            pass
-        except Exception as e:
-            log.debug("GitHub release check failed: %s", e)
-            s = self._screen_ref()
-            if s is not None:
-                try:
-                    s.updateReleaseCheckFinished.emit(None, str(e) or type(e).__name__)
-                except RuntimeError:
-                    pass
+            pass  # The underlying Qt widget was deleted during the request.
 
 
 class _AvatarFetchJob(QRunnable):
@@ -1140,12 +1160,17 @@ class ScreenAbout(QWidget):
             self._update_url = ""
             self._update_tag = ""
             self.version_btn.set_pinned_morph(False, _format_v(self._app_version or get_real_app_version()))
+        local = update_log_version(self._app_version or get_real_app_version())
         if self._pending_release is not None:
+            log.info("OTA check: outcome=cached_release channel=%s local=%s asset_download_started=no", channel, local)
             self._open_update_dialog(self._pending_release)
             return
         if self._update_url:
-            webbrowser.open(self._update_url)
+            log.info("OTA check: outcome=open_releases_page channel=%s local=%s asset_download_started=no", channel, local)
+            url, self._update_url = self._update_url, ""
+            webbrowser.open(url)
             return
+        log.info("OTA check: started channel=%s local=%s scope=release_metadata", channel, local)
         self._last_checked_channel = channel
         self._checking_updates = True
         self.version_btn.set_loading(True, tr("about.checking_updates"))
@@ -1153,6 +1178,13 @@ class ScreenAbout(QWidget):
             QThreadPool.globalInstance().start(_UpdateCheckJob(self, channel=channel))
 
     def _on_release_check_finished(self, release: ReleaseInfo | None, err: str):
+        channel = normalize_update_channel(self.settings.get("update_channel", "stable"))
+        if self._last_checked_channel and channel != self._last_checked_channel:
+            log.info("OTA check: outcome=channel_changed old_channel=%s channel=%s asset_download_started=no",
+                     self._last_checked_channel, channel)
+            self._checking_updates = False
+            self.version_btn.set_loading(False)
+            return
         if release is None:
             self._on_update_check_finished("", "", err)
             return
@@ -1164,7 +1196,21 @@ class ScreenAbout(QWidget):
         cur_ver = self._app_version or get_real_app_version()
         cur_v = _format_v(cur_ver)
 
-        if tag and _is_newer_version(cur_ver, tag):
+        newer = bool(tag and _is_newer_version(cur_ver, tag))
+        if newer:
+            outcome, comparison = "update_available", "remote_newer"
+        elif err:
+            outcome, comparison = "check_failed", "-"
+        elif not tag:
+            outcome, comparison = "no_desktop_release", "-"
+        else:
+            outcome = "no_update"
+            comparison = "local_newer" if _is_newer_version(tag, cur_ver) else "equal"
+        log.info("OTA check: outcome=%s channel=%s local=%s remote=%s comparison=%s asset_download_started=no",
+                 outcome, normalize_update_channel(self.settings.get("update_channel", "stable")),
+                 update_log_version(cur_ver), update_log_version(tag), comparison)
+
+        if newer:
             self._update_tag = _format_v(tag)
             self._update_url = html_url or f"{_GITHUB_RELEASES_URL}latest"
             self.version_btn.setToolTip(tr("about.open_update_tip").format(tag=self._update_tag))
@@ -1183,6 +1229,10 @@ class ScreenAbout(QWidget):
                 rest_text_fn=lambda: _format_v(self._app_version or get_real_app_version()),
                 rest_icon_fn=QIcon,
             )
+            if err:
+                self.version_btn.setToolTip(f"{err}\n{tr('about.update_open_release')}")
+                self._update_url = get_releases_base_url(
+                    normalize_update_channel(self.settings.get("update_channel", "stable")))
         else:
             self.version_btn.trigger_copied(
                 copied_text=tr("about.up_to_date"),

@@ -10,15 +10,19 @@ import tempfile
 import time
 import re
 import shutil
+import socket
+import ssl
 import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
+from contextlib import contextmanager
 from dataclasses import dataclass
-from http.client import IncompleteRead, RemoteDisconnected
+from http.client import HTTPException, IncompleteRead, RemoteDisconnected
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
 
 from utils.ota_apply import APPLY_SCRIPT
 from utils.ota_manifest import (
@@ -53,6 +57,8 @@ _ALLOWED_GITHUB_HOSTS = frozenset({
 })
 
 _MAX_API_BYTES = 512 * 1024
+_MAX_API_GZIP_BYTES = 128 * 1024
+_HEAD_TIMEOUT = 4.0
 _MAX_MANIFEST_BYTES = 2 * 1024 * 1024
 _MAX_SHA256SUMS_BYTES = 64 * 1024
 _MAX_DELTA_ZIP_BYTES = 100 * 1024 * 1024
@@ -137,14 +143,29 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         abs_url = urllib.parse.urljoin(req.full_url, newurl)
         validate_github_url(abs_url)
-        return super().redirect_request(req, fp, code, msg, headers, abs_url)
+        next_request = super().redirect_request(req, fp, code, msg, headers, abs_url)
+        if next_request is not None and req.get_method() == "HEAD":
+            next_request.method = "HEAD"
+        return next_request
 
 
-def _open_github_url(url: str, accept: str, timeout: float = 12.0, headers=None):
+class _NoFollowRedirect(urllib.request.HTTPRedirectHandler):
+    """Return the raw redirect headers without contacting its destination."""
+
+    def http_error_302(self, req, fp, code, msg, headers):
+        return fp
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
+
+def _open_github_url(
+    url: str, accept: str, timeout: float = 12.0, headers=None, *,
+    method: str = "GET", follow_redirects: bool = True,
+):
     safe_url = validate_github_url(url)
-    opener = urllib.request.build_opener(_SafeRedirectHandler())
+    opener = urllib.request.build_opener(_SafeRedirectHandler() if follow_redirects else _NoFollowRedirect())
     req = urllib.request.Request(
-        safe_url,
+        safe_url, method=method,
         headers={
             "Accept": accept,
             "User-Agent": get_socksicle_user_agent(),
@@ -154,51 +175,250 @@ def _open_github_url(url: str, accept: str, timeout: float = 12.0, headers=None)
     return opener.open(req, timeout=timeout)
 
 
-def _read_bounded_bytes(url: str, max_bytes: int, accept: str = "application/octet-stream", timeout: float = 12.0) -> bytes:
+def update_log_version(value: object) -> str:
+    """Log version labels, not arbitrary strings from package metadata."""
+    if isinstance(value, str) and len(value) <= 64:
+        try:
+            exact_version(value)
+        except ValueError:
+            pass
+        else:
+            return value
+    return "-"
+
+
+class _InvalidReleaseRedirect(ValueError):
+    pass
+
+
+class _InvalidReleaseGzip(ValueError):
+    pass
+
+
+class _IncompleteReleaseGzip(IncompleteRead):
+    pass
+
+
+def update_log_error(error: Exception) -> str:
+    """Fixed diagnostic codes; exception text can carry URLs and credentials."""
+    if isinstance(error, urllib.error.HTTPError):
+        return "http_error"
+    reason = error.reason if isinstance(error, urllib.error.URLError) else error
+    if isinstance(reason, _InvalidReleaseRedirect):
+        return "invalid_release_redirect"
+    if isinstance(reason, _InvalidReleaseGzip):
+        return "invalid_gzip"
+    if isinstance(reason, _IncompleteReleaseGzip):
+        return "incomplete_gzip"
+    if isinstance(reason, IncompleteRead):
+        return "incomplete_read"
+    if isinstance(reason, RemoteDisconnected):
+        return "remote_disconnected"
+    if isinstance(reason, socket.gaierror):
+        return "dns_error"
+    if isinstance(reason, TimeoutError):
+        return "timeout"
+    if isinstance(reason, ssl.SSLCertVerificationError):
+        return "tls_certificate"
+    if isinstance(reason, ssl.SSLError):
+        return "tls_error"
+    if isinstance(reason, ConnectionResetError):
+        return "connection_reset"
+    if isinstance(reason, ConnectionRefusedError):
+        return "connection_refused"
+    if isinstance(error, (urllib.error.URLError, OSError)):
+        return "network_error"
+    if isinstance(error, json.JSONDecodeError):
+        return "invalid_json"
+    if isinstance(error, (TypeError, ValueError)):
+        return "invalid_metadata"
+    return "unexpected_error"
+
+
+@dataclass
+class _MetadataTrace:
+    http: int | None = None
+    received: int | None = None
+    expected: int | None = None
+    encoding: str | None = None
+    decoded: int | None = None
+
+    def incomplete(self, error: IncompleteRead) -> None:
+        received = (self.received or 0) + len(error.partial)
+        self.received = received
+        if self.expected is None and error.expected is not None:
+            self.expected = received + error.expected
+
+
+@contextmanager
+def _metadata_attempt(
+    channel: str, endpoint: str, attempt: int, *, phase: str, method: str = "GET",
+) -> Iterator[_MetadataTrace]:
+    # Endpoint/method are internal labels. Never log the request or response itself.
+    log.info("OTA check: request channel=%s endpoint=%s method=%s attempt=%d phase=%s",
+             channel, endpoint, method, attempt, phase)
+    stats = _MetadataTrace()
+    started = time.monotonic()
+    failure = None
+    try:
+        yield stats
+    except Exception as error:
+        failure = update_log_error(error)
+        if isinstance(error, urllib.error.HTTPError):
+            stats.http = error.code
+        if isinstance(error, IncompleteRead) and stats.received is None:
+            stats.incomplete(error)
+        raise
+    finally:
+        emit = log.warning if failure else log.info
+        emit("OTA check: response channel=%s endpoint=%s method=%s attempt=%d phase=%s result=%s "
+             "reason=%s http_status=%s received_bytes=%s expected_bytes=%s encoding=%s decoded_bytes=%s elapsed_ms=%d",
+             channel, endpoint, method, attempt, phase, "failed" if failure else "ok", failure or "-",
+             stats.http if type(stats.http) is int else "-",
+             stats.received if stats.received is not None else "-",
+             stats.expected if stats.expected is not None else "-", stats.encoding or "-",
+             stats.decoded if stats.decoded is not None else "-",
+             round((time.monotonic() - started) * 1000))
+
+
+def _read_response_bytes(
+    read: Callable[[int], bytes], max_bytes: int, expected: int | None,
+    trace: _MetadataTrace | None, *, deadline: float | None = None,
+) -> bytes:
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise TimeoutError("Release metadata read timed out")
+        size = min(_CHUNK_SIZE, max_bytes - total + 1) if deadline is not None else _CHUNK_SIZE
+        try:
+            chunk = read(size)
+        except FileNotFoundError as exc:
+            # Windows TLS can surface a truncated HTTP stream as ENOENT on read.
+            raise IncompleteRead(b"") from exc
+        except IncompleteRead as exc:
+            if trace is not None:
+                trace.incomplete(exc)
+            raise
+        if not chunk:
+            break
+        total += len(chunk)
+        if trace is not None:
+            trace.received = total
+        if total > max_bytes:
+            raise ValueError(f"Response exceeded {max_bytes} bytes limit")
+        chunks.append(chunk)
+    if expected is not None and total < expected:
+        raise IncompleteRead(b"", expected - total)
+    return b"".join(chunks)
+
+
+def _read_bounded_bytes(
+    url: str, max_bytes: int, accept: str = "application/octet-stream", timeout: float = 12.0,
+    *, trace: _MetadataTrace | None = None,
+) -> bytes:
     with _open_github_url(url, accept=accept, timeout=timeout) as resp:
         length = resp.headers.get("Content-Length", "")
         expected = int(length) if length.isdecimal() and not resp.headers.get("Transfer-Encoding") else None
-        chunks: list[bytes] = []
-        total = 0
-        while True:
-            try:
-                chunk = resp.read(_CHUNK_SIZE)
-            except FileNotFoundError as exc:
-                # Windows TLS can surface a truncated HTTP stream as ENOENT on read.
-                raise IncompleteRead(b"") from exc
-            if not chunk:
-                break
-            total += len(chunk)
-            if total > max_bytes:
-                raise ValueError(f"Response exceeded {max_bytes} bytes limit")
-            chunks.append(chunk)
-        if expected is not None and total < expected:
-            raise IncompleteRead(b"", expected - total)
-        return b"".join(chunks)
+        if trace is not None:
+            trace.http = getattr(resp, "status", None)
+            trace.expected = expected
+            trace.received = 0
+        return _read_response_bytes(resp.read, max_bytes, expected, trace)
+
+
+def _decode_release_gzip(wire: bytes) -> bytes:
+    decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    try:
+        # max_length limits allocation before any oversized output is produced.
+        data = decoder.decompress(wire, _MAX_API_BYTES + 1)
+    except zlib.error as exc:
+        raise _InvalidReleaseGzip("Invalid gzip release metadata") from exc
+    if len(data) > _MAX_API_BYTES or decoder.unconsumed_tail:
+        raise _InvalidReleaseGzip("Decoded release metadata exceeds its size limit")
+    if not decoder.eof:
+        raise _IncompleteReleaseGzip(b"")
+    if decoder.unused_data:
+        raise _InvalidReleaseGzip("Unexpected data after the gzip release metadata")
+    return data
+
+
+def _read_release_metadata(url: str, timeout: float, trace: _MetadataTrace) -> bytes:
+    deadline = time.monotonic() + timeout
+    with _open_github_url(url, accept="application/vnd.github+json", timeout=timeout,
+                          headers={"Accept-Encoding": "gzip"}) as resp:
+        trace.http = getattr(resp, "status", None)
+        trace.received = 0
+        encoding = resp.headers.get("Content-Encoding", "identity").strip().lower()
+        if encoding not in ("gzip", "identity"):
+            raise ValueError("Unsupported release metadata encoding")
+        trace.encoding = encoding
+        max_wire = _MAX_API_GZIP_BYTES if encoding == "gzip" else _MAX_API_BYTES
+        length = resp.headers.get("Content-Length")
+        expected = None
+        if length is not None:
+            if not re.fullmatch(r"[0-9]{1,10}", length) or resp.headers.get("Transfer-Encoding"):
+                raise ValueError("Invalid release metadata length")
+            expected = int(length)
+            trace.expected = expected
+            if expected > max_wire:
+                raise ValueError("Encoded release metadata exceeds its size limit")
+        # This is the encoded response. Content-Length never describes decoded JSON.
+        # read1 lets the elapsed-time guard run between buffered socket reads.
+        wire = _read_response_bytes(resp.read1, max_wire, expected, trace, deadline=deadline)
+        if expected is not None and len(wire) != expected:
+            raise ValueError("Release metadata length does not match the response")
+    data = _decode_release_gzip(wire) if encoding == "gzip" else wire
+    trace.decoded = len(data)
+    return data
+
+
+def _retryable_release_read(error: Exception) -> bool:
+    if isinstance(error, urllib.error.HTTPError):
+        return False
+    reason = error.reason if isinstance(error, urllib.error.URLError) else error
+    return (isinstance(reason, (IncompleteRead, TimeoutError, ConnectionError, ssl.SSLEOFError))
+            or isinstance(reason, socket.gaierror) and reason.errno == socket.EAI_AGAIN)
 
 
 def fetch_latest_release(
     channel: str = "stable",
     api_url: str | None = None,
     timeout: float = 8.0,
+    *,
+    current_version: str | None = None,
 ) -> ReleaseInfo:
-    """Fetch the latest GitHub release metadata and optional delta asset URLs."""
+    """Check the official release. Stable may use only headers when no update is needed."""
     norm_channel = normalize_update_channel(channel)
     resolved_api = api_url or get_releases_api_url(norm_channel)
     base_url = get_releases_base_url(norm_channel)
-    for attempt in range(2):
+    endpoint = "api-override" if api_url else f"github-api-{norm_channel}-{'latest' if norm_channel == 'stable' else 'list'}"
+    probe = None
+    attempt_base = 1
+    phase = "initial"
+    if norm_channel == "stable" and api_url is None and update_log_version(current_version) != "-":
+        assert current_version is not None
+        attempt_base = 2
         try:
-            raw = _read_bounded_bytes(
-                resolved_api,
-                max_bytes=_MAX_API_BYTES,
-                accept="application/vnd.github+json",
-                timeout=timeout,
-            )
+            with _metadata_attempt(norm_channel, "github-web-stable-latest", 1, method="HEAD", phase="probe") as trace:
+                probe = _stable_release_from_redirect(min(timeout, _HEAD_TIMEOUT), trace=trace)
+        except (OSError, HTTPException, ValueError):
+            phase = "fallback"
+        else:
+            if not is_newer_version(current_version, probe.tag_name):
+                log.info("OTA check: path=header_only remote=%s metadata_requested=no asset_download_started=no",
+                         update_log_version(probe.tag_name))
+                return probe
+            phase = "metadata"
+    for retry in range(2):
+        try:
+            with _metadata_attempt(norm_channel, endpoint, attempt_base + retry,
+                                   phase="retry" if retry else phase) as trace:
+                raw = _read_release_metadata(resolved_api, timeout, trace)
             break
-        except (IncompleteRead, RemoteDisconnected):
-            if attempt:
+        except (OSError, HTTPException) as error:
+            if retry or not _retryable_release_read(error):
                 raise
-            log.debug("GitHub release metadata connection closed early; retrying once")
     data = json.loads(raw.decode("utf-8", errors="replace"))
     if isinstance(data, list):
         candidates = data
@@ -219,6 +439,9 @@ def fetch_latest_release(
         rel = candidate
         break
     tag = rel.get("tag_name", "")
+    if probe is not None and (not tag or is_newer_version(tag, probe.tag_name)):
+        # Different snapshots must not turn a verified newer tag into "up to date".
+        raise ValueError("Release metadata is older than the official stable tag")
     html_url = rel.get("html_url")
     if not isinstance(html_url, str) or html_url != f"{base_url}tag/{tag}":
         html_url = f"{base_url}latest"
@@ -252,6 +475,32 @@ def fetch_latest_release(
                        manifest_url=manifest_url, sha256sums_url=sums_url,
                        delta_zip_sha256=delta_sha, installer_url=installer_url,
                        channel=norm_channel)
+
+
+def _stable_release_from_redirect(timeout: float, *, trace: _MetadataTrace | None = None) -> ReleaseInfo:
+    base = get_releases_base_url("stable")
+    with _open_github_url(f"{base}latest", "text/html", timeout=timeout, method="HEAD",
+                          follow_redirects=False) as response:
+        status = response.status
+        if trace is not None:
+            trace.http = status
+            trace.received = 0
+        locations = response.headers.get_all("Location", [])
+    if status not in (301, 302, 303, 307, 308) or len(locations) != 1:
+        raise _InvalidReleaseRedirect("Expected one official release redirect")
+
+    prefix = f"{base}tag/"
+    location = locations[0]
+    # Accept only the fixed GitHub origin and the exact stable repository path.
+    # An origin-relative Location is valid only for that same fixed path.
+    if location.startswith(f"/{_CHANNEL_REPOS['stable']}/releases/tag/"):
+        location = f"https://github.com{location}"
+    if not location.startswith(prefix):
+        raise _InvalidReleaseRedirect("The stable release redirect did not select an official tag")
+    tag = location.removeprefix(prefix)
+    if not tag.isascii() or update_log_version(tag) == "-" or "-" in tag:
+        raise _InvalidReleaseRedirect("Invalid stable release tag in redirect")
+    return ReleaseInfo(tag_name=tag, html_url=location)
 
 
 def _is_official_asset(channel, tag, name, url):
