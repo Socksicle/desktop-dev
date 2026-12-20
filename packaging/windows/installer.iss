@@ -3,7 +3,7 @@
 
 #define MyAppName "Socksicle"
 #ifndef MyAppVersion
-#define MyAppVersion "0.1.3"
+#define MyAppVersion "0.1.4"
 #endif
 #ifndef OutputBaseFilename
 #define OutputBaseFilename "Socksicle-Setup-" + MyAppVersion + "-x64"
