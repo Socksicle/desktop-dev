@@ -178,7 +178,7 @@ def test_thp_async_probe_and_queue():
 
     # 3. Sentinel return on unreachable port in async_ping_server_job
     server = Server(name="Test THP", host="127.0.0.1", port=65530)
-    srv_res, ms = asyncio.run(async_ping_server_job(server, "thp", 10808, timeout=0.2))
+    srv_res, ms = asyncio.run(async_ping_server_job(0, server.host, server.port, method="thp", timeout=0.2))
     assert ms == PING_ERROR_SENTINEL
 
 

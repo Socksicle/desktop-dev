@@ -245,8 +245,7 @@ def test_native_is_never_an_about_cli_command_or_tcp_ping(qapp, monkeypatch, tmp
     monkeypatch.setattr(engine_manager, "get_engine", lambda _: native)
     monkeypatch.setattr("subprocess.run", Mock(side_effect=AssertionError("not a version CLI")))
     assert get_real_core_engine("amneziawg") == tr("awg.title")
-    for probe in ("async_direct_tcp_ping", "async_direct_http_ping", "async_direct_quic_ping",
-                  "async_socks5_proxy_ready"):
+    for probe in ("async_direct_tcp_ping", "async_direct_http_ping", "async_socks5_proxy_ready"):
         monkeypatch.setattr(ping, probe, Mock(side_effect=AssertionError(probe)))
     server = server_from_awg(CONFIG)
     result = asyncio.run(ping.async_ping_all([server], socks5_port=1080, direct=False))

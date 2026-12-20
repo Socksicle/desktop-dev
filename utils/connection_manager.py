@@ -20,7 +20,7 @@ from .i18n import tr
 from .routing_rules import ACTION_DIRECT, build_singbox_rules
 from .engines.common import needs_xray_bridge
 from .ping import (
-    DEFAULT_PING_TIMEOUT, ProxyPingJob, http_ping_via_socks5_once,
+    ACTIVE_CHECK_URL, DEFAULT_PING_TIMEOUT, ProxyPingJob, http_ping_via_socks5_once,
     parse_ping_url, socks5_proxy_ready,
 )
 from .engines.engine_manager import get_current_engine
@@ -94,7 +94,9 @@ class ConnectionManager(QObject):
     logUpdated = Signal(str)               # engine output line
     geoInfoReady = Signal(dict)            # {ip, flag} after connect
     geoError = Signal(str)                 # reason when geo lookup failed
-    pingResultReady = Signal(object)       # active ping in ms (None on error)
+    pingResultReady = Signal(object)       # active SOCKS route check: True / False / None
+    pathCheckReset = Signal()
+    pathCheckFinished = Signal(int, int, object)  # generation, check number, result
     trafficUpdated = Signal(int, int)      # (up_bps, down_bps)
     asyncProbeFinished = Signal(int, bool)  # (generation, ready) from probe thread
     killSwitchFailed = Signal(str)         # reason; firewall is left in place on connection failures
@@ -131,9 +133,11 @@ class ConnectionManager(QObject):
         self.probe_timer.setInterval(PROBE_INTERVAL_MS)
         self.probe_timer.timeout.connect(self._probe)
 
+        self._path_check_sequence = 0
         self.ping_timer = QTimer(self)
         self.ping_timer.setInterval(60000)  # Ping once per minute
         self.ping_timer.timeout.connect(self._update_ping)
+        self.pathCheckFinished.connect(self._publish_path_check)
 
         self._engine = get_current_engine(self._settings)
         self._engine.statusChanged.connect(self._on_status_changed)
@@ -153,6 +157,7 @@ class ConnectionManager(QObject):
         return self._generation, self._cancel_event
 
     def _reset_telemetry(self):
+        self._path_check_sequence += 1
         self._telemetry_cancel.set()
         self._telemetry_cancel = threading.Event()
 
@@ -452,7 +457,7 @@ class ConnectionManager(QObject):
         self.current_geo = None
         self._geo_last_attempt = time.monotonic()
         self.statusChanged.emit("Started", False)
-        self._update_ping()
+        self.refresh_path_check()
         QThreadPool.globalInstance().start(
             _WorkerJob(self._fetch_geo, self._generation, self._telemetry_cancel)
         )
@@ -1058,26 +1063,41 @@ class ConnectionManager(QObject):
             except (RuntimeError, ReferenceError):
                 return
 
+    def refresh_path_check(self):
+        self._path_check_sequence += 1
+        self.pathCheckReset.emit()
+        self._update_ping()
+
     def _update_ping(self):
         if not self.is_connected or self._is_native_awg():
             return
         gen = self._generation
         cancel_ev = self._telemetry_cancel
-        timeout = float(self._settings.get("ping_timeout", DEFAULT_PING_TIMEOUT))
-        url = self._settings.get("ping_url") or None
+        self._path_check_sequence += 1
+        request = self._path_check_sequence
+        url = self._settings.get("ping_url") or ACTIVE_CHECK_URL
         try:
-            host, _, _, _ = parse_ping_url(url)
-        except ValueError as e:
-            log.warning("Invalid ping URL, active ping skipped: %s", e)
+            timeout = float(self._settings.get("ping_timeout", DEFAULT_PING_TIMEOUT))
+            host, _, _, is_tls = parse_ping_url(url)
+        except (ValueError, TypeError):
             self._on_ping_result(gen, None)
             return
+        if not is_tls:
+            self._on_ping_result(gen, None)
+            return
+
+        def publish(reachable):
+            self.pathCheckFinished.emit(gen, request, reachable)
+
         QThreadPool.globalInstance().start(ProxyPingJob(
-            host, int(self.local_port),
-            lambda ms: self._on_ping_result(gen, ms, cancel_ev),
-            method="http_head",
-            timeout=timeout,
-            url=url,
-            cancel_event=cancel_ev))
+            host, int(self.local_port), publish,
+            method="http_head", timeout=timeout, url=url, cancel_event=cancel_ev,
+            verify_path=True))
+
+    @Slot(int, int, object)
+    def _publish_path_check(self, gen, request, reachable):
+        if request == self._path_check_sequence:
+            self._on_ping_result(gen, reachable, self._telemetry_cancel)
 
     def _on_ping_result(self, gen, ms, cancel_event=None):
         """Forward a ping result only for the current connection and server."""

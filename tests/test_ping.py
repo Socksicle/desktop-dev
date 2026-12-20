@@ -25,7 +25,7 @@ from utils.ping import (
     ping_via_socks5, tcp_connect_ping_via_socks5,
     ProxyPingJob, AsyncBatchPingJob, PING_ERROR_SENTINEL,
     socks5_proxy_ready,
-    async_direct_tcp_ping, async_direct_http_ping, async_direct_quic_ping,
+    async_direct_tcp_ping, async_direct_http_ping, PING_UNSUPPORTED_SENTINEL,
     async_socks5_proxy_ready, async_http_ping_via_socks5_once,
     async_tcp_connect_ping_via_socks5,
     async_ping_server_job, async_ping_all,
@@ -351,19 +351,15 @@ def test_proxy_ping_job(qapp, monkeypatch):
 
 
 
-def test_async_hysteria2_falls_back_to_tcp_when_quic_fails():
-    import utils.ping as ping_mod
+def test_async_hysteria2_does_not_fall_back_to_tcp():
     from unittest import mock
 
-    assert not hasattr(ping_mod, "direct_icmp_ping")
-
     async def _run():
-        with mock.patch.object(ping_mod, "async_direct_quic_ping", return_value=None), \
-             mock.patch.object(ping_mod, "async_direct_tcp_ping", return_value=88.0):
+        with mock.patch("asyncio.open_connection", side_effect=AssertionError("unexpected TCP probe")):
             return await async_ping_server_job(5, "127.0.0.1", 443, method="thp",
                                                socks5_port=None, protocol="hysteria2")
 
-    assert asyncio.run(_run()) == (5, 88.0)
+    assert asyncio.run(_run()) == (5, PING_UNSUPPORTED_SENTINEL)
 
 
 def test_socket_options_applied():
@@ -407,27 +403,6 @@ def test_async_direct_pings():
         srv_http.close()
     assert asyncio.run(async_direct_http_ping("127.0.0.1", 1, timeout=0.2)) is None
 
-    # QUIC
-    udp_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    udp_sock.bind(("127.0.0.1", 0))
-    port = udp_sock.getsockname()[1]
-
-    def _mock_udp_responder():
-        try:
-            udp_sock.settimeout(2.0)
-            data, addr = udp_sock.recvfrom(2048)
-            udp_sock.sendto(b"\x80\x00\x00\x00\x00\x08" + b"\x00" * 8 + b"\x08" + b"\x00" * 8, addr)
-        except Exception:
-            pass
-        finally:
-            udp_sock.close()
-
-    t = threading.Thread(target=_mock_udp_responder, daemon=True)
-    t.start()
-
-    ms = asyncio.run(async_direct_quic_ping("127.0.0.1", port, timeout=1.0))
-    assert ms is not None and ms >= 0
-    assert asyncio.run(async_direct_quic_ping("127.0.0.1", 1, timeout=0.2)) is None
 
 
 def test_async_socks5_probes():

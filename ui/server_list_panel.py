@@ -1,3 +1,7 @@
+from copy import deepcopy
+from dataclasses import fields
+from hashlib import sha256
+import threading
 import logging
 from contextlib import contextmanager
 
@@ -18,13 +22,33 @@ from .server_item import ServerItem
 from .group_header_card import GroupHeaderCard
 from .virtual_server_group import VirtualGroup
 from .server_list_virtualizer import ServerListVirtualizer, create_or_update_group_card, WidgetPool
-from utils.ping import AsyncBatchPingJob, DEFAULT_PING_CONCURRENCY
+from utils.ping import AsyncBatchPingJob, DEFAULT_PING_CONCURRENCY, EndpointPing, PING_ERROR_SENTINEL
 from utils.server_model import server_identity
 from utils.i18n import tr
 from utils.icons import set_label_icon
 from utils.server_filter import filter_servers, matches_server, parse_search_query
 
 log = logging.getLogger(__name__)
+
+
+def _endpoint_key(server):
+    return (server_identity(server), server.host, server.port, server.protocol, server.transport,
+            server.plugin, tuple(server.alpn))
+
+
+def _profile_fingerprint(server):
+    values = tuple(getattr(server, field.name) for field in fields(server))
+    return sha256(repr(values).encode("utf-8")).digest()
+
+
+def _cached_ping(server):
+    key = getattr(server, "_last_ping_endpoint", None)
+    if key is not None and key != _endpoint_key(server):
+        return None, None
+    fingerprint = getattr(server, "_last_ping_profile", None)
+    if fingerprint is not None and fingerprint != _profile_fingerprint(server):
+        return None, None
+    return getattr(server, "_last_ping", None), getattr(server, "_last_ping_detail", None)
 
 
 class ServerListPanel(QWidget):
@@ -45,7 +69,8 @@ class ServerListPanel(QWidget):
     groupEditRequested = Signal(str)
     groupPinToggled = Signal(str)
     groupDeleteRequested = Signal(str)
-    pingResultReceived = Signal(object, float)
+    pingResultReceived = Signal(object, object)
+    batchCompleted = Signal(str, object)
     pingFinished = Signal(str)
     pingApplied = Signal(object)
 
@@ -71,6 +96,9 @@ class ServerListPanel(QWidget):
         self._ping_pending: set = set()
         self._ping_pending_idents: set = set()
         self._id_to_ident: dict = {}
+        self._ping_requests = {}
+        self.probe_settings = None
+        self._ping_batches = {}
         self._setup_ui()
         self.apply_theme(theme)
 
@@ -105,6 +133,7 @@ class ServerListPanel(QWidget):
         self._button_group.setExclusive(True)
         self._button_group.buttonToggled.connect(self._on_button_toggled)
         self.pingResultReceived.connect(self._apply_ping_result)
+        self.batchCompleted.connect(self._finish_ping_batch)
 
         self._empty_widget = QWidget(self)
         self._empty_widget.setObjectName("emptyServerList")
@@ -560,11 +589,12 @@ class ServerListPanel(QWidget):
         self.layout().addWidget(item)
         item.show()
         self._server_items.append(item)
-        last_ms = getattr(server, "_last_ping", None)
-        if last_ms is not None:
-            item.set_ping(last_ms)
-        elif id(server) in self._ping_pending or server_identity(server) in self._ping_pending_idents:
+        if id(server) in self._ping_pending or server_identity(server) in self._ping_pending_idents:
             item.start_ping_animation()
+        else:
+            last_ms, detail = _cached_ping(server)
+            if last_ms is not None:
+                self._render_ping(item, last_ms, detail)
         is_selected = False
         if connected_server_key and getattr(server, "key", None) == connected_server_key:
             is_selected = True
@@ -621,11 +651,12 @@ class ServerListPanel(QWidget):
         self._sync_multihop_role(item)
         if flat_idx >= 0:
             self._button_group.addButton(item.radio, flat_idx)
-        last_ms = getattr(srv, "_last_ping", None)
-        if last_ms is not None:
-            item.set_ping(last_ms)
-        elif id(srv) in self._ping_pending or server_identity(srv) in self._ping_pending_idents:
+        if id(srv) in self._ping_pending or server_identity(srv) in self._ping_pending_idents:
             item.start_ping_animation()
+        else:
+            last_ms, detail = _cached_ping(srv)
+            if last_ms is not None:
+                self._render_ping(item, last_ms, detail)
         is_selected = False
         if self._last_connected_key and getattr(srv, "key", None) == self._last_connected_key:
             is_selected = True
@@ -658,106 +689,146 @@ class ServerListPanel(QWidget):
         self._query = text
         self.refresh(self._last_servers, self._last_connected_key, self._last_groups)
 
-    @Slot(object, float)
-    def _apply_ping_result(self, server_id: int, ms: float):
+    @staticmethod
+    def _render_ping(item, val, detail):
+        item.set_ping(val, detail)
+
+    @Slot(object, object)
+    def _apply_ping_result(self, request, measurement):
+        expected = None
+        profile = None
+        if isinstance(request, tuple):
+            server_id, expected, token, _original_server, profile = request
+            if token.is_set() or self._ping_requests.get(server_id) is not token:
+                return
+            self._ping_requests.pop(server_id, None)
+        else:
+            server_id = request
         ident = self._id_to_ident.pop(server_id, None)
         self._ping_pending.discard(server_id)
-        if ident:
+        if ident and ident not in self._id_to_ident.values():
             self._ping_pending_idents.discard(ident)
-        val = ms if (ms is not None and ms >= 0) else -1.0
-
-        # 1. Try exact object match in rendered items
-        for item in self._server_items:
-            if id(item.server) == server_id:
-                try:
-                    setattr(item.server, "_last_ping", val)
-                    item.set_ping(val)
+        detail = measurement if isinstance(measurement, EndpointPing) else None
+        val = detail.ms if detail is not None else (measurement if measurement is not None else PING_ERROR_SENTINEL)
+        candidates = [server for server in self._last_servers if id(server) == server_id]
+        if ident and not candidates:
+            matched = [server for server in self._last_servers if server_identity(server) == ident]
+            if len(matched) > 1 and expected is not None:
+                matched = [server for server in matched if server.name == _original_server.name]
+            if matched and (len(matched) == 1 or expected is None):
+                candidates = matched[:1]
+        for server in candidates:
+            if expected is not None and expected != _endpoint_key(server):
+                continue
+            if profile is not None and server != profile:
+                continue
+            server._last_ping_profile = _profile_fingerprint(profile) if profile is not None else None
+            server._last_ping = val
+            server._last_ping_endpoint = _endpoint_key(server)
+            server._last_ping_detail = detail
+            for item in self._server_items:
+                if item.server is server:
+                    self._render_ping(item, val, detail)
                     if self._ping_reorder:
                         self._ping_reorder.update_item(item)
-                    self.pingApplied.emit(item.server)
-                except RuntimeError:
-                    pass
-                return
-
-        # 2. If object was replaced (e.g. subscription reload), match by stable identity
+                    break
+            self.pingApplied.emit(server)
+            return
         if ident:
             for item in self._server_items:
                 if server_identity(item.server) == ident:
-                    try:
-                        setattr(item.server, "_last_ping", val)
-                        item.set_ping(val)
-                        if self._ping_reorder:
-                            self._ping_reorder.update_item(item)
-                        self.pingApplied.emit(item.server)
-                    except RuntimeError:
-                        pass
-                    return
+                    val, old_detail = _cached_ping(item.server)
+                    self._render_ping(item, val, old_detail)
 
-        # 3. Row not visible (collapsed group or active filter): keep the
-        # result on the model so expanding/clearing the filter shows it.
-        for srv in self._last_servers:
-            if id(srv) == server_id:
-                try:
-                    setattr(srv, "_last_ping", val)
-                    self.pingApplied.emit(srv)
-                except (AttributeError, TypeError):
-                    pass
-                return
+    @Slot(str, object)
+    def _finish_ping_batch(self, group_key, batch):
+        if self._ping_batches.get(group_key) is batch:
+            self._ping_batches.pop(group_key, None)
+            self.pingFinished.emit(group_key)
 
-        if ident:
-            for srv in self._last_servers:
-                if server_identity(srv) == ident:
-                    try:
-                        setattr(srv, "_last_ping", val)
-                        self.pingApplied.emit(srv)
-                    except (AttributeError, TypeError):
-                        pass
-                    return
+    def cancel_ping_batches(self, *, clear_results=False):
+        for token in self._ping_requests.values():
+            token.set()
+        for token in self._ping_batches.values():
+            token.set()
+        for key, token in list(self._ping_batches.items()):
+            self._finish_ping_batch(key, token)
+        self._ping_requests.clear()
+        self._id_to_ident.clear()
+        self._ping_pending.clear()
+        self._ping_pending_idents.clear()
+        if clear_results:
+            for server in self._last_servers:
+                server._last_ping = None
+                server._last_ping_detail = None
+                server._last_ping_profile = None
+        for item in self._server_items:
+            val, detail = _cached_ping(item.server)
+            self._render_ping(item, val, detail)
 
     def ping_all(self, method, socks5_port, servers=None, group_key: str = "",
                  timeout: float | None = None, url: str | None = None,
                  concurrency: int | None = None):
-        """Ping ``servers`` in the global thread pool (never blocks the UI).
-
-        Starts the per-row busy animation up front; each result stops its
-        row's animation via :meth:`_apply_ping_result`. Emits
-        :attr:`pingFinished` with ``group_key`` once every probe reported.
-        """
-        targets = servers if servers is not None else [item.server for item in self._server_items]
+        targets = list({id(server): server for server in (
+            servers if servers is not None else [item.server for item in self._server_items]
+        )}.values())
         if not targets:
             return
-        target_ids = {id(s) for s in targets}
-        target_idents = {server_identity(s) for s in targets}
-        self._ping_pending.update(target_ids)
-        self._ping_pending_idents.update(target_idents)
-        for s in targets:
-            self._id_to_ident[id(s)] = server_identity(s)
-        for item in self._server_items:
-            if id(item.server) in target_ids or server_identity(item.server) in target_idents:
-                item.start_ping_animation()
-        target_keys = [id(s) for s in targets]
-        total = len(target_keys)
-        done = [0]
 
-        def _on_result(index, ms, _keys=target_keys):
-            if not (0 <= index < len(_keys)):
-                return
-            key = _keys[index]
-            try:
-                self.pingResultReceived.emit(key, float(ms if ms is not None else -1.0))
-            finally:
-                done[0] += 1
-                if done[0] >= total:
-                    self.pingFinished.emit(group_key or "")
+        previous_batch = self._ping_batches.get(group_key)
+        if previous_batch is not None:
+            previous_batch.set()
+        batch = self._ping_batches[group_key] = threading.Event()
+        requests = []
+        work = []
+        current_ids = {id(server) for server in self._last_servers}
+        for server in targets:
+            key = _endpoint_key(server)
+            ident = key[0]
+            server_id = id(server)
+            obsolete = [old_id for old_id, old_ident in self._id_to_ident.items()
+                        if old_id == server_id or (old_ident == ident and old_id not in current_ids)]
+            for old_id in obsolete:
+                previous = self._ping_requests.pop(old_id, None)
+                if previous is not None:
+                    previous.set()
+                self._id_to_ident.pop(old_id, None)
+                self._ping_pending.discard(old_id)
+            token = self._ping_requests[server_id] = threading.Event()
+            self._ping_pending.add(server_id)
+            self._ping_pending_idents.add(ident)
+            self._id_to_ident[server_id] = ident
+            profile = deepcopy(server) if method == "thp" and url else None
+            requests.append((server_id, key, token, server, profile))
+            work.append({"host": server.host, "port": server.port, "protocol": server.protocol,
+                         "transport": server.transport, "plugin": server.plugin, "alpn": tuple(server.alpn),
+                         "probe_profile": profile})
+
+        for item in self._server_items:
+            if server_identity(item.server) in self._ping_pending_idents:
+                item.start_ping_animation()
+
+        done = set()
+
+        def _on_result(index, ms):
+            if 0 <= index < len(requests):
+                self.pingResultReceived.emit(requests[index], ms)
+                done.add(index)
+            if len(done) == len(requests):
+                self.batchCompleted.emit(group_key, batch)
+
+        def _on_finished():
+            for i, request in enumerate(requests):
+                if i not in done:
+                    self.pingResultReceived.emit(request, PING_ERROR_SENTINEL)
+            self.batchCompleted.emit(group_key, batch)
 
         job = AsyncBatchPingJob(
-            targets,
-            callback=_on_result,
-            method=method,
-            socks5_port=socks5_port,
+            work, callback=_on_result, method=method, socks5_port=socks5_port,
             concurrency=concurrency if concurrency is not None else DEFAULT_PING_CONCURRENCY,
-            timeout=timeout,
-            url=url,
+            timeout=timeout, url=url, cancel_event=batch, detailed=True,
+            target_is_current=lambda i: not batch.is_set() and not requests[i][2].is_set(),
+            on_finished=_on_finished, probe_settings=self.probe_settings,
         )
         QThreadPool.globalInstance().start(job)
 

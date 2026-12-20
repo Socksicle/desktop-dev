@@ -265,8 +265,22 @@ class ScreenMain(QWidget):
         self._ping_display_mode = int(mode)
         self.server_panel.set_ping_display_mode(mode)
 
+    def set_active_path_check(self, reachable):
+        self._active_path_check = reachable
+        self._render_active_path_check()
+
+    def _render_active_path_check(self):
+        verdict = getattr(self, "_active_path_check", None)
+        key = "ping.active_ok" if verdict is True else "ping.active_failed" if verdict is False else "ping.active_unchecked"
+        self.status_hint.setText(tr(key))
+        self.status_hint.setToolTip(tr("ping.active_scope"))
+        self.status_hint.show()
+
     def set_status(self, text: str, is_connected: bool,
                    is_connecting: bool = False, is_error: bool = False):
+        if not is_connected:
+            self._active_path_check = None
+        self.status_hint.setToolTip("")
         self._status_state = {"text": text, "connected": bool(is_connected),
                               "connecting": bool(is_connecting),
                               "error": bool(is_error)}
@@ -283,7 +297,7 @@ class ScreenMain(QWidget):
             self._set_traffic_visible(False)
         elif is_connected:
             self.status_label.setText(text or tr("status.connected"))
-            self.status_hint.hide()
+            self._render_active_path_check()
             self._set_traffic_visible(self._show_traffic_speed)
         elif is_connecting:
             self.status_label.setText(text or tr("status.connecting_alt"))
@@ -347,6 +361,7 @@ class ScreenMain(QWidget):
             self.status_hint.setText(tr("status.tunnel"))
         elif state["connected"]:
             self.status_label.setText(tr("status.connected"))
+            self._render_active_path_check()
         else:
             self.status_label.setText(tr("status.disconnected"))
         self.filter_bar.retranslate_ui()

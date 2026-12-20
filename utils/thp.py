@@ -347,7 +347,7 @@ class Thp:
                     if rem_dns <= 0:
                         return ThpResult(host, port, quality=ProbeQuality.FAILED, error_message="Timeout before DNS")
                     dns_timeout = min(max(0.05, rem_dns), cls.DNS_RESOLVE_CAP_SEC)
-                    candidates = await asyncio.wait_for(asyncio.wrap_future(fut), timeout=dns_timeout)
+                    candidates = await asyncio.wait_for(asyncio.shield(asyncio.wrap_future(fut)), timeout=dns_timeout)
                     if not candidates:
                         return ThpResult(host, port, quality=ProbeQuality.FAILED, error_message="No IP addresses resolved")
                 except (asyncio.TimeoutError, TimeoutError):

@@ -232,6 +232,8 @@ class RoundedWindow(QWidget):
 
         self.connection_manager.statusChanged.connect(self.on_status_changed)
         self.connection_manager.connectionStateChanged.connect(self.on_connection_state_changed)
+        self.connection_manager.pingResultReady.connect(self._on_active_path_check)
+        self.connection_manager.pathCheckReset.connect(self._reset_active_path_check)
         self.connection_manager.logUpdated.connect(self.add_log)
         self.connection_manager.geoInfoReady.connect(self._on_geo_info_ready)
         self.connection_manager.killSwitchFailed.connect(self._on_killswitch_failed)
@@ -241,7 +243,6 @@ class RoundedWindow(QWidget):
         self.subscription_manager.updateFailed.connect(self._on_sub_update_failed)
 
         self.log_dialog = ConnectionLogDialog(self, self.theme)
-        self._ping_all_generation = 0
         self._theme_request_generation = 0
         self._theme_pool = QThreadPool(self)
         self._theme_pool.setMaxThreadCount(1)
@@ -301,6 +302,7 @@ class RoundedWindow(QWidget):
         self.screen_main.set_show_traffic_speed(self.settings.get("show_traffic_speed", True))
 
         self.server_panel = self.screen_main.server_panel
+        self.server_panel.probe_settings = self.settings
         self._setup_multihop_actions()
         self.server_panel.serverSelected.connect(self._on_server_selected)
         self.server_panel.multiHopExitSelected.connect(self._on_multihop_exit_selected)
@@ -595,6 +597,11 @@ class RoundedWindow(QWidget):
             self.screen_main.scroll.set_invert_scroll(val)
             self.screen_settings.scroll_area.set_invert_scroll(val)
             self.screen_about.scroll_area.set_invert_scroll(val)
+        elif key in {"ping_method", "ping_timeout", "ping_url"}:
+            if key != "ping_url" or self.settings.get("ping_method", DEFAULT_PING_METHOD) in {"thp", "http_get", "http_head"}:
+                self.server_panel.cancel_ping_batches(clear_results=True)
+            if key in {"ping_url", "ping_timeout"}:
+                self.connection_manager.refresh_path_check()
         elif key == "ping_display":
             self.screen_main.set_ping_display_mode(int(val))
         elif key == "show_traffic_speed":
@@ -821,8 +828,6 @@ class RoundedWindow(QWidget):
     def on_status_changed(self, msg, err):
         if err:
             self._cancel_pause()
-        if not self.connection_manager.is_connected and not self.connection_manager.is_connecting:
-            self._ping_all_generation += 1
         is_conn = self.connection_manager.is_connected
         is_connecting = self.connection_manager.is_connecting or self.connection_manager.is_reconnecting or "Reconnecting" in msg
         curr_srv = self.connection_manager.current_server
@@ -856,6 +861,15 @@ class RoundedWindow(QWidget):
         else:
             self.screen_main.set_status(tr("status.disconnected"), False)
         self._sync_pause_tray()
+
+    @Slot()
+    def _reset_active_path_check(self):
+        self._on_active_path_check(None)
+
+    @Slot(object)
+    def _on_active_path_check(self, reachable):
+        if self.connection_manager.is_connected:
+            self.screen_main.set_active_path_check(reachable)
 
     def on_connection_state_changed(self, conn):
         if conn:
@@ -1993,6 +2007,7 @@ class RoundedWindow(QWidget):
         QApplication.quit()
 
     def closeEvent(self, event):
+        self.server_panel.cancel_ping_batches()
         self._persist_window_geometry()
         if self.settings.get("minimize_to_tray", True) and self.tray_manager.tray_available:
             event.ignore()

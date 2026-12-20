@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPixmap
 
+from utils.ping import PING_UNSUPPORTED_SENTINEL
 from utils.icons import set_button_icon as _set_btn_icon
 from utils.window_utils import configure_window, compositing_available, find_overlay_target
 from utils.i18n import tr
@@ -25,6 +26,7 @@ class ServerItem(QFrame):
         self.theme = theme
         self._ping_display_mode = int(ping_display_mode)
         self._last_ping_ms = None
+        self._last_ping_detail = None
         self._delete_handler = None
         self.multihop_actions = ()
         self._ping_anim: Optional[QTimer] = None
@@ -173,6 +175,7 @@ class ServerItem(QFrame):
         # per-server results); never show a stale value on a rebound row.
         self.stop_ping_animation()
         self._last_ping_ms = None
+        self._last_ping_detail = None
         self.ping_label.setText("")
         self.ping_label.hide()
         self.ping_bars.hide()
@@ -243,7 +246,7 @@ class ServerItem(QFrame):
         self.protocol_badge.apply_theme(theme)
         self._style_actions()
         if self._last_ping_ms is not None:
-            self.set_ping(self._last_ping_ms)
+            self.set_ping(self._last_ping_ms, self._last_ping_detail)
         self.radio.update()
 
     def contextMenuEvent(self, event):
@@ -290,26 +293,52 @@ class ServerItem(QFrame):
     def show_qr_code(self):
         show_server_qr_dialog(self.server, self.theme, self)
 
-    def set_ping(self, ms):
+    def set_ping(self, ms, detail=None):
         self.stop_ping_animation()
         self._last_ping_ms = ms
+        self._last_ping_detail = detail
+        self.ping_label.setToolTip("")
+        self.ping_bars.setToolTip("")
         ok_color = getattr(self.theme, "primary", "#D0BCFF")
         warn_color = getattr(self.theme, "warning", "#FFC107")
         err_color = getattr(self.theme, "error", "#F44336")
 
+        if detail is not None and detail.reason:
+            self.ping_label.setToolTip(tr(detail.reason))
+            self.ping_bars.setToolTip(self.ping_label.toolTip())
         if ms is not None and ms >= 0:
-            if ms < 150:
+            partial = detail is not None and 0 < detail.successful < detail.attempts
+            if partial:
+                color = warn_color
+            elif ms < 150:
                 color = ok_color
             elif ms < 300:
                 color = warn_color
             else:
                 color = err_color
-            self.ping_label.setText(f"{ms:.0f}ms")
+            self.ping_label.setText(f"{'~' if partial else ''}{ms:.0f}ms")
+            if detail is not None and detail.method == "profile_tls":
+                self.ping_label.setToolTip(tr("ping.profile_detail"))
+                self.ping_bars.setToolTip(self.ping_label.toolTip())
+            elif detail is not None and detail.attempts:
+                tooltip = tr("ping.tcp_detail").format(successful=detail.successful, attempts=detail.attempts)
+                self.ping_label.setToolTip(tooltip)
+                self.ping_bars.setToolTip(tooltip)
             self.ping_label.setStyleSheet(
                 f"color: {color}; font-size: 11px; font-weight: bold; "
                 f"border: none; background: transparent; outline: none;"
             )
             self.ping_bars.set_latency(ms)
+            self._apply_ping_visibility()
+        elif ms == PING_UNSUPPORTED_SENTINEL:
+            self.ping_label.setText("—")
+            if not self.ping_label.toolTip():
+                self.ping_label.setToolTip(tr("ping.transport_unavailable"))
+            self.ping_bars.setToolTip(self.ping_label.toolTip())
+            self.ping_label.setStyleSheet(
+                "font-size: 11px; font-weight: bold; border: none; background: transparent;"
+            )
+            self.ping_bars.set_level(0)
             self._apply_ping_visibility()
         elif ms is not None and ms < 0:
             self.ping_label.setText(tr("item.unreachable"))

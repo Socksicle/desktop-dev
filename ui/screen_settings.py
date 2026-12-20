@@ -1696,10 +1696,10 @@ class SettingsScreen(QWidget):
 
         self.edit_ping_url = QLineEdit()
         self.edit_ping_url.setFixedHeight(42)
-        self.edit_ping_url.setPlaceholderText("https://connectivitycheck.gstatic.com/generate_204")
+        self.edit_ping_url.setPlaceholderText("https://test.example/check")
         self._apply_placeholder_color(self.edit_ping_url)
-        self.edit_ping_url.setText(self.settings.get("ping_url", "https://connectivitycheck.gstatic.com/generate_204"))
-        self.edit_ping_url.textChanged.connect(lambda u: self._emit_setting("ping_url", u.strip()))
+        self.edit_ping_url.setText(self.settings.get("ping_url") or "")
+        self.edit_ping_url.editingFinished.connect(self._commit_ping_url)
         ping_layout.addWidget(self.edit_ping_url)
         ping_layout.addStretch(1)
 
@@ -2388,6 +2388,11 @@ class SettingsScreen(QWidget):
         val = self.ua_combo.itemData(idx)
         if val:
             self._emit_setting("user_agent_key", val)
+
+    def _commit_ping_url(self):
+        value = self.edit_ping_url.text().strip()
+        if value != (self.settings.get("ping_url") or ""):
+            self._emit_setting("ping_url", value)
 
     def _show_thp_help(self):
         from ui.message_box import MessageBox
