@@ -162,12 +162,11 @@ class ServerListPanel(QWidget):
 
     @contextmanager
     def animate_group_change(self, key: str, *, expanding: bool):
-        # The committed layout stays live throughout: only the old viewport
-        # pixels below the clicked header animate, even for thousands of rows.
-        if self._group_reveal:
-            self._group_reveal.reset()
-        snapshot = None
         card = next((card for card in self._group_cards if card.key == key), None)
+        start = float(not expanding)
+        if self._group_reveal:
+            start = self._group_reveal.interrupt(card, start)
+        snapshot = None
         if self.isVisible() and not self._query.strip() and card and motion_enabled(self):
             scroll = self.parentWidget()
             while scroll is not None and not isinstance(scroll, QScrollArea):
@@ -178,8 +177,11 @@ class ServerListPanel(QWidget):
                 if 0 < top < viewport.height():
                     rect = QRect(0, top, viewport.width(), viewport.height() - top)
                     scroll_value = scroll.verticalScrollBar().value()
+                    old_height = self.layout().sizeHint().height()
                     snapshot = viewport.grab(rect)
-                    if self._group_reveal is None:
+                    if self._group_reveal is None or self._group_reveal.parentWidget() is not viewport:
+                        if self._group_reveal:
+                            self._group_reveal.deleteLater()
                         self._group_reveal = GroupReveal(viewport)
                         scroll.verticalScrollBar().valueChanged.connect(self._group_reveal.reset)
         try:
@@ -192,7 +194,8 @@ class ServerListPanel(QWidget):
                 y = card.mapTo(viewport, QPoint(0, card.height())).y()
                 if 0 < y < viewport.height() and scroll.verticalScrollBar().value() == scroll_value:
                     rect.setTop(y)
-                    self._group_reveal.play(rect, snapshot, expanding)
+                    distance = abs(self.layout().sizeHint().height() - old_height)
+                    self._group_reveal.play(rect, snapshot, card, start, expanding, distance)
 
     def _row_locations(self, viewport, rank):
         rows = {}
@@ -381,6 +384,8 @@ class ServerListPanel(QWidget):
         holds the old list and the new list at once (no ~2x memory peak) and
         avoids re-rendering icons/styles for unchanged rows.
         """
+        if self._group_reveal:
+            self._group_reveal.reset()
         if self._ping_reorder and not self._live_reorder:
             self._ping_reorder.cancel()
         self._last_servers = list(servers)

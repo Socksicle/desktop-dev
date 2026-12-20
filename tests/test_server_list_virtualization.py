@@ -278,3 +278,38 @@ def test_server_row_reuses_text_without_country_tiles(qapp):
     assert panel.get_selected_index() == 0
     panel.set_query("country:FI")
     assert [item.server for item in panel._server_items] == [second]
+
+
+def test_group_reveal_reverses_with_chevron(qapp, monkeypatch):
+    monkeypatch.setattr("ui.server_list_panel.motion_enabled", lambda _: True)
+    scroll = QScrollArea()
+    scroll.setWidgetResizable(True)
+    scroll.resize(420, 520)
+    panel = ServerListPanel(M3Theme())
+    scroll.setWidget(panel)
+    servers = [Server(name=str(i), host=f"s{i}.example", port=443) for i in range(3)]
+    groups = [{"key": "a", "servers": servers[:2]}, {"key": "b", "servers": servers[2:]}]
+    panel.refresh(servers, groups=groups)
+    scroll.show()
+    qapp.processEvents()
+    first, second = panel._group_cards
+    expanded_y = second.y()
+    with panel.animate_group_change("a", expanding=False):
+        groups[0]["collapsed"] = True
+        panel.refresh(servers, groups=groups)
+    reveal = panel._group_reveal
+    reveal._motion.setCurrentTime(50)
+    angle = first.chevron._angle
+    assert -90 < angle < 0
+    assert reveal._distance == expanded_y - second.y()
+    frame = scroll.viewport().grab(reveal.geometry()).toImage()
+    with panel.animate_group_change("a", expanding=True):
+        groups[0]["collapsed"] = False
+        panel.refresh(servers, groups=groups)
+    assert first.chevron._angle == angle
+    assert scroll.viewport().grab(reveal.geometry()).toImage() == frame
+    reveal._motion.setCurrentTime(reveal._motion.duration())
+    assert first.chevron._angle == 0
+    assert second.y() == expanded_y
+    assert reveal.isHidden()
+    scroll.close()
