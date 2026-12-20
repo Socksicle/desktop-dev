@@ -68,7 +68,10 @@ class RoutingScreenView(QWidget):
 
         self.lbl_desc = QLabel(tr("routing.desc"), self)
         self.lbl_desc.setWordWrap(True)
-        self.lbl_desc.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        # Wrap to the space left by the add button instead of widening the panel.
+        desc_policy = QSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        desc_policy.setHeightForWidth(True)
+        self.lbl_desc.setSizePolicy(desc_policy)
         header_row.addWidget(self.lbl_desc, stretch=1)
 
         self.btn_add = QPushButton(f"+ {tr('routing.add_rule')}", self)

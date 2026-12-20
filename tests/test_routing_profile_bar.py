@@ -297,10 +297,13 @@ def test_routing_section_reverses_without_compressing_rows(qapp, monkeypatch):
     view.close()
 
 
-def test_routing_collapsed_header_and_filter_width(qapp, monkeypatch):
+@pytest.mark.parametrize("wide_font", [False, True])
+def test_routing_collapsed_header_and_filter_width(qapp, monkeypatch, wide_font):
     monkeypatch.setattr("ui.routing_section.motion_enabled", lambda widget: True)
     rule = RoutingRule("d", RULE_TYPE_DOMAIN, "site.invalid", action=ACTION_PROXY)
     view = RoutingScreenView({"routing_profiles": {"Main": [rule.to_dict()]}})
+    if wide_font:
+        view.lbl_desc.setStyleSheet("font-size: 34px")
     view.resize(420, 500)
     view.show()
     section = view._sections["Main"]
