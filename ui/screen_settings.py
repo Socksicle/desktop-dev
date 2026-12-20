@@ -11,7 +11,7 @@ from PySide6.QtCore import (
     Qt, QObject, Signal, Slot, QPointF, QSize, Property, QPropertyAnimation, QTimer, QUrl,
     QRunnable, QStandardPaths, QThreadPool,
 )
-from PySide6.QtGui import QPainter, QColor, QBrush, QPen, QPalette, QPainterPath, QDesktopServices
+from PySide6.QtGui import QPainter, QColor, QBrush, QPen, QPalette, QPainterPath, QIcon, QPixmap, QDesktopServices
 
 from .awg_setup_dialog import AwgLinuxSetupDialog
 from .expressive_stack import EXPERIMENTAL_UI_AVAILABLE
@@ -1915,6 +1915,8 @@ class SettingsScreen(QWidget):
     def _start_awg_download(self, package: AwgPackage):
         suggested = Path(QStandardPaths.writableLocation(QStandardPaths.DownloadLocation)) / package.filename
         suffix = ".tar.xz" if package.filename.endswith(".tar.xz") else suggested.suffix
+        self.btn_kill_switch_recovery.setMinimumHeight(36)
+        self.btn_kill_switch_recovery.setCursor(Qt.PointingHandCursor)
         filename, _ = QFileDialog.getSaveFileName(
             self, tr("awg.download_button"), str(suggested), f"{package.filename} (*{suffix})",
         )
@@ -2837,6 +2839,24 @@ class SettingsScreen(QWidget):
 
         if getattr(theme, "preset_key", "") == "dynamic" and hasattr(theme, "get_swatch_quadrant_colors"):
             cols = theme.get_swatch_quadrant_colors()
+        if self.btn_kill_switch_recovery is not None:
+            recovery = self.btn_kill_switch_recovery
+            recovery.setStyleSheet(
+                theme.get_button_style("tonal")
+                + "QPushButton { border: 2px solid transparent; }"
+                + f"QPushButton:focus:enabled {{ border-color: {accent_hex}; }}"
+            )
+            if (refresh := icons.pixmap("refresh", theme.on_secondary_container, 14)) is not None:
+                icon_size = QSize(18, 16)
+                dpr = refresh.devicePixelRatio()
+                icon = QPixmap(icon_size * dpr)
+                icon.setDevicePixelRatio(dpr)
+                icon.fill(Qt.transparent)
+                # Balance the visible ink and keep a gutter before the label.
+                with QPainter(icon) as painter:
+                    painter.drawPixmap(QPointF(0, 1.5), refresh)
+                recovery.setIcon(QIcon(icon))
+                recovery.setIconSize(icon_size)
             if cols and len(cols) >= 4:
                 _CACHED_DYNAMIC_SWATCH_COLORS[getattr(theme, "spec", "2021")] = list(cols)
 

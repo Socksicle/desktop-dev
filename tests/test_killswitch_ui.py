@@ -1,5 +1,7 @@
 from unittest.mock import Mock
 
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QLabel
 
 from ui.main_window import MessageBox
@@ -27,6 +29,28 @@ def test_kill_switch_does_not_inherit_removed_setting(qapp):
 
     screen.set_tun_mode(True)
     assert screen.sw_kill_switch.isEnabled()
+
+
+def test_recovery_button_keyboard_activation_still_requires_confirmation(main_win, monkeypatch):
+    screen = main_win.screen_settings
+    screen.open_section("experiments", tr("set.hub_experiments"), animated=False)
+    button = screen.btn_kill_switch_recovery
+    question = Mock(side_effect=[MessageBox.No, MessageBox.Yes])
+    release = Mock()
+    monkeypatch.setattr(MessageBox, "question", question)
+    monkeypatch.setattr(main_win.connection_manager, "disable_kill_switch_async", release)
+
+    QTest.keyClick(button, Qt.Key.Key_Space)
+    assert question.call_args.args[2] == tr("killswitch.recovery_confirm")
+    assert question.call_args.args[-1] == MessageBox.No
+    release.assert_not_called()
+    assert button.isEnabled()
+
+    QTest.keyClick(button, Qt.Key.Key_Space)
+    release.assert_called_once_with()
+    assert not button.isEnabled()
+    main_win.connection_manager.killSwitchDisabled.emit(False)
+    assert button.isEnabled()
 
 
 def test_kill_switch_does_not_enable_during_queued_connect(main_win, monkeypatch):
