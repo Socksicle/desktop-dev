@@ -271,12 +271,10 @@ jobs:
             Remove-Item -Recurse -Force "dist/stage"
           }
 
-          # 1. Coreless variant (no cores bundled)
-          New-Item -ItemType Directory -Force -Path dist/variants/coreless
-          Copy-Item -Path "dist/Socksicle.dist/*" -Destination "dist/variants/coreless" -Recurse -Force
-          Package-PortableZip "dist/variants/coreless" "Socksicle-$env:VERSION-Windows-Portable-Coreless-x64.zip"
+          # App Only variant (no cores bundled)
+          Package-PortableZip "dist/Socksicle.dist" "Socksicle-$env:VERSION-Windows-Portable-App-Only-x64.zip"
 
-          # 2. Standard variant (sing-box + wintun + xray)
+          # Standard variant (sing-box + wintun + xray)
           New-Item -ItemType Directory -Force -Path dist/variants/standard/bin/singbox
           New-Item -ItemType Directory -Force -Path dist/variants/standard/bin/xray
           Copy-Item -Path "dist/Socksicle.dist/*" -Destination "dist/variants/standard" -Recurse -Force
@@ -284,13 +282,7 @@ jobs:
           Copy-Item -Path "temp_cores/xray/*" -Destination "dist/variants/standard/bin/xray" -Recurse -Force
           Package-PortableZip "dist/variants/standard" "Socksicle-$env:VERSION-Windows-Portable-x64.zip"
 
-          # 3. Without-Xray variant (sing-box + wintun)
-          New-Item -ItemType Directory -Force -Path dist/variants/without-xray/bin/singbox
-          Copy-Item -Path "dist/Socksicle.dist/*" -Destination "dist/variants/without-xray" -Recurse -Force
-          Copy-Item -Path "temp_cores/singbox/*" -Destination "dist/variants/without-xray/bin/singbox" -Recurse -Force
-          Package-PortableZip "dist/variants/without-xray" "Socksicle-$env:VERSION-Windows-Portable-Without-Xray-x64.zip"
-
-          # 4. Delta update bundle (modular .pyd packages + resources + SHA-256 manifest)
+          # Delta update bundle (modular .pyd packages + resources + SHA-256 manifest)
           $deltaDir = "dist/variants/delta"
           New-Item -ItemType Directory -Force -Path $deltaDir | Out-Null
           Copy-Item -Path "dist/modules/*.pyd" -Destination $deltaDir -Force
@@ -308,7 +300,7 @@ jobs:
         run: |
           choco install innosetup -y --no-progress
 
-      - name: Build Installers (Inno Setup)
+      - name: Build Installer (Inno Setup)
         shell: pwsh
         run: |
           # Standard installer (sing-box + xray)
@@ -316,13 +308,6 @@ jobs:
             /DMyAppVersion="$env:VERSION" `
             /DMySourceDir="..\..\dist\variants\standard" `
             /DOutputBaseFilename="Socksicle-Setup-$env:VERSION-x64" `
-            packaging/windows/installer.iss
-
-          # Without-Xray installer (sing-box only)
-          & "C:\Program Files (x86)\Inno Setup 6\iscc.exe" `
-            /DMyAppVersion="$env:VERSION" `
-            /DMySourceDir="..\..\dist\variants\without-xray" `
-            /DOutputBaseFilename="Socksicle-Setup-$env:VERSION-Without-Xray-x64" `
             packaging/windows/installer.iss
 
       - name: Upload Artifacts to GitHub Action Run
@@ -553,14 +538,11 @@ jobs:
             ARCH=x86_64 ./squashfs-root/AppRun AppDir "$appimage_file"
           }
 
-          # 1. Standard (sing-box + xray)
+          # Standard (sing-box + xray)
           build_variant "standard" "Socksicle-${VERSION}-x86_64.AppImage" "Socksicle-${VERSION}-Linux-x86_64.tar.xz" 1 1
 
-          # 2. Without-Xray (sing-box only)
-          build_variant "without-xray" "Socksicle-${VERSION}-Without-Xray-x86_64.AppImage" "Socksicle-${VERSION}-Linux-Without-Xray-x86_64.tar.xz" 1 0
-
-          # 3. Coreless (no cores)
-          build_variant "coreless" "Socksicle-${VERSION}-Coreless-x86_64.AppImage" "Socksicle-${VERSION}-Linux-Coreless-x86_64.tar.xz" 0 0
+          # App Only (no cores)
+          build_variant "app-only" "Socksicle-${VERSION}-App-Only-x86_64.AppImage" "Socksicle-${VERSION}-Linux-App-Only-x86_64.tar.xz" 0 0
 
           rm -rf squashfs-root AppDir temp_cores socksicle-256.png
 

@@ -60,7 +60,8 @@ Usage: install.sh [options]
 
 Options:
   --version=TAG       Install a release tag (for example v0.1.2)
-  --variant=NAME      Package edition: standard, without-xray, or source
+  --variant=NAME      Package edition: standard or source
+                      without-xray is available only for older releases that published it
   --source            Install from source (distro-native Python/Qt, most stable on Linux)
   --bindir=PATH       Install directory (default: ~/.local/bin)
   --update            Update an existing installation to the latest release
@@ -104,8 +105,8 @@ parse_args() {
   case "$WANTED_VARIANT" in
     default|xray|with-xray) WANTED_VARIANT="standard" ;;
     without-xray|noxray) WANTED_VARIANT="without-xray" ;;
-    ""|standard|without-xray|source) ;;
-    *) die "Unknown variant '${WANTED_VARIANT}' (expected standard, without-xray, or source)" ;;
+    ""|standard|source) ;;
+    *) die "Unknown variant '${WANTED_VARIANT}' (expected standard or source)" ;;
   esac
 }
 
@@ -238,9 +239,13 @@ download() {
   [[ -s "$dest" ]] || die "Downloaded file is empty: ${label}"
 }
 
+checksum_for() {
+  awk -v name="$2" '$2 == name { print $1; exit }' "$1"
+}
+
 verify_checksum() {
   local file="$1" sums="$2" name="$3" expected actual
-  expected="$(awk -v name="$name" '$2 == name { print $1; exit }' "$sums")"
+  expected="$(checksum_for "$sums" "$name")"
   [[ "$expected" =~ ^[[:xdigit:]]{64}$ ]] \
     || die "No valid SHA-256 entry for ${name}"
   actual="$(sha256sum -- "$file" | awk '{ print $1 }')"
@@ -262,9 +267,16 @@ install_app() {
   icon="${TMP_DIR}/squashfs-root/socksicle.svg"
   target="${BIN_DIR}/socksicle"
 
-  info "Socksicle ${tag} (${variant})"
-  download "${base_url}/${asset}" "$file" "$asset"
+  if [[ "$variant" == "standard" ]]; then
+    info "Socksicle ${tag}"
+  else
+    info "Socksicle ${tag} (Without Xray)"
+  fi
   download "${base_url}/SHA256SUMS" "$sums" "SHA256SUMS"
+  if [[ "$variant" == "without-xray" && -z "$(checksum_for "$sums" "$asset")" ]]; then
+    die "No verifiable Without Xray build for ${tag}. To switch editions, rerun with --variant=standard (includes Xray)."
+  fi
+  download "${base_url}/${asset}" "$file" "$asset"
   verify_checksum "$file" "$sums" "$asset"
 
   info "Reading application icon"
@@ -471,11 +483,10 @@ choose_variant() {
   WANTED_VARIANT="standard"
   (( INTERACTIVE )) || return 0
 
-  printf '\nInstallation method:\n  [1] Standard AppImage (Prebuilt with sing-box & Xray)\n  [2] Without Xray AppImage (sing-box only)\n  [3] From source (Python venv, most stable on Linux)\n' >&2
+  printf '\nInstallation method:\n  [1] Socksicle AppImage (prebuilt with sing-box & Xray)\n  [2] From source (Python venv, most stable on Linux)\n' >&2
   answer="$(read_choice "Select [1]: ")" || return 0
   case "$answer" in
-    2) WANTED_VARIANT="without-xray" ;;
-    3) WANTED_VARIANT="source" ;;
+    2) WANTED_VARIANT="source" ;;
     ""|1) ;;
     *) die "Invalid choice: ${answer}" ;;
   esac
