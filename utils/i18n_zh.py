@@ -550,6 +550,7 @@ STRINGS = {
     "routing.dlg_action_label": "此规则的操作：",
     "routing.dlg_save": "保存",
     "routing.dlg_cancel": "取消",
+    "routing.no_matches": "没有符合此筛选条件的规则",
     "routing.empty_title": "暂无路由规则",
     "routing.empty_sub": "添加应用程序、网站或 IP 地址以直连或拦截流量",
     "routing.active_rules": {

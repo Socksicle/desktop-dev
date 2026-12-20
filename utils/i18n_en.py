@@ -550,6 +550,7 @@ STRINGS = {
     "routing.dlg_action_label": "Action for this rule:",
     "routing.dlg_save": "Save",
     "routing.dlg_cancel": "Cancel",
+    "routing.no_matches": "No rules match this filter",
     "routing.empty_title": "No routing rules",
     "routing.empty_sub": "Add apps, websites, or IP addresses to bypass proxy or block traffic",
     "routing.active_rules": {

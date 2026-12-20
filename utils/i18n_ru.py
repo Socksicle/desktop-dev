@@ -552,6 +552,7 @@ STRINGS = {
     "routing.dlg_action_label": "Действие для этого правила:",
     "routing.dlg_save": "Сохранить",
     "routing.dlg_cancel": "Отмена",
+    "routing.no_matches": "Нет правил для этого фильтра",
     "routing.empty_title": "Нет правил маршрутизации",
     "routing.empty_sub": "Добавьте приложения, сайты или IP-адреса для обхода прокси или блокировки",
     "routing.active_rules": {

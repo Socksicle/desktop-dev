@@ -230,3 +230,90 @@ def test_routing_import_dialog_text_and_file(qapp, tmp_path, monkeypatch):
     assert "File Profile" in settings["routing_profiles"]
 
 
+
+
+def test_routing_filter_measures_visible_rows(qapp, monkeypatch):
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+    from ui.slide_container import SlideDeck
+
+    monkeypatch.setattr("utils.icon_resolver.get_installed_applications", lambda: [])
+    app = RoutingRule("a", RULE_TYPE_APP, "test.exe", action=ACTION_PROXY)
+    domain = RoutingRule("d", RULE_TYPE_DOMAIN, "test.invalid", action=ACTION_PROXY)
+    deck = SlideDeck()
+    deck.resize(420, 600)
+    card = QWidget(deck)
+    view = RoutingScreenView({"routing_profiles": {"Main": [app.to_dict()], "Web": [domain.to_dict()]}})
+    QVBoxLayout(card).addWidget(view)
+    view.contentResized.connect(lambda: deck.update_active_card_height(animated=False))
+    deck.show()
+    deck.show_card(card)
+    card.show()
+    qapp.processEvents()
+    view._on_filter_tab_changed(1)
+    qapp.processEvents()
+    header, row = view._section_widgets
+    assert row.mapTo(view, row.rect().topLeft()).y() >= header.mapTo(view, header.rect().bottomLeft()).y() + 8
+    assert row.mapTo(card, row.rect().bottomLeft()).y() < card.height()
+    view._on_filter_tab_changed(3)
+    assert view.empty_widget.isVisible()
+    deck.close()
+
+
+def test_routing_section_reverses_without_compressing_rows(qapp, monkeypatch):
+    monkeypatch.setattr("ui.routing_section.motion_enabled", lambda widget: True)
+    rules = [RoutingRule(str(i), RULE_TYPE_DOMAIN, f"d{i}.invalid", action=ACTION_PROXY)
+             for i in range(3)]
+    view = RoutingScreenView({"routing_profiles": {"Main": [r.to_dict() for r in rules]}})
+    view.show()
+    section = view._sections["Main"]
+    full = section.height()
+    animation = section.animation
+    view._on_section_collapse_toggled("Main")
+    animation.setCurrentTime(60)
+    mid = section.height()
+    assert section.header.height() < mid < full
+    view._on_section_collapse_toggled("Main")
+    assert section.height() == mid
+    animation.setCurrentTime(animation.duration())
+    assert section.height() == full
+    assert section.rows[1].y() == section.rows[0].geometry().bottom() + 9
+    view._on_section_collapse_toggled("Main")
+    animation.setCurrentTime(animation.duration())
+    assert section.height() == section.header.height()
+    assert all(row.isHidden() for row in section.rows)
+    view._on_section_collapse_toggled("Main")
+    animation.setCurrentTime(animation.duration())
+    assert section.height() == full
+    view._on_section_collapse_toggled("Main")
+    animation.setCurrentTime(60)
+    view.filter_bar.set_current_index(2, animated=False)
+    assert animation.state() == animation.State.Stopped
+    section = view._sections["Main"]
+    assert section.height() == section.header.height()
+    monkeypatch.setattr("ui.routing_section.motion_enabled", lambda widget: False)
+    view._on_section_collapse_toggled("Main")
+    assert section.height() == full
+    assert all(row.isVisible() for row in section.rows)
+    view.close()
+
+
+def test_routing_collapsed_header_and_filter_width(qapp, monkeypatch):
+    monkeypatch.setattr("ui.routing_section.motion_enabled", lambda widget: True)
+    rule = RoutingRule("d", RULE_TYPE_DOMAIN, "site.invalid", action=ACTION_PROXY)
+    view = RoutingScreenView({"routing_profiles": {"Main": [rule.to_dict()]}})
+    view.resize(420, 500)
+    view.show()
+    section = view._sections["Main"]
+    view._on_section_collapse_toggled("Main")
+    animation = section.animation
+    # The last two frames can round to the same height before Qt hides the rows.
+    for time in (animation.duration() - 1, animation.duration()):
+        animation.setCurrentTime(time)
+        qapp.processEvents()
+        assert section.header.mapTo(section, section.header.rect().topLeft()).y() == 0
+        assert section.header.height() == section.height()
+    for width in (380, 460):
+        view.resize(width, 500)
+        qapp.processEvents()
+        assert view.filter_bar.width() == section.header.width() == width
+    view.close()
