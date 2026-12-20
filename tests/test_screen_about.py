@@ -69,7 +69,7 @@ def test_screen_about_full_flow(qapp):
     assert screen.version_label.text() == f"v{get_real_app_version()}"
     assert screen.val_device_name.text() == get_real_device_name()
     assert "sing-box" in screen.val_core_engine.text()
-    assert "twscore" in screen.val_twscore.text()
+    assert not hasattr(screen, "val_twscore")
     assert screen.edit_hwid.isReadOnly() and screen.edit_hwid.text() == "ABCDEF1234567890"
     assert screen.card_links is not None and screen.card_legal is not None
     assert len(screen._contrib_avatars) == len(CONTRIBUTORS)

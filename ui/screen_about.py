@@ -26,7 +26,6 @@ from utils.platform_utils import (
     get_app_dir, get_real_app_version, get_real_device_name, get_socksicle_user_agent,
 )
 from utils.subscription_store import get_installation_id
-from utils.twinsock import VERSION as TWSCORE_VERSION
 from utils.updater import (
     GITHUB_RELEASES_URL as _GITHUB_RELEASES_URL,
     ReleaseInfo,
@@ -830,9 +829,8 @@ class ScreenAbout(QWidget):
 
         self.val_device_name = self._add_info_row(ci_layout, tr("about.device"), "", "device")
 
-        self.val_core_engine = self._add_info_row(ci_layout, tr("about.engine"), "", "core")
+        self.val_core_engine = self._add_info_row(ci_layout, tr("about.engine"), "", "twscore")
 
-        self.val_twscore = self._add_info_row(ci_layout, tr("about.twscore"), TWSCORE_VERSION, "twscore")
         self.val_os_ver = self._add_info_row(ci_layout, tr("about.os"), "", "os")
 
         layout.addWidget(self.card_info)
@@ -1062,7 +1060,6 @@ class ScreenAbout(QWidget):
             self.version_btn.updateGeometry()
         self.val_device_name.setText(get_real_device_name())
         self.val_core_engine.setText(get_real_core_engine(self.settings.get("engine") if self.settings else None))
-        self.val_twscore.setText(TWSCORE_VERSION)
         self.val_os_ver.setText(get_real_os_version())
         for av in self._contrib_avatars:
             av.reload()
