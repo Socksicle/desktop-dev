@@ -61,6 +61,7 @@ def test_awg_never_sends_config_to_foreign_uapi_peer(monkeypatch):
     transport.__enter__ = Mock(return_value=listener)
     transport.__exit__ = Mock(return_value=False)
     monkeypatch.setattr(linux.socket, "socket", Mock(return_value=transport))
+    monkeypatch.setattr(linux.socket, "AF_UNIX", 1, raising=False)
     monkeypatch.setattr(linux.socket, "SO_PEERCRED", 17, raising=False)
     listener.getsockopt.return_value = struct.pack("3i", 19, 1000, 1000)
 
@@ -76,6 +77,7 @@ def test_awg_claims_only_the_authenticated_pinned_socket(monkeypatch, peer_pid):
     transport.__enter__ = Mock(return_value=listener)
     transport.__exit__ = Mock(return_value=False)
     monkeypatch.setattr(linux.socket, "socket", Mock(return_value=transport))
+    monkeypatch.setattr(linux.socket, "AF_UNIX", 1, raising=False)
     monkeypatch.setattr(linux.socket, "SO_PEERCRED", 17, raising=False)
     listener.getsockopt.return_value = struct.pack("3i", peer_pid, 0, 0)
     listener.recv.return_value = b"errno=0\n\n"
@@ -160,6 +162,7 @@ def test_awg_reads_live_uapi_counters_without_using_proxy_probe(monkeypatch):
     transport.__enter__ = Mock(return_value=listener)
     transport.__exit__ = Mock(return_value=False)
     monkeypatch.setattr(linux.socket, "socket", Mock(return_value=transport))
+    monkeypatch.setattr(linux.socket, "AF_UNIX", 1, raising=False)
     monkeypatch.setattr(linux.socket, "SO_PEERCRED", 17, raising=False)
     listener.getsockopt.return_value = struct.pack("3i", 18, 0, 0)
     listener.recv.side_effect = [
