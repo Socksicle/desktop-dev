@@ -146,6 +146,7 @@ class Contributor:
     nick: str
     role: str
     profile_url: str
+    telegram_url: str | None
     avatar_url: str
     avatar_cache: str
 
@@ -155,6 +156,7 @@ CONTRIBUTORS = [
         nick="iwtsd",
         role="about.role_lead",
         profile_url="https://github.com/iwtsyddd",
+        telegram_url="https://t.me/iwtsyddd",
         avatar_url="https://avatars.githubusercontent.com/u/212236894?v=4",
         avatar_cache="avatar_contrib_iwtsd.png",
     ),
@@ -162,6 +164,7 @@ CONTRIBUTORS = [
         nick="Peka_r",
         role="about.role_pekar",
         profile_url="https://github.com/itrashxd-dotcom",
+        telegram_url=None,
         avatar_url="https://avatars.githubusercontent.com/u/242606899?v=4",
         avatar_cache="avatar_contrib_pekar.png",
     ),
@@ -775,6 +778,7 @@ class ScreenAbout(QWidget):
         self._info_icons: list[tuple[QLabel, str]] = []
         self._contrib_avatars = []
         self._contrib_git_buttons = []
+        self._contrib_telegram_buttons = []
 
         self.updateCheckFinished.connect(self._on_update_check_finished)
         self.updateReleaseCheckFinished.connect(self._on_release_check_finished)
@@ -792,6 +796,7 @@ class ScreenAbout(QWidget):
         self._info_icons = []
         self._contrib_avatars = []
         self._contrib_git_buttons = []
+        self._contrib_telegram_buttons = []
         self._setup_ui()
         self.refresh_data()
         self.apply_theme(self.theme)
@@ -1062,6 +1067,18 @@ class ScreenAbout(QWidget):
             btn_git.clicked.connect(lambda _, url=contrib.profile_url: webbrowser.open(url))
             self._contrib_git_buttons.append(btn_git)
             row_layout.addWidget(btn_git)
+
+            if contrib.telegram_url:
+                btn_telegram = QPushButton()
+                btn_telegram.setObjectName("btnContribGit")
+                btn_telegram.setFixedSize(40, 40)
+                btn_telegram.setCursor(Qt.PointingHandCursor)
+                btn_telegram.setToolTip(f"Telegram: {contrib.nick}")
+                btn_telegram.clicked.connect(
+                    lambda _, url=contrib.telegram_url: webbrowser.open(url)
+                )
+                self._contrib_telegram_buttons.append(btn_telegram)
+                row_layout.addWidget(btn_telegram)
 
             cc_layout.addLayout(row_layout)
 
@@ -1438,5 +1455,10 @@ class ScreenAbout(QWidget):
 
         for btn in self._contrib_git_buttons:
             if (ic := _theme_icon("github", accent_hex, 22)) is not None:
+                btn.setIcon(ic)
+                btn.setIconSize(QSize(22, 22))
+
+        for btn in self._contrib_telegram_buttons:
+            if (ic := _theme_icon("telegram", accent_hex, 22)) is not None:
                 btn.setIcon(ic)
                 btn.setIconSize(QSize(22, 22))
