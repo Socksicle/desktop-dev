@@ -30,44 +30,19 @@ from PySide6.QtGui import QIcon
 
 from ui.main_window import RoundedWindow
 from utils.platform_utils import elevate_restart, get_app_dir, is_admin, is_linux, is_windows
+from utils.theme import M3Theme
 
 
-def _apply_platform_style(app):
+def _apply_platform_style(app, theme):
     """Pin Fusion + M3 dark palette on non-Windows; style QToolTip globally."""
     try:
-        from utils.theme import M3Theme
-
-        theme = M3Theme()
         app.setStyleSheet(theme.get_tooltip_style())
 
         if sys.platform == "win32":
             return
 
-        from PySide6.QtGui import QColor, QPalette
-
-        palette = QPalette()
-        roles = {
-            QPalette.ColorRole.Window: theme.surface,
-            QPalette.ColorRole.WindowText: theme.on_surface,
-            QPalette.ColorRole.Base: theme.surface_container_highest,
-            QPalette.ColorRole.AlternateBase: theme.surface_container,
-            QPalette.ColorRole.ToolTipBase: theme.surface_container_highest,
-            QPalette.ColorRole.ToolTipText: theme.on_surface,
-            QPalette.ColorRole.Text: theme.on_surface,
-            QPalette.ColorRole.Button: theme.surface_container_high,
-            QPalette.ColorRole.ButtonText: theme.on_surface,
-            QPalette.ColorRole.BrightText: theme.error,
-            QPalette.ColorRole.Highlight: theme.primary,
-            QPalette.ColorRole.HighlightedText: theme.on_primary,
-            QPalette.ColorRole.Link: theme.primary,
-            QPalette.ColorRole.PlaceholderText: theme.on_surface_variant,
-        }
-        for group in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive,
-                      QPalette.ColorGroup.Disabled):
-            for role, color in roles.items():
-                palette.setColor(group, role, QColor(color))
         app.setStyle("Fusion")
-        app.setPalette(palette)
+        theme.apply_app_palette(app)
     except (AttributeError, TypeError, RuntimeError, ValueError) as e:
         logging.getLogger(__name__).debug("Platform style fallback skipped: %s", e)
 
@@ -108,7 +83,6 @@ def run_base_test(expected_version: str = "") -> int:
     from ui.screen_main import ScreenMain
     from utils.ota_manifest import exact_version
     from utils.platform_utils import get_real_app_version
-    from utils.theme import M3Theme
 
     try:
         actual = exact_version(get_real_app_version())
@@ -212,7 +186,8 @@ def main(argv=None):
         single_instance_server = setup_single_instance_server(app)
 
     configure_pixmap_cache()
-    _apply_platform_style(app)
+    startup_theme = M3Theme(defer_dynamic=is_linux())
+    _apply_platform_style(app, startup_theme)
     from utils.font_utils import apply_app_font_smoothing
     apply_app_font_smoothing(app)
 
@@ -220,8 +195,7 @@ def main(argv=None):
     if icon_path.exists():
         try:
             from utils.icons import app_icon
-            from utils.theme import M3Theme
-            ic = app_icon(M3Theme(), icon_path=icon_path)
+            ic = app_icon(startup_theme, icon_path=icon_path)
             app.setWindowIcon(ic if (ic is not None and not getattr(ic, "isNull", lambda: False)()) else QIcon(str(icon_path)))
         except (ImportError, OSError, RuntimeError, ValueError, TypeError) as e:
             logging.getLogger("startup").debug("Failed to apply themed app icon, falling back: %s", e)
@@ -273,6 +247,7 @@ def main(argv=None):
     if args.minimized:
         if QSystemTrayIcon.isSystemTrayAvailable():
             logging.getLogger("startup").info("Starting minimized to system tray (--minimized)")
+            window.schedule_initial_theme()
         else:
             logging.getLogger("startup").info(
                 "System tray is not available; showing main window instead of starting minimized."

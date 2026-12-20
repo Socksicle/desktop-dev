@@ -106,17 +106,19 @@ def lerp_theme_tokens(start: dict, end: dict, t: float) -> dict:
 class ThemePaletteJob(QRunnable):
     """Build the target palette without waiting in the GUI event loop."""
 
-    def __init__(self, generation: int, preset: str, seed, spec: str, ready):
+    def __init__(self, generation: int, preset: str, seed, spec: str, ready, *, cached_primary=None):
         super().__init__()
         self._generation = generation
         self._preset = preset
         self._seed = seed
         self._spec = spec
         self._ready = ready
+        self._cached_primary = cached_primary
 
     def run(self):
         try:
-            target = M3Theme(preset_key=self._preset, seed=self._seed, spec=self._spec)
+            target = M3Theme(preset_key=self._preset, seed=self._seed, spec=self._spec,
+                             cached_primary=self._cached_primary)
         except Exception:
             log.exception("Could not calculate theme palette")
             return

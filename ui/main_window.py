@@ -39,7 +39,7 @@ from utils.server_filter import sort_servers
 from utils.subscription_manager import SubscriptionManager
 from utils.subscription_store import get_last_fetch_error
 from utils.ping import DEFAULT_PING_METHOD, DEFAULT_PING_TIMEOUT, DEFAULT_PING_CONCURRENCY
-from utils.theme import M3Theme
+from utils.theme import M3Theme, normalize_dynamic_primary
 from utils.platform_utils import get_app_dir
 from utils.window_utils import (
     configure_main_window,
@@ -162,10 +162,14 @@ class RoundedWindow(QWidget):
         self.manual_servers = self.server_manager.manual_servers
         self.settings = self.server_manager.settings
         set_language(self.settings.get("language", "ru"))
+        theme_preset = self.settings.get("theme_preset", "dynamic")
+        self._initial_theme_pending = sys.platform.startswith("linux") and theme_preset == "dynamic"
         self.theme = M3Theme(
-            preset_key=self.settings.get("theme_preset", "dynamic"),
+            preset_key=theme_preset,
             seed=self._custom_theme_seed(),
             spec=self.settings.get("theme_spec", "2021"),
+            defer_dynamic=self._initial_theme_pending,
+            cached_primary=self.settings.get("theme_dynamic_color") if self._initial_theme_pending else None,
         )
         self.theme.experimental_ui = EXPERIMENTAL_UI_AVAILABLE and bool(
             self.settings.get("experimental_ui", False)
@@ -360,6 +364,22 @@ class RoundedWindow(QWidget):
         self._refresh_server_list()
         self._layout_overlays()
 
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        self.schedule_initial_theme()
+
+    def schedule_initial_theme(self) -> None:
+        # Let the first paint finish (or the tray event loop start) before
+        # reading desktop wallpaper and running the color extractor.
+        if self._initial_theme_pending:
+            self._initial_theme_pending = False
+            QTimer.singleShot(0, self, self._start_initial_theme)
+
+    def _start_initial_theme(self) -> None:
+        # A settings change before this callback already queued a newer job.
+        if self._theme_request_generation == 0:
+            self._start_theme_palette()
+
     def _layout_overlays(self):
         w = self.container.width()
         h = self.container.height()
@@ -511,6 +531,7 @@ class RoundedWindow(QWidget):
         self._theme_pool.start(ThemePaletteJob(
             self._theme_request_generation, self.settings.get("theme_preset", "dynamic"),
             self._custom_theme_seed(), self.settings.get("theme_spec", "2021"), self._themePaletteReady,
+            cached_primary=self.settings.get("theme_dynamic_color") if sys.platform.startswith("linux") else None,
         ))
 
     def _clear_icon_cache(self):
@@ -524,6 +545,13 @@ class RoundedWindow(QWidget):
     def _apply_theme_palette(self, generation: int, probe):
         if self._quitting or generation != self._theme_request_generation:
             return
+
+        if (sys.platform.startswith("linux") and probe.preset_key == "dynamic"
+                and self.settings.get("theme_preset", "dynamic") == "dynamic" and probe.dynamic_color_resolved):
+            primary = normalize_dynamic_primary(probe.primary)
+            if primary and primary != normalize_dynamic_primary(self.settings.get("theme_dynamic_color")):
+                self.settings["theme_dynamic_color"] = primary
+                self._geometry_save_timer.start()
 
         tokens = theme_tokens(probe)
         changed = tokens != theme_tokens(self.theme)
@@ -1894,6 +1922,8 @@ class RoundedWindow(QWidget):
     def apply_theme_styles(self, refresh: bool = True, *, visible_only: bool = False):
         from ui.theme_qss import build_app_stylesheet
         app = QApplication.instance()
+        if isinstance(app, QApplication) and sys.platform.startswith("linux"):
+            self.theme.apply_app_palette(app)
         tt_style = self.theme.get_tooltip_style()
         if app and tt_style and app.styleSheet() != tt_style:
             app.setStyleSheet(tt_style)

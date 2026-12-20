@@ -629,15 +629,27 @@ def _hex_to_rgba(hex_color: str, alpha: float) -> str:
     return f"rgba({c.red()}, {c.green()}, {c.blue()}, {alpha})"
 
 
+def normalize_dynamic_primary(value: object) -> str | None:
+    """Only a literal opaque sRGB hex color is accepted in the startup cache."""
+    if isinstance(value, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+        return value.lower()
+    return None
+
+
 class M3Theme:
     """Material 3 (Material You) Theme Manager."""
 
-    def __init__(self, preset_key: str = "dynamic", seed=None, spec: str = SPEC_2021):
+    def __init__(self, preset_key: str = "dynamic", seed=None, spec: str = SPEC_2021,
+                 *, defer_dynamic: bool = False, cached_primary=None):
         self.preset_key = preset_key
         self.is_amoled = preset_key == "amoled"
         self.spec = _normalize_spec(spec)
+        self.dynamic_color_resolved = False
         self._init_defaults()
-        self.apply_theme(preset_key, seed=seed)
+        if defer_dynamic and preset_key == "dynamic":
+            self._apply_dynamic_fallback(cached_primary)
+        else:
+            self.apply_theme(preset_key, seed=seed, cached_primary=cached_primary)
 
     def _init_defaults(self):
         """Default Material 3 dark tokens (Lavender fallback)."""
@@ -727,10 +739,19 @@ class M3Theme:
         """Read native Linux wallpaper accent color and variant from the desktop."""
         return get_linux_wallpaper_accent_color(spec=self.spec)
 
-    def apply_theme(self, preset_key: str = "dynamic", seed=None):
+    def _apply_dynamic_fallback(self, cached_primary) -> None:
+        cached_primary = normalize_dynamic_primary(cached_primary)
+        self.generate_palette(QColor(cached_primary) if cached_primary else PRESET_SEEDS["lavender"])
+        if cached_primary:
+            # The other roles are derived approximations until the desktop
+            # palette resolves; the visible startup accent is the saved color.
+            self.primary = cached_primary
+
+    def apply_theme(self, preset_key: str = "dynamic", seed=None, *, cached_primary=None):
         """Apply a preset or derive a seed from the system accent color."""
         self.preset_key = preset_key
         self.is_amoled = preset_key == "amoled"
+        self.dynamic_color_resolved = False
 
         if preset_key == "custom":
             self.is_amoled = False
@@ -764,7 +785,7 @@ class M3Theme:
                 else:
                     accent = accent_res
 
-                if tokens:
+                if tokens and normalize_dynamic_primary(tokens.get("primary")):
                     log.info("Applying dynamic theme from Linux desktop tokens")
                     for k, v in tokens.items():
                         setattr(self, k, v)
@@ -803,6 +824,7 @@ class M3Theme:
                         self.scrim = "#000000"
                     if not hasattr(self, "shadow") or not self.shadow:
                         self.shadow = "#000000"
+                    self.dynamic_color_resolved = True
                     return
 
                 if accent and hasattr(accent, "isValid") and accent.isValid():
@@ -814,15 +836,17 @@ class M3Theme:
                         scheme_type = "tonal-spot"
                     log.info("Applying dynamic theme from Linux wallpaper: %s (scheme: %s)", accent.name(), scheme_type)
                     self.generate_palette(accent, scheme_type=scheme_type)
+                    self.dynamic_color_resolved = True
                     return
 
             portal_accent = self._get_linux_portal_accent_color()
-            if portal_accent:
+            if portal_accent and portal_accent.isValid():
                 log.info("Applying dynamic theme from Linux XDG portal accent color: %s", portal_accent.name())
                 self.generate_palette(portal_accent)
+                self.dynamic_color_resolved = True
                 return
 
-        self.generate_palette(PRESET_SEEDS["lavender"])
+        self._apply_dynamic_fallback(cached_primary if preset_key == "dynamic" else None)
 
     def _get_windows_accent_color(self) -> QColor | None:
         """Read native Windows Accent Color from DWM Registry."""
@@ -1199,6 +1223,34 @@ class M3Theme:
                 font-size: 11.5px;
             }
         """
+
+    def apply_app_palette(self, app):
+        """Set native widget colors to match the theme used by the app's QSS."""
+        from PySide6.QtGui import QPalette
+
+        palette = QPalette()
+        role = QPalette.ColorRole
+        roles = {
+            role.Window: self.surface,
+            role.WindowText: self.on_surface,
+            role.Base: self.surface_container_highest,
+            role.AlternateBase: self.surface_container,
+            role.ToolTipBase: self.surface_container_highest,
+            role.ToolTipText: self.on_surface,
+            role.Text: self.on_surface,
+            role.Button: self.surface_container_high,
+            role.ButtonText: self.on_surface,
+            role.BrightText: self.error,
+            role.Highlight: self.primary,
+            role.HighlightedText: self.on_primary,
+            role.Link: self.primary,
+            role.PlaceholderText: self.on_surface_variant,
+        }
+        group = QPalette.ColorGroup
+        for state in (group.Active, group.Inactive, group.Disabled):
+            for color_role, color in roles.items():
+                palette.setColor(state, color_role, QColor(color))
+        app.setPalette(palette)
 
     def apply_tooltip_palette(self):
         """Set QToolTip palette on PySide6 level for Windows compatibility."""
